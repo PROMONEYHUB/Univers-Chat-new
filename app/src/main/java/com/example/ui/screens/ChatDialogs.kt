@@ -80,6 +80,13 @@ fun PhotoLightboxDialog(
     caption: String,
     onDismiss: () -> Unit
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val offsetY = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    val velocityTracker = androidx.compose.runtime.remember { androidx.compose.ui.input.pointer.util.VelocityTracker() }
+
+    val bgAlpha = ((1f - (offsetY.value / 600f))).coerceIn(0.12f, 0.95f)
+    val scaleFactor = (1f - (offsetY.value / 2400f)).coerceIn(0.82f, 1f)
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -87,17 +94,64 @@ fun PhotoLightboxDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.94f))
-                .clickable(onClick = onDismiss)
+                .background(Color.Black.copy(alpha = bgAlpha))
+                .pointerInput(Unit) {
+                    androidx.compose.foundation.gestures.detectDragGestures(
+                        onDragStart = { velocityTracker.resetTracking() },
+                        onDragEnd = {
+                            val vY = velocityTracker.calculateVelocity().y
+                            val shouldDismiss = offsetY.value > 120.dp.toPx() || vY > 800f
+                            scope.launch {
+                                if (shouldDismiss) {
+                                    offsetY.animateTo(
+                                        targetValue = 1600f,
+                                        initialVelocity = vY.coerceAtLeast(0f),
+                                        animationSpec = com.example.ui.components.Motion.DefaultFloat
+                                    )
+                                    onDismiss()
+                                } else {
+                                    offsetY.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = com.example.ui.components.Motion.BouncyFloat
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                offsetY.animateTo(0f, animationSpec = com.example.ui.components.Motion.BouncyFloat)
+                            }
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val nextY = (offsetY.value + dragAmount.y).coerceAtLeast(0f)
+                            scope.launch {
+                                offsetY.snapTo(nextY)
+                            }
+                        }
+                    )
+                }
         ) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = caption.ifBlank { "Shared photo preview" },
-                contentScale = ContentScale.Fit,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 72.dp)
-            )
+                    .graphicsLayer {
+                        translationY = offsetY.value
+                        scaleX = scaleFactor
+                        scaleY = scaleFactor
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = caption.ifBlank { "Shared photo preview" },
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 72.dp)
+                )
+            }
 
             Row(
                 modifier = Modifier
@@ -111,18 +165,21 @@ fun PhotoLightboxDialog(
                 Text(
                     text = senderName,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = Color.White.copy(alpha = bgAlpha),
                     fontWeight = FontWeight.SemiBold
                 )
                 Surface(
                     shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.16f)
+                    color = Color.White.copy(alpha = 0.16f * bgAlpha)
                 ) {
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.com.example.ui.components.iosPressEffect()
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close photo preview",
-                            tint = Color.White
+                            tint = Color.White.copy(alpha = bgAlpha)
                         )
                     }
                 }
@@ -131,7 +188,7 @@ fun PhotoLightboxDialog(
             if (caption.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = Color.Black.copy(alpha = 0.65f),
+                    color = Color.Black.copy(alpha = 0.65f * bgAlpha),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 24.dp, vertical = 32.dp)
@@ -139,7 +196,7 @@ fun PhotoLightboxDialog(
                     Text(
                         text = caption,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
+                        color = Color.White.copy(alpha = bgAlpha),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }

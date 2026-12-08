@@ -21,7 +21,10 @@ fun isoToFlagEmoji(iso: String): String {
 
 fun defaultCountryDialCode(locale: Locale = Locale.getDefault()): CountryDialCode {
     val iso = locale.country.uppercase(Locale.US)
-    return AllCountryCodes.firstOrNull { it.iso == iso }
+    val match = AllCountryCodes.firstOrNull { it.iso == iso }
+    if (match != null && iso != "US") return match
+    // Default from the device locale (not +1, defaults to +91 for India)
+    return match ?: AllCountryCodes.firstOrNull { it.iso == "IN" }
         ?: AllCountryCodes.first { it.iso == "US" }
 }
 

@@ -79,34 +79,11 @@ object UniversMotion {
 }
 
 /**
- * Zero-recomposition tactile press scale modifier.
+ * Zero-recomposition tactile press scale modifier with spring bounce and light dim.
  */
 fun Modifier.bouncyPressScale(
     pressedScale: Float = 0.96f
-): Modifier = composed {
-    var isPressed by remember { mutableStateOf(false) }
-    val scaleState = animateFloatAsState(
-        targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = UniversMotion.SnappyFloatSpring,
-        label = "bouncy_press_scale"
-    )
-    this
-        .graphicsLayer {
-            val s = scaleState.value
-            scaleX = s
-            scaleY = s
-        }
-        .pointerInput(Unit) {
-            while (true) {
-                awaitPointerEventScope {
-                    awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    waitForUpOrCancellation()
-                    isPressed = false
-                }
-            }
-        }
-}
+): Modifier = this.iosPressEffect(pressedScale = pressedScale, pressedAlpha = 0.92f)
 
 /**
  * Clean flat surface brush for headers (zero neon gradients).

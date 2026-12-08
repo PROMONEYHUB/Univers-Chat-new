@@ -17,12 +17,20 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import com.example.ui.components.LocalNavAnimatedVisibilityScope
+import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.LocalSharedTransitionScope
+import com.example.ui.components.Motion
+import com.example.ui.components.rememberSystemReducedMotion
+import com.example.ui.components.iosSwipeBack
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -261,6 +269,7 @@ fun PulseChatApp(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun AuthenticatedShell(
     currentUserId: String,
@@ -949,58 +958,98 @@ private fun AuthenticatedShell(
                             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
 
-                        NavHost(
-                            navController = navController,
-                            startDestination = Routes.CHATS,
-                            enterTransition = {
-                                fadeIn(tween(UniversMotion.TAB_SWITCH_MS, easing = UniversMotion.FluidOutEasing)) +
-                                    scaleIn(
-                                        initialScale = 0.985f,
-                                        animationSpec = tween(UniversMotion.TAB_SWITCH_MS, easing = UniversMotion.FluidOutEasing)
-                                    )
-                            },
-                            exitTransition = {
-                                val pushingDetail = targetState.destination.route in setOf(
-                                    Routes.CHAT_ROOM,
-                                    Routes.NOTIFICATIONS,
-                                    Routes.USER_PROFILE
-                                )
-                                if (pushingDetail) {
-                                    slideOutHorizontally(
-                                        animationSpec = tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.FluidOutEasing),
-                                        targetOffsetX = { -(it * 0.22f).toInt() }
-                                    ) + fadeOut(
-                                        animationSpec = tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.SoftInOutEasing),
-                                        targetAlpha = 0.82f
-                                    )
-                                } else {
-                                    fadeOut(tween(130, easing = UniversMotion.SoftInOutEasing))
-                                }
-                            },
-                            popEnterTransition = {
-                                val poppingFromDetail = initialState.destination.route in setOf(
-                                    Routes.CHAT_ROOM,
-                                    Routes.NOTIFICATIONS,
-                                    Routes.USER_PROFILE
-                                )
-                                if (poppingFromDetail) {
-                                    slideInHorizontally(
-                                        animationSpec = tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing),
-                                        initialOffsetX = { -(it * 0.22f).toInt() }
-                                    ) + fadeIn(
-                                        animationSpec = tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing),
-                                        initialAlpha = 0.82f
-                                    )
-                                } else {
-                                    fadeIn(tween(UniversMotion.TAB_SWITCH_MS, easing = UniversMotion.FluidOutEasing))
-                                }
-                            },
-                            popExitTransition = {
-                                fadeOut(tween(130, easing = UniversMotion.SoftInOutEasing))
-                            },
+                        val isReduceMotion = rememberSystemReducedMotion()
+                        val pushingDetailRoutes = remember {
+                            setOf(
+                                Routes.CHAT_ROOM,
+                                Routes.NOTIFICATIONS,
+                                Routes.USER_PROFILE,
+                                Routes.NOTIFICATION_HEALTH
+                            )
+                        }
+
+                        SharedTransitionLayout(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
-                            composable(Routes.CHATS) {
+                            CompositionLocalProvider(
+                                LocalSharedTransitionScope provides this,
+                                LocalReduceMotion provides isReduceMotion
+                            ) {
+                                NavHost(
+                                    navController = navController,
+                                    startDestination = Routes.CHATS,
+                                    enterTransition = {
+                                        if (isReduceMotion) {
+                                            fadeIn(Motion.fastTween())
+                                        } else {
+                                            val pushingDetail = targetState.destination.route in pushingDetailRoutes
+                                            if (pushingDetail) {
+                                                slideIntoContainer(
+                                                    AnimatedContentTransitionScope.SlideDirection.Start,
+                                                    animationSpec = Motion.defaultSpring()
+                                                )
+                                            } else {
+                                                fadeIn(Motion.fastTween())
+                                            }
+                                        }
+                                    },
+                                    exitTransition = {
+                                        if (isReduceMotion) {
+                                            fadeOut(Motion.fastTween())
+                                        } else {
+                                            val pushingDetail = targetState.destination.route in pushingDetailRoutes
+                                            if (pushingDetail) {
+                                                slideOutHorizontally(
+                                                    targetOffsetX = { -(it * 0.30f).toInt() },
+                                                    animationSpec = Motion.defaultSpring()
+                                                ) + fadeOut(
+                                                    targetAlpha = 0.70f,
+                                                    animationSpec = Motion.defaultSpring()
+                                                )
+                                            } else {
+                                                fadeOut(Motion.fastTween())
+                                            }
+                                        }
+                                    },
+                                    popEnterTransition = {
+                                        if (isReduceMotion) {
+                                            fadeIn(Motion.fastTween())
+                                        } else {
+                                            val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
+                                            if (poppingFromDetail) {
+                                                slideInHorizontally(
+                                                    initialOffsetX = { -(it * 0.30f).toInt() },
+                                                    animationSpec = Motion.defaultSpring()
+                                                ) + fadeIn(
+                                                    initialAlpha = 0.70f,
+                                                    animationSpec = Motion.defaultSpring()
+                                                )
+                                            } else {
+                                                fadeIn(Motion.fastTween())
+                                            }
+                                        }
+                                    },
+                                    popExitTransition = {
+                                        if (isReduceMotion) {
+                                            fadeOut(Motion.fastTween())
+                                        } else {
+                                            val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
+                                            if (poppingFromDetail) {
+                                                slideOutOfContainer(
+                                                    AnimatedContentTransitionScope.SlideDirection.End,
+                                                    animationSpec = Motion.defaultSpring()
+                                                )
+                                            } else {
+                                                fadeOut(Motion.fastTween())
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    composable(Routes.CHATS) {
+                                        CompositionLocalProvider(
+                                            LocalNavAnimatedVisibilityScope provides this@composable
+                                        ) {
                                 ChatsScreen(
                                     currentUserId = currentUserId,
                                     currentUserProfile = currentUserProfile,
@@ -1044,8 +1093,12 @@ private fun AuthenticatedShell(
                                     externalCallHistoryTrigger = callHistoryTrigger
                                 )
                             }
+                        }
 
-                            composable(Routes.PEOPLE) {
+                        composable(Routes.PEOPLE) {
+                            CompositionLocalProvider(
+                                LocalNavAnimatedVisibilityScope provides this@composable
+                            ) {
                                 PeopleScreen(
                                     currentUserId = currentUserId,
                                     currentUserProfile = currentUserProfile,
@@ -1084,8 +1137,12 @@ private fun AuthenticatedShell(
                                     onBack = { navController.popBackStack() }
                                 )
                             }
+                        }
 
-                            composable(Routes.PROFILE) {
+                        composable(Routes.PROFILE) {
+                            CompositionLocalProvider(
+                                LocalNavAnimatedVisibilityScope provides this@composable
+                            ) {
                                 ProfileScreen(
                                     userProfile = currentUserProfile,
                                     privateUser = privateUser,
@@ -1120,6 +1177,7 @@ private fun AuthenticatedShell(
                                     }
                                 )
                             }
+                        }
 
                             composable(
                                 route = Routes.NOTIFICATIONS,

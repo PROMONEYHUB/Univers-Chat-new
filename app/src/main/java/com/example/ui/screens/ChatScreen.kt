@@ -947,6 +947,13 @@ private fun RemotePhotoLightboxDialog(
     senderName: String,
     onDismiss: () -> Unit
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val offsetY = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    val velocityTracker = androidx.compose.runtime.remember { androidx.compose.ui.input.pointer.util.VelocityTracker() }
+
+    val bgAlpha = ((1f - (offsetY.value / 600f))).coerceIn(0.12f, 0.95f)
+    val scaleFactor = (1f - (offsetY.value / 2400f)).coerceIn(0.82f, 1f)
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -954,17 +961,65 @@ private fun RemotePhotoLightboxDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.94f))
+                .background(Color.Black.copy(alpha = bgAlpha))
+                .pointerInput(Unit) {
+                    androidx.compose.foundation.gestures.detectDragGestures(
+                        onDragStart = { velocityTracker.resetTracking() },
+                        onDragEnd = {
+                            val vY = velocityTracker.calculateVelocity().y
+                            val shouldDismiss = offsetY.value > 120.dp.toPx() || vY > 800f
+                            scope.launch {
+                                if (shouldDismiss) {
+                                    offsetY.animateTo(
+                                        targetValue = 1600f,
+                                        initialVelocity = vY.coerceAtLeast(0f),
+                                        animationSpec = com.example.ui.components.Motion.DefaultFloat
+                                    )
+                                    onDismiss()
+                                } else {
+                                    offsetY.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = com.example.ui.components.Motion.BouncyFloat
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                offsetY.animateTo(0f, animationSpec = com.example.ui.components.Motion.BouncyFloat)
+                            }
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val nextY = (offsetY.value + dragAmount.y).coerceAtLeast(0f)
+                            scope.launch {
+                                offsetY.snapTo(nextY)
+                            }
+                        }
+                    )
+                }
                 .navigationBarsPadding()
         ) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = stringResource(R.string.chat_shared_photo_desc),
-                contentScale = ContentScale.Fit,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
-            )
+                    .graphicsLayer {
+                        translationY = offsetY.value
+                        scaleX = scaleFactor
+                        scaleY = scaleFactor
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = stringResource(R.string.chat_shared_photo_desc),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -977,17 +1032,19 @@ private fun RemotePhotoLightboxDialog(
                     text = senderName.ifBlank { stringResource(R.string.chat_shared_photo_desc) },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = Color.White.copy(alpha = bgAlpha),
                     modifier = Modifier.padding(start = 8.dp)
                 )
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier
+                        .size(48.dp)
+                        .com.example.ui.components.iosPressEffect()
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close photo",
-                        tint = Color.White
+                        tint = Color.White.copy(alpha = bgAlpha)
                     )
                 }
             }

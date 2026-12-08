@@ -47,6 +47,15 @@ class IosHaptics(private val view: View) {
         }
         view.performHapticFeedback(code)
     }
+
+    /** Soft error haptic for failures, invalid OTP, and rejected actions. */
+    fun error() {
+        val code = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> HapticFeedbackConstants.REJECT
+            else -> HapticFeedbackConstants.LONG_PRESS
+        }
+        view.performHapticFeedback(code)
+    }
 }
 
 @Composable

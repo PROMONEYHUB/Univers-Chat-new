@@ -52,6 +52,6 @@ class PhoneAuthValidationTest {
 
         assertEquals("+91", defaultCountryDialCode(Locale("en", "IN")).dialCode)
         assertEquals("+82", defaultCountryDialCode(Locale("ko", "KR")).dialCode)
-        assertEquals("+1", defaultCountryDialCode(Locale("en", "ZZ")).dialCode)
+        assertEquals("+91", defaultCountryDialCode(Locale("en", "ZZ")).dialCode)
     }
 }
