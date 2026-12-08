@@ -1,0 +1,44 @@
+# Android & Gradle
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+local.properties
+/.idea/
+.DS_Store
+build/
+/build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Build outputs & generated binaries (APKs / AABs)
+.build-outputs/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Secrets, Keystores & Private Keys
+.env
+.env.local
+*.keystore
+debug.keystore
+debug.keystore.base64
+*serviceAccountKey*.json
+backend/serviceAccountKey.json
+google-services.json
+
+# Node & server
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+
+# AI Studio internal logs & large media files
+.aistudio/
+public/assets/aistudio/*.mp4
+public/assets/aistudio/*.mov
+*-debug.log
+
+

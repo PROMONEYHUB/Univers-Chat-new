@@ -1,0 +1,583 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.VpnKey
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.Conversation
+import com.example.notifications.FcmTokenManager
+import com.example.notifications.NotificationHelper
+import com.example.ui.components.rememberIosHaptics
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NotificationHealthCheckScreen(
+    currentUserId: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val haptics = rememberIosHaptics()
+
+    var hasNotifPermission by remember {
+        mutableStateOf(NotificationHelper.hasNotificationPermission(context))
+    }
+    var isIgnoringBatteryOpt by remember {
+        mutableStateOf(checkBatteryOptimization(context))
+    }
+    var fcmToken by remember {
+        mutableStateOf<String?>(FcmTokenManager.getLastSyncedToken(context))
+    }
+    var isRefreshingToken by remember { mutableStateOf(false) }
+    var testFeedback by remember { mutableStateOf<String?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted || NotificationHelper.hasNotificationPermission(context)
+    }
+
+    LaunchedEffect(Unit) {
+        if (fcmToken == null) {
+            fcmToken = FcmTokenManager.fetchCurrentToken()
+        }
+    }
+
+    val notificationManager = remember(context) {
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    }
+
+    val isMessagesChannelEnabled = remember(notificationManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && notificationManager != null) {
+            val channel = notificationManager.getNotificationChannel(NotificationHelper.CHANNEL_MESSAGES)
+            channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+        } else true
+    }
+
+    val isCallsChannelEnabled = remember(notificationManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && notificationManager != null) {
+            val channel = notificationManager.getNotificationChannel(NotificationHelper.CHANNEL_CALLS)
+            channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+        } else true
+    }
+
+    val allOptimal = hasNotifPermission && isIgnoringBatteryOpt && !fcmToken.isNullOrBlank() && isMessagesChannelEnabled && isCallsChannelEnabled
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Notification Health Check",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("health_check_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Spacer(modifier = Modifier.height(6.dp))
+                // Overall Status Banner
+                HealthStatusBanner(allOptimal = allOptimal)
+            }
+
+            item {
+                Text(
+                    text = "Delivery Diagnostics",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            // 1. Notification Permission
+            item {
+                HealthCheckCard(
+                    icon = Icons.Rounded.Notifications,
+                    title = "System Notification Permission",
+                    description = if (hasNotifPermission) {
+                        "Permission granted. Heads-up banners and incoming sound are permitted."
+                    } else {
+                        "Permission is missing or denied. You will not receive message alerts."
+                    },
+                    status = if (hasNotifPermission) HealthStatus.PASS else HealthStatus.FAIL,
+                    actionText = if (!hasNotifPermission) "Grant Permission" else null,
+                    onAction = {
+                        haptics.lightTap()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            openAppSettings(context)
+                        }
+                    }
+                )
+            }
+
+            // 2. Battery Optimization
+            item {
+                HealthCheckCard(
+                    icon = Icons.Rounded.BatteryAlert,
+                    title = "Battery Optimization (Doze Mode)",
+                    description = if (isIgnoringBatteryOpt) {
+                        "Unrestricted background delivery active. Push notifications will arrive even when your phone is in deep sleep."
+                    } else {
+                        "Battery optimization is on. Android Doze mode may delay background messages and incoming call wakeups until unlocked."
+                    },
+                    status = if (isIgnoringBatteryOpt) HealthStatus.PASS else HealthStatus.WARNING,
+                    actionText = if (!isIgnoringBatteryOpt) "Disable Optimization" else null,
+                    onAction = {
+                        haptics.lightTap()
+                        openBatteryOptimizationSettings(context)
+                    }
+                )
+            }
+
+            // 3. Message Notification Channel
+            item {
+                HealthCheckCard(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Messages Channel",
+                    description = if (isMessagesChannelEnabled) {
+                        "High priority channel configured with sound and vibrations."
+                    } else {
+                        "Channel is disabled or muted in Android settings."
+                    },
+                    status = if (isMessagesChannelEnabled) HealthStatus.PASS else HealthStatus.FAIL,
+                    actionText = if (!isMessagesChannelEnabled) "Channel Settings" else null,
+                    onAction = {
+                        haptics.lightTap()
+                        openChannelSettings(context, NotificationHelper.CHANNEL_MESSAGES)
+                    }
+                )
+            }
+
+            // 4. Calls Notification Channel
+            item {
+                HealthCheckCard(
+                    icon = Icons.Rounded.PhoneInTalk,
+                    title = "Voice & Video Calls Channel",
+                    description = if (isCallsChannelEnabled) {
+                        "Full-screen lock screen intent and ringtone configured."
+                    } else {
+                        "Calls channel disabled. Incoming calls will not ring."
+                    },
+                    status = if (isCallsChannelEnabled) HealthStatus.PASS else HealthStatus.FAIL,
+                    actionText = if (!isCallsChannelEnabled) "Channel Settings" else null,
+                    onAction = {
+                        haptics.lightTap()
+                        openChannelSettings(context, NotificationHelper.CHANNEL_CALLS)
+                    }
+                )
+            }
+
+            // 5. FCM Push Token
+            item {
+                HealthCheckCard(
+                    icon = Icons.Rounded.VpnKey,
+                    title = "FCM Registration Token",
+                    description = if (!fcmToken.isNullOrBlank()) {
+                        "Active token registered (${fcmToken?.take(18)}...)"
+                    } else {
+                        "No FCM push token found. Device cannot receive push messages."
+                    },
+                    status = if (!fcmToken.isNullOrBlank()) HealthStatus.PASS else HealthStatus.FAIL,
+                    actionText = if (isRefreshingToken) "Syncing..." else "Refresh Token",
+                    onAction = {
+                        haptics.lightTap()
+                        isRefreshingToken = true
+                        coroutineScope.launch {
+                            FcmTokenManager.syncDeviceToken(context, currentUserId)
+                            fcmToken = FcmTokenManager.fetchCurrentToken()
+                            isRefreshingToken = false
+                        }
+                    }
+                )
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Live Push Testing Suite",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            // Live Test Message
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Test Message Push",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Fires a real heads-up notification with high priority, sound, vibration, and Inline Reply action.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                haptics.lightTap()
+                                val testConv = Conversation(
+                                    id = "test_diagnostics_conv",
+                                    type = Conversation.TYPE_DIRECT,
+                                    title = "Univers Diagnostic Bot"
+                                )
+                                NotificationHelper.showIncomingMessageNotification(
+                                    context = context,
+                                    conversation = testConv,
+                                    conversationTitle = "Univers Diagnostics",
+                                    senderName = "Univers Bot",
+                                    messageText = "Push test confirmed! High-priority delivery is functioning properly.",
+                                    timestampMillis = System.currentTimeMillis()
+                                )
+                                testFeedback = "Test message notification dispatched."
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_test_message_notification")
+                        ) {
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Send Test Message Notification")
+                        }
+                    }
+                }
+            }
+
+            // Live Test Call
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Test Incoming Call Alert",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Triggers an incoming call heads-up notification with ringtone, vibration, and full-screen intent.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = {
+                                haptics.lightTap()
+                                NotificationHelper.showIncomingCallNotification(
+                                    context = context,
+                                    callId = "test_call_health_check",
+                                    callerId = "bot_diagnostics",
+                                    callerName = "Univers Test Caller",
+                                    callerPhotoUrl = null,
+                                    isVideoCall = false
+                                )
+                                testFeedback = "Test call alert triggered. Tap Decline or swipe away to dismiss."
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_test_call_notification")
+                        ) {
+                            Icon(Icons.Rounded.PhoneInTalk, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Simulate Incoming Call")
+                        }
+                    }
+                }
+            }
+
+            if (testFeedback != null) {
+                item {
+                    Text(
+                        text = testFeedback.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(28.dp))
+            }
+        }
+    }
+}
+
+enum class HealthStatus {
+    PASS,
+    WARNING,
+    FAIL
+}
+
+@Composable
+private fun HealthStatusBanner(allOptimal: Boolean) {
+    val bgColor = if (allOptimal) Color(0xFF14532D) else Color(0xFF78350F)
+    val textColor = if (allOptimal) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+    val icon = if (allOptimal) Icons.Rounded.CheckCircle else Icons.Rounded.Warning
+    val title = if (allOptimal) "Delivery Status: Optimal" else "Delivery Status: Needs Attention"
+    val subtitle = if (allOptimal) {
+        "Instant push delivery and incoming call alerts are ready for background and lockscreen states."
+    } else {
+        "One or more settings may delay or prevent incoming alerts when the app is in the background."
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = bgColor,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = textColor,
+                modifier = Modifier.size(32.dp)
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = textColor.copy(alpha = 0.9f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthCheckCard(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    status: HealthStatus,
+    actionText: String?,
+    onAction: () -> Unit
+) {
+    val statusColor = when (status) {
+        HealthStatus.PASS -> Color(0xFF22C55E)
+        HealthStatus.WARNING -> Color(0xFFF59E0B)
+        HealthStatus.FAIL -> Color(0xFFEF4444)
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .background(statusColor.copy(alpha = 0.15f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = when (status) {
+                            HealthStatus.PASS -> "Passed"
+                            HealthStatus.WARNING -> "Warning"
+                            HealthStatus.FAIL -> "Action Required"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (actionText != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onAction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(actionText, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+private fun checkBatteryOptimization(context: Context): Boolean {
+    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+    return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+private fun openBatteryOptimizationSettings(context: Context) {
+    runCatching {
+        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        context.startActivity(intent)
+    }
+}
+
+private fun openAppSettings(context: Context) {
+    runCatching {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
+    }
+}
+
+private fun openChannelSettings(context: Context, channelId: String) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+        }
+    } else {
+        openAppSettings(context)
+    }
+}

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Univers Chat</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0B0D12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="/universchat_logo_512.png">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: #0B0D12;
+      color: #F1F5F9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      text-align: center;
+      padding: 24px;
+    }
+    .logo { width: 96px; height: 96px; border-radius: 22px; margin-bottom: 20px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+    h1 { font-size: 24px; font-weight: 700; margin-bottom: 8px; }
+    p { color: #94A3B8; font-size: 15px; max-width: 380px; line-height: 1.5; margin-bottom: 24px; }
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #131720;
+      border: 1px solid #232A36;
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      color: #22C55E;
+      margin-bottom: 28px;
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #22C55E; }
+    .btn {
+      background: #2563EB;
+      color: white;
+      border: none;
+      padding: 12px 28px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s ease;
+    }
+    .btn:hover { background: #1D4ED8; }
+  </style>
+</head>
+<body>
+  <img class="logo" src="/universchat_logo_512.png" alt="Univers Chat Logo">
+  <h1>Univers Chat</h1>
+  <div class="status-badge"><span class="status-dot"></span> Push & Call Service Active</div>
+  <p>Real-time encrypted messaging and audio/video calls with instant background push delivery.</p>
+  <button class="btn" id="enableNotificationsBtn">Enable Notifications</button>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/firebase-messaging-sw.js')
+          .then((reg) => console.log('Service Worker registered:', reg.scope))
+          .catch((err) => console.warn('Service Worker registration failed:', err));
+      });
+    }
+
+    document.getElementById('enableNotificationsBtn').addEventListener('click', async () => {
+      if ('Notification' in window) {
+        const permission = await Notification.requestPermission();
+        if (permission === 'granted') {
+          alert('Notifications enabled! You will now receive background message and call alerts.');
+        } else {
+          alert('Notification permission was not granted (' + permission + ').');
+        }
+      }
+    });
+  </script>
+</body>
+</html>
