@@ -17,20 +17,15 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import com.example.ui.components.LocalNavAnimatedVisibilityScope
 import com.example.ui.components.LocalReduceMotion
-import com.example.ui.components.LocalSharedTransitionScope
 import com.example.ui.components.Motion
 import com.example.ui.components.rememberSystemReducedMotion
-import com.example.ui.components.iosSwipeBack
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -269,7 +264,6 @@ fun PulseChatApp(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun AuthenticatedShell(
     currentUserId: String,
@@ -373,7 +367,7 @@ private fun AuthenticatedShell(
     LaunchedEffect(currentUserId, notificationsEnabled, hasNotificationPermission) {
         RealtimeMessagingService.syncServiceState(
             context = context,
-            shouldRun = notificationsEnabled && hasNotificationPermission
+            shouldRun = false
         )
     }
 
@@ -968,11 +962,10 @@ private fun AuthenticatedShell(
                             )
                         }
 
-                        SharedTransitionLayout(
+                        Box(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
                             CompositionLocalProvider(
-                                LocalSharedTransitionScope provides this,
                                 LocalReduceMotion provides isReduceMotion
                             ) {
                                 NavHost(
@@ -1047,9 +1040,6 @@ private fun AuthenticatedShell(
                                     modifier = Modifier.fillMaxSize()
                                 ) {
                                     composable(Routes.CHATS) {
-                                        CompositionLocalProvider(
-                                            LocalNavAnimatedVisibilityScope provides this@composable
-                                        ) {
                                 ChatsScreen(
                                     currentUserId = currentUserId,
                                     currentUserProfile = currentUserProfile,
@@ -1093,12 +1083,8 @@ private fun AuthenticatedShell(
                                     externalCallHistoryTrigger = callHistoryTrigger
                                 )
                             }
-                        }
 
                         composable(Routes.PEOPLE) {
-                            CompositionLocalProvider(
-                                LocalNavAnimatedVisibilityScope provides this@composable
-                            ) {
                                 PeopleScreen(
                                     currentUserId = currentUserId,
                                     currentUserProfile = currentUserProfile,
@@ -1137,12 +1123,8 @@ private fun AuthenticatedShell(
                                     onBack = { navController.popBackStack() }
                                 )
                             }
-                        }
 
                         composable(Routes.PROFILE) {
-                            CompositionLocalProvider(
-                                LocalNavAnimatedVisibilityScope provides this@composable
-                            ) {
                                 ProfileScreen(
                                     userProfile = currentUserProfile,
                                     privateUser = privateUser,
@@ -1177,7 +1159,6 @@ private fun AuthenticatedShell(
                                     }
                                 )
                             }
-                        }
 
                             composable(
                                 route = Routes.NOTIFICATIONS,
@@ -1413,6 +1394,8 @@ private fun AuthenticatedShell(
                     }
                 }
             }
+        }
+    }
 
             if (!isMedium) {
                 ModalNavigationDrawer(

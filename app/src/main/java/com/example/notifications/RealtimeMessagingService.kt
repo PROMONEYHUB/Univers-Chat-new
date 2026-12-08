@@ -21,7 +21,7 @@ class RealtimeMessagingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notification = NotificationHelper.buildLiveSyncNotification(this)
-        try {
+        val startedForeground = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceCompat.startForeground(
                     this,
@@ -32,19 +32,19 @@ class RealtimeMessagingService : Service() {
             } else {
                 startForeground(NotificationHelper.SERVICE_NOTIFICATION_ID, notification)
             }
+            true
         } catch (_: Exception) {
-            stopSelf()
-            return START_NOT_STICKY
+            false
         }
 
         val userId = Firebase.auth.currentUser?.uid
-        if (userId == null) {
+        if (!startedForeground || userId == null) {
             stopSelf()
             return START_NOT_STICKY
         }
 
         MessageNotificationCoordinator.startObservingForUser(applicationContext, userId)
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
@@ -55,11 +55,14 @@ class RealtimeMessagingService : Service() {
         fun syncServiceState(context: Context, shouldRun: Boolean) {
             val appContext = context.applicationContext
             val intent = Intent(appContext, RealtimeMessagingService::class.java)
-            if (shouldRun && NotificationHelper.hasNotificationPermission(appContext)) {
+            if (shouldRun &&
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                NotificationHelper.hasNotificationPermission(appContext)
+            ) {
                 try {
                     ContextCompat.startForegroundService(appContext, intent)
                 } catch (_: Exception) {
-                    // Fallback gracefully to in-process coordinator if OS restricts FGS start
+                    // Fallback gracefully to in-process coordinator + FCM if OS restricts FGS start
                 }
             } else {
                 try {

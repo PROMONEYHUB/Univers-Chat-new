@@ -11,8 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -20,8 +19,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,6 +96,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -118,9 +122,11 @@ import com.example.audio.formatDurationSec
 import com.example.data.model.Message
 import com.example.data.repository.ChatPhotoUploader
 import com.example.data.repository.ChatVoiceUploader
+import com.example.ui.components.Motion
 import com.example.ui.components.TelegramChatWallpaper
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatDayHeader
+import com.example.ui.components.iosPressEffect
 import com.example.ui.components.isSameCalendarDay
 import com.example.ui.components.rememberCosmicAuraHeaderBrush
 import com.example.ui.components.rememberIosHaptics
@@ -128,6 +134,7 @@ import com.example.ui.theme.IosRed
 import com.example.ui.theme.LocalIsTelegramDark
 import com.example.ui.theme.PulseBrushes
 import com.example.ui.theme.PulseChatTheme
+import kotlinx.coroutines.launch
 import com.example.ui.theme.TelegramBlueBright
 import com.example.ui.viewmodel.VoiceUploadState
 import com.google.firebase.Timestamp
@@ -947,9 +954,9 @@ private fun RemotePhotoLightboxDialog(
     senderName: String,
     onDismiss: () -> Unit
 ) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val offsetY = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
-    val velocityTracker = androidx.compose.runtime.remember { androidx.compose.ui.input.pointer.util.VelocityTracker() }
+    val scope = rememberCoroutineScope()
+    val offsetY = remember { Animatable(0f) }
+    val velocityTracker = remember { VelocityTracker() }
 
     val bgAlpha = ((1f - (offsetY.value / 600f))).coerceIn(0.12f, 0.95f)
     val scaleFactor = (1f - (offsetY.value / 2400f)).coerceIn(0.82f, 1f)
@@ -963,7 +970,7 @@ private fun RemotePhotoLightboxDialog(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = bgAlpha))
                 .pointerInput(Unit) {
-                    androidx.compose.foundation.gestures.detectDragGestures(
+                    detectDragGestures(
                         onDragStart = { velocityTracker.resetTracking() },
                         onDragEnd = {
                             val vY = velocityTracker.calculateVelocity().y
@@ -973,20 +980,20 @@ private fun RemotePhotoLightboxDialog(
                                     offsetY.animateTo(
                                         targetValue = 1600f,
                                         initialVelocity = vY.coerceAtLeast(0f),
-                                        animationSpec = com.example.ui.components.Motion.DefaultFloat
+                                        animationSpec = Motion.DefaultFloat
                                     )
                                     onDismiss()
                                 } else {
                                     offsetY.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = com.example.ui.components.Motion.BouncyFloat
+                                        animationSpec = Motion.BouncyFloat
                                     )
                                 }
                             }
                         },
                         onDragCancel = {
                             scope.launch {
-                                offsetY.animateTo(0f, animationSpec = com.example.ui.components.Motion.BouncyFloat)
+                                offsetY.animateTo(0f, animationSpec = Motion.BouncyFloat)
                             }
                         },
                         onDrag = { change, dragAmount ->
@@ -1039,7 +1046,7 @@ private fun RemotePhotoLightboxDialog(
                     onClick = onDismiss,
                     modifier = Modifier
                         .size(48.dp)
-                        .com.example.ui.components.iosPressEffect()
+                        .iosPressEffect()
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,

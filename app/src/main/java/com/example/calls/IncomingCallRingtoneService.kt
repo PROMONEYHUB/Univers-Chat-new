@@ -95,16 +95,21 @@ class IncomingCallRingtoneService : Service() {
         )
         val notifId = NotificationHelper.callNotificationIdFor(callId)
 
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(notifId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val foregroundStarted = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(notifId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
             } else {
                 startForeground(notifId, notification)
             }
+            true
         } catch (e: Exception) {
             Log.w(TAG, "startForeground error: ${e.message}")
+            false
+        }
+
+        if (!foregroundStarted) {
+            stopSelf()
+            return
         }
 
         startAudioAndVibration()
