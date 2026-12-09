@@ -93,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -958,9 +959,6 @@ private fun RemotePhotoLightboxDialog(
     val offsetY = remember { Animatable(0f) }
     val velocityTracker = remember { VelocityTracker() }
 
-    val bgAlpha = ((1f - (offsetY.value / 600f))).coerceIn(0.12f, 0.95f)
-    val scaleFactor = (1f - (offsetY.value / 2400f)).coerceIn(0.82f, 1f)
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -968,7 +966,10 @@ private fun RemotePhotoLightboxDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = bgAlpha))
+                .drawBehind {
+                    val bgAlpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
+                    drawRect(Color.Black.copy(alpha = bgAlpha))
+                }
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = { velocityTracker.resetTracking() },
@@ -1012,7 +1013,9 @@ private fun RemotePhotoLightboxDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = offsetY.value
+                        val y = offsetY.value
+                        val scaleFactor = (1f - (y / 2400f)).coerceIn(0.82f, 1f)
+                        translationY = y
                         scaleX = scaleFactor
                         scaleY = scaleFactor
                     },
@@ -1031,7 +1034,10 @@ private fun RemotePhotoLightboxDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                    .padding(horizontal = 12.dp, vertical = 16.dp)
+                    .graphicsLayer {
+                        alpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -1039,7 +1045,7 @@ private fun RemotePhotoLightboxDialog(
                     text = senderName.ifBlank { stringResource(R.string.chat_shared_photo_desc) },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = bgAlpha),
+                    color = Color.White,
                     modifier = Modifier.padding(start = 8.dp)
                 )
                 IconButton(
@@ -1051,7 +1057,7 @@ private fun RemotePhotoLightboxDialog(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close photo",
-                        tint = Color.White.copy(alpha = bgAlpha)
+                        tint = Color.White
                     )
                 }
             }

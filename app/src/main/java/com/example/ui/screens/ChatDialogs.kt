@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -93,9 +94,6 @@ fun PhotoLightboxDialog(
     val offsetY = remember { Animatable(0f) }
     val velocityTracker = remember { VelocityTracker() }
 
-    val bgAlpha = ((1f - (offsetY.value / 600f))).coerceIn(0.12f, 0.95f)
-    val scaleFactor = (1f - (offsetY.value / 2400f)).coerceIn(0.82f, 1f)
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -103,7 +101,10 @@ fun PhotoLightboxDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = bgAlpha))
+                .drawBehind {
+                    val bgAlpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
+                    drawRect(Color.Black.copy(alpha = bgAlpha))
+                }
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = { velocityTracker.resetTracking() },
@@ -146,7 +147,9 @@ fun PhotoLightboxDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = offsetY.value
+                        val y = offsetY.value
+                        val scaleFactor = (1f - (y / 2400f)).coerceIn(0.82f, 1f)
+                        translationY = y
                         scaleX = scaleFactor
                         scaleY = scaleFactor
                     },
@@ -167,19 +170,22 @@ fun PhotoLightboxDialog(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .align(Alignment.TopCenter),
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        alpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = senderName,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White.copy(alpha = bgAlpha),
+                    color = Color.White,
                     fontWeight = FontWeight.SemiBold
                 )
                 Surface(
                     shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.16f * bgAlpha)
+                    color = Color.White.copy(alpha = 0.16f)
                 ) {
                     IconButton(
                         onClick = onDismiss,
@@ -188,7 +194,7 @@ fun PhotoLightboxDialog(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close photo preview",
-                            tint = Color.White.copy(alpha = bgAlpha)
+                            tint = Color.White
                         )
                     }
                 }
@@ -197,15 +203,18 @@ fun PhotoLightboxDialog(
             if (caption.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = Color.Black.copy(alpha = 0.65f * bgAlpha),
+                    color = Color.Black.copy(alpha = 0.65f),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 24.dp, vertical = 32.dp)
+                        .graphicsLayer {
+                            alpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
+                        }
                 ) {
                     Text(
                         text = caption,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = bgAlpha),
+                        color = Color.White,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }

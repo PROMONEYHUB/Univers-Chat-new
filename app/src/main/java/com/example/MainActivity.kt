@@ -245,20 +245,22 @@ fun PulseChatApp(
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (user == null) {
-            LaunchedEffect(Unit) {
-                MessageNotificationCoordinator.stopObserving()
-
-            }
-            AuthScreen(onAuthSuccess = {})
-        } else {
-            key(user.uid) {
-                AuthenticatedShell(
-                    currentUserId = user.uid,
-                    themePrefs = resolvedPrefs,
-                    isDark = isDark
-                )
+    val isReduceMotion = rememberSystemReducedMotion()
+    CompositionLocalProvider(LocalReduceMotion provides isReduceMotion) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (user == null) {
+                LaunchedEffect(Unit) {
+                    MessageNotificationCoordinator.stopObserving()
+                }
+                AuthScreen(onAuthSuccess = {})
+            } else {
+                key(user.uid) {
+                    AuthenticatedShell(
+                        currentUserId = user.uid,
+                        themePrefs = resolvedPrefs,
+                        isDark = isDark
+                    )
+                }
             }
         }
     }
@@ -952,7 +954,7 @@ private fun AuthenticatedShell(
                             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
 
-                        val isReduceMotion = rememberSystemReducedMotion()
+                        val isReduceMotion = LocalReduceMotion.current
                         val pushingDetailRoutes = remember {
                             setOf(
                                 Routes.CHAT_ROOM,
@@ -965,10 +967,7 @@ private fun AuthenticatedShell(
                         Box(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
-                            CompositionLocalProvider(
-                                LocalReduceMotion provides isReduceMotion
-                            ) {
-                                NavHost(
+                            NavHost(
                                     navController = navController,
                                     startDestination = Routes.CHATS,
                                     enterTransition = {
@@ -997,7 +996,7 @@ private fun AuthenticatedShell(
                                                     animationSpec = Motion.defaultSpring()
                                                 ) + fadeOut(
                                                     targetAlpha = 0.70f,
-                                                    animationSpec = Motion.defaultSpring()
+                                                    animationSpec = Motion.fastTween()
                                                 )
                                             } else {
                                                 fadeOut(Motion.fastTween())
@@ -1015,7 +1014,7 @@ private fun AuthenticatedShell(
                                                     animationSpec = Motion.defaultSpring()
                                                 ) + fadeIn(
                                                     initialAlpha = 0.70f,
-                                                    animationSpec = Motion.defaultSpring()
+                                                    animationSpec = Motion.fastTween()
                                                 )
                                             } else {
                                                 fadeIn(Motion.fastTween())
@@ -1395,7 +1394,6 @@ private fun AuthenticatedShell(
                 }
             }
         }
-    }
 
             if (!isMedium) {
                 ModalNavigationDrawer(

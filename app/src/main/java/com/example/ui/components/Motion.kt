@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -225,15 +226,16 @@ fun Modifier.iosSwipeBack(
 
     // Predictive back handler integration
     PredictiveBackHandler(enabled = enabled) { progress: Flow<BackEventCompat> ->
+        val safeWidth = screenWidthPx.coerceAtLeast(1f)
         try {
             progress.collect { backEvent ->
                 val targetProgress = backEvent.progress
-                val simulatedOffset = screenWidthPx * 0.35f * targetProgress
+                val simulatedOffset = safeWidth * 0.35f * targetProgress
                 offsetX.snapTo(simulatedOffset)
             }
             // User completed the back gesture
             offsetX.animateTo(
-                targetValue = screenWidthPx,
+                targetValue = safeWidth,
                 animationSpec = Motion.DefaultFloat
             )
             onBack()
@@ -247,17 +249,21 @@ fun Modifier.iosSwipeBack(
     }
 
     this
+        .onSizeChanged { size ->
+            if (size.width > 0) {
+                screenWidthPx = size.width.toFloat()
+            }
+        }
         .graphicsLayer {
-            screenWidthPx = size.width
-            val currentOffset = offsetX.value
-            translationX = currentOffset
+            translationX = offsetX.value
         }
         .drawWithContent {
             val currentOffset = offsetX.value
             drawContent()
             if (currentOffset > 0f) {
                 // Subtle scrim dim behind the moving page
-                val alpha = ((1f - (currentOffset / screenWidthPx)) * 0.35f).coerceIn(0f, 0.35f)
+                val safeWidth = screenWidthPx.coerceAtLeast(1f)
+                val alpha = ((1f - (currentOffset / safeWidth)) * 0.35f).coerceIn(0f, 0.35f)
                 drawRect(color = Color.Black.copy(alpha = alpha))
             }
         }
@@ -275,11 +281,12 @@ fun Modifier.iosSwipeBack(
                 onDragEnd = {
                     val velocity = velocityTracker.calculateVelocity().x
                     val current = offsetX.value
-                    val shouldDismiss = current > screenWidthPx * 0.32f || velocity > 1200f
+                    val safeWidth = screenWidthPx.coerceAtLeast(1f)
+                    val shouldDismiss = current > safeWidth * 0.32f || velocity > 1200f
                     scope.launch {
                         if (shouldDismiss) {
                             offsetX.animateTo(
-                                targetValue = screenWidthPx,
+                                targetValue = safeWidth,
                                 initialVelocity = velocity.coerceAtLeast(0f),
                                 animationSpec = Motion.DefaultFloat
                             )
