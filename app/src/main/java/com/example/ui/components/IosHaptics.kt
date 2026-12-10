@@ -23,6 +23,8 @@ class IosHaptics(private val view: View) {
         view.performHapticFeedback(code)
     }
 
+    fun light() = lightTap()
+
     /** Subtle detent tick for segmented tabs, dock navigation, reactions, polls, and swipe thresholds. */
     fun selectionTick() {
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -33,10 +35,14 @@ class IosHaptics(private val view: View) {
         view.performHapticFeedback(code)
     }
 
+    fun selection() = selectionTick()
+
     /** Medium tactile bump for long-press actions, destructive confirmations, and swipe-to-delete. */
     fun impactMedium() {
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
+
+    fun medium() = impactMedium()
 
     /** Affirmative pulse when sending messages, sharing media/polls, or saving changes. */
     fun success() {

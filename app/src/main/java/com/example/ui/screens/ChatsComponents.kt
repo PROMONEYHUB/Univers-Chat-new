@@ -85,6 +85,8 @@ import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.sharedChatAvatar
+import com.example.ui.components.sharedChatTitle
 import com.example.ui.theme.IosRed
 import com.example.ui.theme.LocalIsTelegramDark
 import com.example.ui.theme.LocalUniversAccent
@@ -441,7 +443,10 @@ fun UniversConversationRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Avatar with presence cutout dot
-            Box(contentAlignment = Alignment.BottomEnd) {
+            Box(
+                contentAlignment = Alignment.BottomEnd,
+                modifier = Modifier.sharedChatAvatar(conversation.id)
+            ) {
                 UserAvatar(
                     name = title,
                     photoUrl = avatarUrl,
@@ -513,7 +518,8 @@ fun UniversConversationRow(
                             fontWeight = if (unreadCount > 0L) FontWeight.Bold else FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.sharedChatTitle(conversation.id)
                         )
 
                         if (isOfficialBot) {

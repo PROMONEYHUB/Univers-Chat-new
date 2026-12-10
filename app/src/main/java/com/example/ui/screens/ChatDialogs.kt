@@ -92,7 +92,17 @@ fun PhotoLightboxDialog(
 ) {
     val scope = rememberCoroutineScope()
     val offsetY = remember { Animatable(0f) }
+    val enterScale = remember { Animatable(0.85f) }
     val velocityTracker = remember { VelocityTracker() }
+    val reduceMotion = com.example.ui.components.LocalReduceMotion.current
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (reduceMotion) {
+            enterScale.snapTo(1f)
+        } else {
+            enterScale.animateTo(1f, animationSpec = Motion.defaultSpring())
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -148,10 +158,11 @@ fun PhotoLightboxDialog(
                     .fillMaxSize()
                     .graphicsLayer {
                         val y = offsetY.value
-                        val scaleFactor = (1f - (y / 2400f)).coerceIn(0.82f, 1f)
+                        val dragScale = (1f - (y / 2400f)).coerceIn(0.82f, 1f)
+                        val totalScale = dragScale * enterScale.value
                         translationY = y
-                        scaleX = scaleFactor
-                        scaleY = scaleFactor
+                        scaleX = totalScale
+                        scaleY = totalScale
                     },
                 contentAlignment = Alignment.Center
             ) {

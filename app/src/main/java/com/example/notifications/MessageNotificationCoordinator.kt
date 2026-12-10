@@ -141,8 +141,12 @@ object MessageNotificationCoordinator {
         lastSeenMessageTimestamps.clear()
         lastNotifiedEventKeys.clear()
 
-        val db = FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
-        val repository = MessagingRepository(db, Firebase.auth)
+        val dbId = runCatching { appContext.getString(R.string.firestore_database_id) }.getOrDefault("")
+        val db = runCatching {
+            if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
+        }.getOrElse { FirebaseFirestore.getInstance() }
+        val auth = runCatching { Firebase.auth }.getOrNull()
+        val repository = MessagingRepository(db, auth ?: Firebase.auth)
 
         observerJob = scope.launch {
             launch {

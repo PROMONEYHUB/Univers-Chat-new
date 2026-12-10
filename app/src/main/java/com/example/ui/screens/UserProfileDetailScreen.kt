@@ -75,6 +75,7 @@ import com.example.data.model.UserProfile
 import com.example.ui.components.ImageUtils
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatRelativeTime
+import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.TelegramGreen
 
@@ -96,7 +97,9 @@ fun UserProfileDetailScreen(
     var showFullPhoto by remember { mutableStateOf(false) }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .iosSwipeBack(onBack = onBack),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {

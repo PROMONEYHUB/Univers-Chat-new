@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.Conversation
 import com.example.notifications.FcmTokenManager
 import com.example.notifications.NotificationHelper
+import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
 import kotlinx.coroutines.launch
 
@@ -128,6 +129,9 @@ fun NotificationHealthCheckScreen(
     val allOptimal = hasNotifPermission && isIgnoringBatteryOpt && !fcmToken.isNullOrBlank() && isMessagesChannelEnabled && isCallsChannelEnabled
 
     Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .iosSwipeBack(onBack = onBack),
         topBar = {
             TopAppBar(
                 title = {
@@ -152,8 +156,7 @@ fun NotificationHealthCheckScreen(
                     containerColor = MaterialTheme.colorScheme.background
                 )
             )
-        },
-        modifier = modifier.fillMaxSize()
+        }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier

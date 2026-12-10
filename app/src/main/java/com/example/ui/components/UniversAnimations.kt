@@ -55,27 +55,16 @@ import com.example.ui.theme.LocalIsTelegramDark
  * 120fps-tuned native spring motion physics and exponential deceleration curves.
  */
 object UniversMotion {
-    val FluidOutEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-    val SoftInOutEasing = CubicBezierEasing(0.32f, 0.08f, 0.24f, 1f)
+    val FluidOutEasing = Motion.FluidOutEasing
+    val SoftInOutEasing = Motion.SoftInOutEasing
 
-    val SnappyFloatSpring = spring<Float>(
-        dampingRatio = 0.78f,
-        stiffness = 580f
-    )
+    val SnappyFloatSpring = Motion.SnappyFloat
+    val GentleFloatSpring = Motion.DefaultFloat
+    val ListPlacementSpring = Motion.DefaultIntOffset
 
-    val GentleFloatSpring = spring<Float>(
-        dampingRatio = 0.86f,
-        stiffness = 380f
-    )
-
-    val ListPlacementSpring = spring<IntOffset>(
-        dampingRatio = 0.84f,
-        stiffness = 440f
-    )
-
-    const val PUSH_ENTER_MS = 260
-    const val PUSH_EXIT_MS = 240
-    const val TAB_SWITCH_MS = 160
+    const val PUSH_ENTER_MS = Motion.DURATION_STANDARD
+    const val PUSH_EXIT_MS = Motion.DURATION_STANDARD
+    const val TAB_SWITCH_MS = Motion.DURATION_FAST
 }
 
 /**

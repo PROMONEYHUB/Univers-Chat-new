@@ -213,7 +213,7 @@ fun Modifier.iosPressEffect(
  */
 fun Modifier.iosSwipeBack(
     enabled: Boolean = true,
-    edgeWidth: Dp = 38.dp,
+    edgeWidth: Dp = 56.dp,
     onBack: () -> Unit
 ): Modifier = composed {
     if (!enabled) return@composed this
@@ -223,28 +223,32 @@ fun Modifier.iosSwipeBack(
     val edgeThresholdPx = with(density) { edgeWidth.toPx() }
     val offsetX = remember { Animatable(0f) }
     var screenWidthPx by remember { mutableFloatStateOf(1080f) }
+    var isTrackingDrag by remember { mutableStateOf(false) }
 
-    // Predictive back handler integration
-    PredictiveBackHandler(enabled = enabled) { progress: Flow<BackEventCompat> ->
-        val safeWidth = screenWidthPx.coerceAtLeast(1f)
-        try {
-            progress.collect { backEvent ->
-                val targetProgress = backEvent.progress
-                val simulatedOffset = safeWidth * 0.35f * targetProgress
-                offsetX.snapTo(simulatedOffset)
+    // Predictive back handler integration safely guarded
+    val backDispatcherOwner = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
+    if (enabled && backDispatcherOwner != null) {
+        PredictiveBackHandler(enabled = enabled) { progress: Flow<BackEventCompat> ->
+            val safeWidth = screenWidthPx.coerceAtLeast(1f)
+            try {
+                progress.collect { backEvent ->
+                    val targetProgress = backEvent.progress
+                    val simulatedOffset = safeWidth * 0.35f * targetProgress
+                    offsetX.snapTo(simulatedOffset)
+                }
+                // User completed the back gesture
+                offsetX.animateTo(
+                    targetValue = safeWidth,
+                    animationSpec = Motion.DefaultFloat
+                )
+                onBack()
+            } catch (_: CancellationException) {
+                // User cancelled back gesture
+                offsetX.animateTo(
+                    targetValue = 0f,
+                    animationSpec = Motion.DefaultFloat
+                )
             }
-            // User completed the back gesture
-            offsetX.animateTo(
-                targetValue = safeWidth,
-                animationSpec = Motion.DefaultFloat
-            )
-            onBack()
-        } catch (_: CancellationException) {
-            // User cancelled back gesture
-            offsetX.animateTo(
-                targetValue = 0f,
-                animationSpec = Motion.DefaultFloat
-            )
         }
     }
 
@@ -273,12 +277,11 @@ fun Modifier.iosSwipeBack(
             detectHorizontalDragGestures(
                 onDragStart = { startOffset ->
                     velocityTracker.resetTracking()
-                    // Allow initiating from near the left edge
-                    if (startOffset.x > edgeThresholdPx && startOffset.x > 72.dp.toPx()) {
-                        // Not an edge drag
-                    }
+                    isTrackingDrag = startOffset.x <= edgeThresholdPx
                 },
                 onDragEnd = {
+                    if (!isTrackingDrag) return@detectHorizontalDragGestures
+                    isTrackingDrag = false
                     val velocity = velocityTracker.calculateVelocity().x
                     val current = offsetX.value
                     val safeWidth = screenWidthPx.coerceAtLeast(1f)
@@ -301,13 +304,16 @@ fun Modifier.iosSwipeBack(
                     }
                 },
                 onDragCancel = {
+                    isTrackingDrag = false
                     scope.launch {
                         offsetX.animateTo(0f, animationSpec = Motion.DefaultFloat)
                     }
                 },
                 onHorizontalDrag = { change, dragAmount ->
-                    // Only drag towards the right
-                    if (change.position.x - dragAmount <= edgeThresholdPx || offsetX.value > 0f) {
+                    if (!isTrackingDrag && change.position.x - dragAmount <= edgeThresholdPx) {
+                        isTrackingDrag = true
+                    }
+                    if (isTrackingDrag) {
                         change.consume()
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         val newOffset = (offsetX.value + dragAmount).coerceAtLeast(0f)
@@ -318,6 +324,37 @@ fun Modifier.iosSwipeBack(
                 }
             )
         }
+}
+
+/**
+ * Staggered fade-and-slide-up entrance for list items on first load.
+ * Bypasses translation when accessibility Reduce Motion is active.
+ */
+fun Modifier.staggeredEntrance(
+    index: Int,
+    baseDelayMs: Int = 28
+): Modifier = composed {
+    val reduceMotion = LocalReduceMotion.current
+    if (reduceMotion) return@composed this
+
+    val alpha = remember { Animatable(0f) }
+    val offsetY = remember { Animatable(22f) }
+
+    LaunchedEffect(Unit) {
+        val delayTime = (index.coerceAtMost(8) * baseDelayMs).toLong()
+        kotlinx.coroutines.delay(delayTime)
+        launch {
+            alpha.animateTo(1f, animationSpec = Motion.fastTween())
+        }
+        launch {
+            offsetY.animateTo(0f, animationSpec = Motion.defaultSpring())
+        }
+    }
+
+    this.graphicsLayer {
+        this.alpha = alpha.value
+        this.translationY = offsetY.value
+    }
 }
 
 /**
@@ -335,6 +372,7 @@ val LocalNavAnimatedVisibilityScope: ProvidableCompositionLocal<AnimatedVisibili
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 fun Modifier.sharedChatAvatar(conversationId: String): Modifier = composed {
+    if (conversationId.isBlank()) return@composed this
     val sharedScope = LocalSharedTransitionScope.current
     val animScope = LocalNavAnimatedVisibilityScope.current
     val reduceMotion = LocalReduceMotion.current
@@ -356,6 +394,7 @@ fun Modifier.sharedChatAvatar(conversationId: String): Modifier = composed {
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 fun Modifier.sharedChatTitle(conversationId: String): Modifier = composed {
+    if (conversationId.isBlank()) return@composed this
     val sharedScope = LocalSharedTransitionScope.current
     val animScope = LocalNavAnimatedVisibilityScope.current
     val reduceMotion = LocalReduceMotion.current

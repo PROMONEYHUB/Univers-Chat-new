@@ -74,10 +74,12 @@ import com.example.data.model.CallSession
 import com.example.data.model.CallTarget
 import com.example.data.model.Conversation
 import com.example.data.model.UserProfile
+import com.example.ui.components.Motion
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.formatRelativeTime
+import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.TelegramGreen
 
@@ -150,7 +152,9 @@ fun NotificationsScreen(
     val needsAttentionBanner = !hasPhoneNotificationPermission || !notificationsEnabled
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .iosSwipeBack(onBack = onBack),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -428,8 +432,9 @@ fun NotificationsScreen(
                             },
                             testTag = "notif_unread_card_${conv.id}",
                             modifier = Modifier.animateItem(
-                                fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                placementSpec = UniversMotion.ListPlacementSpring
+                                fadeInSpec = Motion.fastTween(),
+                                fadeOutSpec = Motion.fastTween(),
+                                placementSpec = Motion.defaultSpring()
                             )
                         )
                     }
@@ -481,8 +486,9 @@ fun NotificationsScreen(
                                 )
                             },
                             modifier = Modifier.animateItem(
-                                fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                placementSpec = UniversMotion.ListPlacementSpring
+                                fadeInSpec = Motion.fastTween(),
+                                fadeOutSpec = Motion.fastTween(),
+                                placementSpec = Motion.defaultSpring()
                             )
                         )
                     }
@@ -508,8 +514,9 @@ fun NotificationsScreen(
                             color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier
                                 .animateItem(
-                                    fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                    placementSpec = UniversMotion.ListPlacementSpring
+                                    fadeInSpec = Motion.fastTween(),
+                                    fadeOutSpec = Motion.fastTween(),
+                                    placementSpec = Motion.defaultSpring()
                                 )
                                 .fillMaxWidth()
                                 .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))

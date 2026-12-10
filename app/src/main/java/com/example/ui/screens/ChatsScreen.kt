@@ -76,11 +76,13 @@ import com.example.data.model.CallTarget
 import com.example.data.model.Conversation
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.ui.components.Motion
 import com.example.ui.components.UniversChatsSkeletonLoading
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalIsTelegramDark
 import com.example.ui.viewmodel.ChatFilter
 import kotlinx.coroutines.delay
@@ -594,11 +596,13 @@ fun ChatsScreen(
                                 }
 
                                 Box(
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                        fadeOutSpec = tween(140, easing = UniversMotion.SoftInOutEasing),
-                                        placementSpec = UniversMotion.ListPlacementSpring
-                                    )
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = Motion.fastTween(),
+                                            fadeOutSpec = Motion.fastTween(),
+                                            placementSpec = Motion.defaultSpring()
+                                        )
+                                        .staggeredEntrance(idx)
                                 ) {
                                     SwipeToDeleteConversationItem(
                                         conversation = conversation,

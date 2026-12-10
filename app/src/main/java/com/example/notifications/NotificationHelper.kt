@@ -61,120 +61,148 @@ object NotificationHelper {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
 
-        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
+        try {
+            val soundUri = runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) }.getOrNull()
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
 
-        val messageChannel = NotificationChannel(
-            CHANNEL_MESSAGES,
-            "Messages",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Real-time direct and group message alerts"
-            enableVibration(true)
-            enableLights(true)
-            lightColor = Color.rgb(0, 122, 255)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setShowBadge(true)
-            setSound(soundUri, audioAttributes)
+            val messageChannel = NotificationChannel(
+                CHANNEL_MESSAGES,
+                "Messages",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Real-time direct and group message alerts"
+                enableVibration(true)
+                enableLights(true)
+                lightColor = Color.rgb(0, 122, 255)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+                if (soundUri != null) {
+                    setSound(soundUri, audioAttributes)
+                } else {
+                    setSound(null, null)
+                }
+            }
+
+            val syncChannel = NotificationChannel(
+                CHANNEL_SYNC_STATUS,
+                "Real-time delivery status",
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                description = "Keeps real-time Univers Chat message alerts active"
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+
+            val callRingtoneUri = runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) }.getOrNull()
+            val callAudioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
+            val callsChannel = NotificationChannel(
+                CHANNEL_CALLS,
+                "Voice & Video Calls",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Incoming voice and video call alerts"
+                enableVibration(true)
+                enableLights(true)
+                lightColor = Color.rgb(52, 199, 89)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+                if (callRingtoneUri != null) {
+                    setSound(callRingtoneUri, callAudioAttributes)
+                } else {
+                    setSound(null, null)
+                }
+            }
+
+            val callsLegacyChannel = NotificationChannel(
+                CHANNEL_CALLS_LEGACY,
+                "Voice & Video Calls (Legacy)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Incoming voice and video call alerts"
+                enableVibration(true)
+                enableLights(true)
+                lightColor = Color.rgb(52, 199, 89)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+                if (callRingtoneUri != null) {
+                    setSound(callRingtoneUri, callAudioAttributes)
+                } else {
+                    setSound(null, null)
+                }
+            }
+
+            val contactsChannel = NotificationChannel(
+                CHANNEL_CONTACTS,
+                "Contacts Joined",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alerts when a saved contact joins Univers Chat"
+                enableVibration(true)
+                enableLights(true)
+                lightColor = Color.rgb(99, 102, 241)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+                if (soundUri != null) {
+                    setSound(soundUri, audioAttributes)
+                } else {
+                    setSound(null, null)
+                }
+            }
+
+            val contactsLegacyChannel = NotificationChannel(
+                CHANNEL_CONTACTS_LEGACY,
+                "Contacts Joined (Legacy)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alerts when a saved contact joins Univers Chat"
+                enableVibration(true)
+                enableLights(true)
+                lightColor = Color.rgb(99, 102, 241)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+                if (soundUri != null) {
+                    setSound(soundUri, audioAttributes)
+                } else {
+                    setSound(null, null)
+                }
+            }
+
+            val aliasChannel = NotificationChannel(
+                "messages",
+                "Messages",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "High-priority direct and group message alerts"
+                enableVibration(true)
+                enableLights(true)
+                lightColor = Color.rgb(0, 122, 255)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+                if (soundUri != null) {
+                    setSound(soundUri, audioAttributes)
+                } else {
+                    setSound(null, null)
+                }
+            }
+
+            runCatching { manager.createNotificationChannel(messageChannel) }
+            runCatching { manager.createNotificationChannel(aliasChannel) }
+            runCatching { manager.createNotificationChannel(syncChannel) }
+            runCatching { manager.createNotificationChannel(callsChannel) }
+            runCatching { manager.createNotificationChannel(callsLegacyChannel) }
+            runCatching { manager.createNotificationChannel(contactsChannel) }
+            runCatching { manager.createNotificationChannel(contactsLegacyChannel) }
+        } catch (e: Throwable) {
+            android.util.Log.e("NotificationHelper", "Failed to ensure notification channels", e)
         }
-
-        val syncChannel = NotificationChannel(
-            CHANNEL_SYNC_STATUS,
-            "Real-time delivery status",
-            NotificationManager.IMPORTANCE_MIN
-        ).apply {
-            description = "Keeps real-time Univers Chat message alerts active"
-            setShowBadge(false)
-            enableVibration(false)
-            setSound(null, null)
-        }
-
-        val callRingtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        val callAudioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-
-        val callsChannel = NotificationChannel(
-            CHANNEL_CALLS,
-            "Voice & Video Calls",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Incoming voice and video call alerts"
-            enableVibration(true)
-            enableLights(true)
-            lightColor = Color.rgb(52, 199, 89)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setShowBadge(true)
-            setSound(callRingtoneUri, callAudioAttributes)
-        }
-
-        val callsLegacyChannel = NotificationChannel(
-            CHANNEL_CALLS_LEGACY,
-            "Voice & Video Calls (Legacy)",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Incoming voice and video call alerts"
-            enableVibration(true)
-            enableLights(true)
-            lightColor = Color.rgb(52, 199, 89)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setShowBadge(true)
-            setSound(callRingtoneUri, callAudioAttributes)
-        }
-
-        val contactsChannel = NotificationChannel(
-            CHANNEL_CONTACTS,
-            "Contacts Joined",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Alerts when a saved contact joins Univers Chat"
-            enableVibration(true)
-            enableLights(true)
-            lightColor = Color.rgb(99, 102, 241)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setShowBadge(true)
-            setSound(soundUri, audioAttributes)
-        }
-
-        val contactsLegacyChannel = NotificationChannel(
-            CHANNEL_CONTACTS_LEGACY,
-            "Contacts Joined (Legacy)",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Alerts when a saved contact joins Univers Chat"
-            enableVibration(true)
-            enableLights(true)
-            lightColor = Color.rgb(99, 102, 241)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setShowBadge(true)
-            setSound(soundUri, audioAttributes)
-        }
-
-        val aliasChannel = NotificationChannel(
-            "messages",
-            "Messages",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "High-priority direct and group message alerts"
-            enableVibration(true)
-            enableLights(true)
-            lightColor = Color.rgb(0, 122, 255)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setShowBadge(true)
-            setSound(soundUri, audioAttributes)
-        }
-
-        manager.createNotificationChannel(messageChannel)
-        manager.createNotificationChannel(aliasChannel)
-        manager.createNotificationChannel(syncChannel)
-        manager.createNotificationChannel(callsChannel)
-        manager.createNotificationChannel(callsLegacyChannel)
-        manager.createNotificationChannel(contactsChannel)
-        manager.createNotificationChannel(contactsLegacyChannel)
     }
 
     fun buildLiveSyncNotification(context: Context): Notification {

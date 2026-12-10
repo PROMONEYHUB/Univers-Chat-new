@@ -164,20 +164,26 @@ fun UniversPrimaryButton(
     isLoading: Boolean = false,
     testTag: String = "primary_button"
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = com.example.ui.components.rememberMotionHaptics()
+    val reduceMotion = com.example.ui.components.LocalReduceMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isPressed && enabled && !isLoading) 0.97f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.65f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        targetValue = if (isPressed && enabled && !isLoading && !reduceMotion) 0.96f else 1f,
+        animationSpec = com.example.ui.components.Motion.SnappyFloat,
         label = "btn_press_scale"
     )
 
-    val buttonAlpha = if (enabled) 1f else 0.40f
+    val buttonAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = when {
+            !enabled -> 0.40f
+            isPressed && !isLoading -> 0.92f
+            else -> 1f
+        },
+        animationSpec = com.example.ui.components.Motion.SnappyFloat,
+        label = "btn_press_alpha"
+    )
 
     Box(
         modifier = modifier
@@ -195,7 +201,7 @@ fun UniversPrimaryButton(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    haptics.light()
                     onClick()
                 }
             )

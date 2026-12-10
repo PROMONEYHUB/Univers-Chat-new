@@ -26,7 +26,12 @@ import androidx.compose.animation.slideOutHorizontally
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.Motion
 import com.example.ui.components.rememberSystemReducedMotion
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import com.example.ui.components.LocalSharedTransitionScope
+import com.example.ui.components.LocalNavAnimatedVisibilityScope
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,11 +40,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.rounded.Chat
@@ -173,22 +180,64 @@ object Routes {
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        NotificationHelper.ensureChannels(this)
-        handleNotificationDeepLink(intent)
+        // Guard against corrupted or incompatible savedInstanceState across app updates
+        val safeInstanceState = runCatching {
+            savedInstanceState?.apply {
+                classLoader = this@MainActivity.classLoader
+                size() // Proactively touch bundle to verify unmarshalling succeeds without throwing
+            }
+        }.getOrNull()
+
+        try {
+            super.onCreate(safeInstanceState)
+        } catch (e: Throwable) {
+            android.util.Log.e("MainActivity", "super.onCreate(savedInstanceState) failed; falling back to clean state", e)
+            super.onCreate(null)
+        }
+
+        runCatching { enableEdgeToEdge() }
+        runCatching { NotificationHelper.ensureChannels(this) }
+        runCatching { handleNotificationDeepLink(intent) }
+
         setContent {
             val context = LocalContext.current
-            val themePrefs = remember(context) { TelegramPreferencesState(context) }
+            val themePrefs = remember(context) {
+                runCatching { TelegramPreferencesState(context) }.getOrElse { TelegramPreferencesState(context) }
+            }
             val resolvedDark = themePrefs.nightModeOverride ?: isSystemInDarkTheme()
 
             AppTheme(
                 darkTheme = resolvedDark
             ) {
-                PulseChatApp(
-                    themePrefs = themePrefs,
-                    isDark = resolvedDark
-                )
+                var fatalError by remember { mutableStateOf<Throwable?>(null) }
+                if (fatalError != null) {
+                    FatalCrashRecoveryScreen(
+                        error = fatalError!!,
+                        onRestart = {
+                            val restartIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            }
+                            if (restartIntent != null) startActivity(restartIntent)
+                            finish()
+                        },
+                        onClearDataAndRestart = {
+                            runCatching {
+                                getSharedPreferences("univers_chat_prefs", MODE_PRIVATE).edit().clear().commit()
+                            }
+                            val restartIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            }
+                            if (restartIntent != null) startActivity(restartIntent)
+                            finish()
+                        }
+                    )
+                } else {
+                    PulseChatApp(
+                        themePrefs = themePrefs,
+                        isDark = resolvedDark,
+                        onFatalError = { fatalError = it }
+                    )
+                }
             }
         }
     }
@@ -196,37 +245,43 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleNotificationDeepLink(intent)
+        runCatching { handleNotificationDeepLink(intent) }
     }
 
     private fun handleNotificationDeepLink(intent: Intent?) {
         if (intent == null) return
-        val extras = intent.extras
+        val extras = runCatching { intent.extras }.getOrNull()
 
         // Support direct extras as well as generic {screen, id} FCM data payload
-        val screen = intent.getStringExtra("screen") ?: extras?.getString("screen")
-        val dataId = intent.getStringExtra("id") ?: extras?.getString("id")
+        val screen = runCatching { intent.getStringExtra("screen") ?: extras?.getString("screen") }.getOrNull()
+        val dataId = runCatching { intent.getStringExtra("id") ?: extras?.getString("id") }.getOrNull()
 
-        val convId = intent.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)
-            ?: extras?.getString("conversationId")
-            ?: extras?.getString("convId")
-            ?: if (screen == "chat" || screen == "conversation" || screen == "messages") dataId else null
+        val convId = runCatching {
+            intent.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)
+                ?: extras?.getString("conversationId")
+                ?: extras?.getString("convId")
+                ?: if (screen == "chat" || screen == "conversation" || screen == "messages") dataId else null
+        }.getOrNull()
 
         if (!convId.isNullOrBlank()) {
             MessageNotificationCoordinator.emitDeepLinkConversation(convId)
         }
 
-        val joinedUserId = intent.getStringExtra(NotificationHelper.EXTRA_JOINED_USER_ID)
-            ?: extras?.getString("userId")
-            ?: if (screen == "profile" || screen == "user") dataId else null
+        val joinedUserId = runCatching {
+            intent.getStringExtra(NotificationHelper.EXTRA_JOINED_USER_ID)
+                ?: extras?.getString("userId")
+                ?: if (screen == "profile" || screen == "user") dataId else null
+        }.getOrNull()
 
         if (!joinedUserId.isNullOrBlank()) {
             MessageNotificationCoordinator.emitDeepLinkUser(joinedUserId)
         }
 
-        val callId = intent.getStringExtra(NotificationHelper.EXTRA_CALL_ID)
-            ?: extras?.getString("callId")
-            ?: if (screen == "call") dataId else null
+        val callId = runCatching {
+            intent.getStringExtra(NotificationHelper.EXTRA_CALL_ID)
+                ?: extras?.getString("callId")
+                ?: if (screen == "call") dataId else null
+        }.getOrNull()
 
         val action = intent.action
         if (action == NotificationHelper.ACTION_ACCEPT_CALL && !callId.isNullOrBlank()) {
@@ -236,21 +291,90 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun FatalCrashRecoveryScreen(
+    error: Throwable,
+    onRestart: () -> Unit,
+    onClearDataAndRestart: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color(0xFF0B0F17)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(28.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            TelegramLogoMark(size = 72.dp)
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "Univers Chat",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "The application encountered a recoverable startup issue.",
+                color = Color(0xFF8B96A8),
+                fontSize = 15.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(32.dp))
+            androidx.compose.material3.Button(
+                onClick = onRestart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF2F7BFF)
+                ),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+            ) {
+                Text("Restart Application", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            TextButton(
+                onClick = onClearDataAndRestart,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Clear Local Cache & Restart", color = Color(0xFFFF5C6C))
+            }
+        }
+    }
+}
+
+@Composable
 fun PulseChatApp(
     themePrefs: TelegramPreferencesState? = null,
-    isDark: Boolean = isSystemInDarkTheme()
+    isDark: Boolean = isSystemInDarkTheme(),
+    onFatalError: (Throwable) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val resolvedPrefs = themePrefs ?: remember(context) { TelegramPreferencesState(context) }
-    val auth = Firebase.auth
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val resolvedPrefs = themePrefs ?: remember(context) {
+        runCatching { TelegramPreferencesState(context) }.getOrElse { TelegramPreferencesState(context) }
+    }
+    val auth = remember {
+        runCatching {
+            if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+                com.google.firebase.FirebaseApp.initializeApp(context)
+            }
+            Firebase.auth
+        }.getOrNull()
+    }
+    val authFlow = remember(auth) {
+        auth?.authStateFlow() ?: kotlinx.coroutines.flow.flowOf(null)
+    }
+    val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = auth?.currentUser)
     val user = currentUser
     val isReduceMotion = rememberSystemReducedMotion()
     CompositionLocalProvider(LocalReduceMotion provides isReduceMotion) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (user == null) {
                 LaunchedEffect(Unit) {
-                    MessageNotificationCoordinator.stopObserving()
+                    runCatching { MessageNotificationCoordinator.stopObserving() }
                 }
                 AuthScreen(onAuthSuccess = {})
             } else {
@@ -280,11 +404,14 @@ private fun AuthenticatedShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val dbId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(dbId)
+                val dbId = runCatching { app.getString(R.string.firestore_database_id) }.getOrDefault("")
+                val db = runCatching {
+                    if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
+                }.getOrElse { FirebaseFirestore.getInstance() }
                 val localDb = UniversDatabase.getInstance(app)
+                val auth = runCatching { Firebase.auth }.getOrNull()
                 MainMessagingViewModel(
-                    repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
+                    repository = MessagingRepository(db = db, auth = auth ?: Firebase.auth, localDb = localDb),
                     currentUserId = currentUserId,
                     callSignalingRepository = CallSignalingRepository(db),
                     localE2eePublicKey = E2eeKeyManager.getPublicIdentityKeyBase64(app, currentUserId)
@@ -298,8 +425,10 @@ private fun AuthenticatedShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val dbId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(dbId)
+                val dbId = runCatching { app.getString(R.string.firestore_database_id) }.getOrDefault("")
+                val db = runCatching {
+                    if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
+                }.getOrElse { FirebaseFirestore.getInstance() }
                 CallViewModel(app, CallSignalingRepository(db), currentUserId)
             }
         }
@@ -412,9 +541,12 @@ private fun AuthenticatedShell(
 
     val presenceCoordinator = remember(context, currentUserId) {
         val app = context.applicationContext
-        val dbId = app.getString(R.string.firestore_database_id)
-        val db = FirebaseFirestore.getInstance(dbId)
-        val repo = MessagingRepository(db = db, auth = Firebase.auth, localDb = UniversDatabase.getInstance(app))
+        val dbId = runCatching { app.getString(R.string.firestore_database_id) }.getOrDefault("")
+        val db = runCatching {
+            if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
+        }.getOrElse { FirebaseFirestore.getInstance() }
+        val auth = runCatching { Firebase.auth }.getOrNull()
+        val repo = MessagingRepository(db = db, auth = auth ?: Firebase.auth, localDb = UniversDatabase.getInstance(app))
         PresenceCoordinator(app, repo)
     }
 
@@ -967,433 +1099,364 @@ private fun AuthenticatedShell(
                         Box(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
-                            NavHost(
-                                    navController = navController,
-                                    startDestination = Routes.CHATS,
-                                    enterTransition = {
-                                        if (isReduceMotion) {
-                                            fadeIn(Motion.fastTween())
-                                        } else {
-                                            val pushingDetail = targetState.destination.route in pushingDetailRoutes
-                                            if (pushingDetail) {
-                                                slideIntoContainer(
-                                                    AnimatedContentTransitionScope.SlideDirection.Start,
-                                                    animationSpec = Motion.defaultSpring()
-                                                )
-                                            } else {
+                            @OptIn(ExperimentalSharedTransitionApi::class)
+                            SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+                                CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                                    NavHost(
+                                        navController = navController,
+                                        startDestination = Routes.CHATS,
+                                        enterTransition = {
+                                            if (isReduceMotion) {
                                                 fadeIn(Motion.fastTween())
-                                            }
-                                        }
-                                    },
-                                    exitTransition = {
-                                        if (isReduceMotion) {
-                                            fadeOut(Motion.fastTween())
-                                        } else {
-                                            val pushingDetail = targetState.destination.route in pushingDetailRoutes
-                                            if (pushingDetail) {
-                                                slideOutHorizontally(
-                                                    targetOffsetX = { -(it * 0.30f).toInt() },
-                                                    animationSpec = Motion.defaultSpring()
-                                                ) + fadeOut(
-                                                    targetAlpha = 0.70f,
-                                                    animationSpec = Motion.fastTween()
-                                                )
                                             } else {
+                                                val pushingDetail = targetState.destination.route in pushingDetailRoutes
+                                                if (pushingDetail) {
+                                                    slideIntoContainer(
+                                                        AnimatedContentTransitionScope.SlideDirection.Start,
+                                                        animationSpec = Motion.defaultSpring()
+                                                    )
+                                                } else {
+                                                    fadeIn(Motion.fastTween())
+                                                }
+                                            }
+                                        },
+                                        exitTransition = {
+                                            if (isReduceMotion) {
                                                 fadeOut(Motion.fastTween())
-                                            }
-                                        }
-                                    },
-                                    popEnterTransition = {
-                                        if (isReduceMotion) {
-                                            fadeIn(Motion.fastTween())
-                                        } else {
-                                            val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
-                                            if (poppingFromDetail) {
-                                                slideInHorizontally(
-                                                    initialOffsetX = { -(it * 0.30f).toInt() },
-                                                    animationSpec = Motion.defaultSpring()
-                                                ) + fadeIn(
-                                                    initialAlpha = 0.70f,
-                                                    animationSpec = Motion.fastTween()
-                                                )
                                             } else {
+                                                val pushingDetail = targetState.destination.route in pushingDetailRoutes
+                                                if (pushingDetail) {
+                                                    slideOutHorizontally(
+                                                        targetOffsetX = { -(it * 0.30f).toInt() },
+                                                        animationSpec = Motion.defaultSpring()
+                                                    ) + fadeOut(
+                                                        targetAlpha = 0.70f,
+                                                        animationSpec = Motion.fastTween()
+                                                    )
+                                                } else {
+                                                    fadeOut(Motion.fastTween())
+                                                }
+                                            }
+                                        },
+                                        popEnterTransition = {
+                                            if (isReduceMotion) {
                                                 fadeIn(Motion.fastTween())
-                                            }
-                                        }
-                                    },
-                                    popExitTransition = {
-                                        if (isReduceMotion) {
-                                            fadeOut(Motion.fastTween())
-                                        } else {
-                                            val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
-                                            if (poppingFromDetail) {
-                                                slideOutOfContainer(
-                                                    AnimatedContentTransitionScope.SlideDirection.End,
-                                                    animationSpec = Motion.defaultSpring()
-                                                )
                                             } else {
+                                                val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
+                                                if (poppingFromDetail) {
+                                                    slideInHorizontally(
+                                                        initialOffsetX = { -(it * 0.30f).toInt() },
+                                                        animationSpec = Motion.defaultSpring()
+                                                    ) + fadeIn(
+                                                        initialAlpha = 0.70f,
+                                                        animationSpec = Motion.fastTween()
+                                                    )
+                                                } else {
+                                                    fadeIn(Motion.fastTween())
+                                                }
+                                            }
+                                        },
+                                        popExitTransition = {
+                                            if (isReduceMotion) {
                                                 fadeOut(Motion.fastTween())
+                                            } else {
+                                                val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
+                                                if (poppingFromDetail) {
+                                                    slideOutOfContainer(
+                                                        AnimatedContentTransitionScope.SlideDirection.End,
+                                                        animationSpec = Motion.defaultSpring()
+                                                    )
+                                                } else {
+                                                    fadeOut(Motion.fastTween())
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        composable(Routes.CHATS) {
+                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
+                                                ChatsScreen(
+                                                    currentUserId = currentUserId,
+                                                    currentUserProfile = currentUserProfile,
+                                                    conversationsState = conversationsState,
+                                                    peopleState = peopleState,
+                                                    searchQuery = searchQuery,
+                                                    selectedFilter = chatFilter,
+                                                    selectedConversationId = null,
+                                                    onSearchQueryChange = mainViewModel::updateSearchQuery,
+                                                    onSelectFilter = mainViewModel::selectChatFilter,
+                                                    onOpenConversation = { convId ->
+                                                        navController.navigate(Routes.chatRoom(convId))
+                                                    },
+                                                    onStartDirectChat = { person ->
+                                                        mainViewModel.startDirectChat(person) { convId ->
+                                                            navController.navigate(Routes.chatRoom(convId))
+                                                        }
+                                                    },
+                                                    onCreateGroupChat = { title, topic, members ->
+                                                        mainViewModel.createGroupChat(title, topic, members) { convId ->
+                                                            navController.navigate(Routes.chatRoom(convId))
+                                                        }
+                                                    },
+                                                    onDeleteConversation = { conversation, onResult ->
+                                                        mainViewModel.deleteOrLeaveConversation(conversation, onResult)
+                                                    },
+                                                    onProfileClick = { navigateTopLevel(Routes.PROFILE) },
+                                                    onOpenDrawer = if (!isMedium) {
+                                                        { coroutineScope.launch { drawerState.open() } }
+                                                    } else null,
+                                                    onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
+                                                    blockedUserIds = blockedUserIds,
+                                                    callHistory = callHistory,
+                                                    onTogglePinConversation = mainViewModel::togglePinConversation,
+                                                    onToggleMuteConversation = mainViewModel::toggleMuteConversation,
+                                                    onToggleMarkUnread = mainViewModel::toggleMarkUnread,
+                                                    onStartCall = { target, isVideo ->
+                                                        launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
+                                                    },
+                                                    externalNewGroupTrigger = newGroupTrigger,
+                                                    externalCallHistoryTrigger = callHistoryTrigger
+                                                )
                                             }
                                         }
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    composable(Routes.CHATS) {
-                                ChatsScreen(
-                                    currentUserId = currentUserId,
-                                    currentUserProfile = currentUserProfile,
-                                    conversationsState = conversationsState,
-                                    peopleState = peopleState,
-                                    searchQuery = searchQuery,
-                                    selectedFilter = chatFilter,
-                                    selectedConversationId = null,
-                                    onSearchQueryChange = mainViewModel::updateSearchQuery,
-                                    onSelectFilter = mainViewModel::selectChatFilter,
-                                    onOpenConversation = { convId ->
-                                        navController.navigate(Routes.chatRoom(convId))
-                                    },
-                                    onStartDirectChat = { person ->
-                                        mainViewModel.startDirectChat(person) { convId ->
-                                            navController.navigate(Routes.chatRoom(convId))
-                                        }
-                                    },
-                                    onCreateGroupChat = { title, topic, members ->
-                                        mainViewModel.createGroupChat(title, topic, members) { convId ->
-                                            navController.navigate(Routes.chatRoom(convId))
-                                        }
-                                    },
-                                    onDeleteConversation = { conversation, onResult ->
-                                        mainViewModel.deleteOrLeaveConversation(conversation, onResult)
-                                    },
-                                    onProfileClick = { navigateTopLevel(Routes.PROFILE) },
-                                    onOpenDrawer = if (!isMedium) {
-                                        { coroutineScope.launch { drawerState.open() } }
-                                    } else null,
-                                    onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
-                                    blockedUserIds = blockedUserIds,
-                                    callHistory = callHistory,
-                                    onTogglePinConversation = mainViewModel::togglePinConversation,
-                                    onToggleMuteConversation = mainViewModel::toggleMuteConversation,
-                                    onToggleMarkUnread = mainViewModel::toggleMarkUnread,
-                                    onStartCall = { target, isVideo ->
-                                        launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
-                                    },
-                                    externalNewGroupTrigger = newGroupTrigger,
-                                    externalCallHistoryTrigger = callHistoryTrigger
-                                )
-                            }
 
-                        composable(Routes.PEOPLE) {
-                                PeopleScreen(
-                                    currentUserId = currentUserId,
-                                    currentUserProfile = currentUserProfile,
-                                    peopleState = peopleState,
-                                    searchQuery = peopleSearchQuery,
-                                    onSearchQueryChange = mainViewModel::updatePeopleSearchQuery,
-                                    onMessagePerson = { person ->
-                                        mainViewModel.startDirectChat(person) { convId ->
-                                            navController.navigate(Routes.chatRoom(convId))
+                                        composable(Routes.PEOPLE) {
+                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
+                                                PeopleScreen(
+                                                    currentUserId = currentUserId,
+                                                    currentUserProfile = currentUserProfile,
+                                                    peopleState = peopleState,
+                                                    searchQuery = peopleSearchQuery,
+                                                    onSearchQueryChange = mainViewModel::updatePeopleSearchQuery,
+                                                    onMessagePerson = { person ->
+                                                        mainViewModel.startDirectChat(person) { convId ->
+                                                            navController.navigate(Routes.chatRoom(convId))
+                                                        }
+                                                    },
+                                                    onCallPerson = { person, isVideo ->
+                                                        launchWithCallPermissions(
+                                                            PendingCallAction.Outgoing(
+                                                                target = CallTarget(
+                                                                    userId = person.userId,
+                                                                    displayName = person.displayName,
+                                                                    photoUrl = person.photoUrl,
+                                                                    conversationId = buildDirectConversationId(currentUserId, person.userId)
+                                                                ),
+                                                                isVideoCall = isVideo
+                                                            )
+                                                        )
+                                                    },
+                                                    onViewProfile = { person ->
+                                                        navController.navigate(Routes.userProfile(person.userId))
+                                                    },
+                                                    blockedUserIds = blockedUserIds,
+                                                    connectedUserIds = connectedUserIds,
+                                                    hasContactsPermission = hasContactsPermission,
+                                                    isSyncingContacts = isSyncingContacts,
+                                                    matchedContactUserIds = matchedContactUserIds,
+                                                    localContactNamesByHash = localContactNamesByHash,
+                                                    onRequestContactsSync = triggerContactsSyncFlow,
+                                                    showBackButton = false,
+                                                    onBack = { navController.popBackStack() }
+                                                )
+                                            }
                                         }
-                                    },
-                                    onCallPerson = { person, isVideo ->
-                                        launchWithCallPermissions(
-                                            PendingCallAction.Outgoing(
-                                                target = CallTarget(
-                                                    userId = person.userId,
-                                                    displayName = person.displayName,
-                                                    photoUrl = person.photoUrl,
-                                                    conversationId = buildDirectConversationId(currentUserId, person.userId)
-                                                ),
-                                                isVideoCall = isVideo
-                                            )
-                                        )
-                                    },
-                                    onViewProfile = { person ->
-                                        navController.navigate(Routes.userProfile(person.userId))
-                                    },
-                                    blockedUserIds = blockedUserIds,
-                                    connectedUserIds = connectedUserIds,
-                                    hasContactsPermission = hasContactsPermission,
-                                    isSyncingContacts = isSyncingContacts,
-                                    matchedContactUserIds = matchedContactUserIds,
-                                    localContactNamesByHash = localContactNamesByHash,
-                                    onRequestContactsSync = triggerContactsSyncFlow,
-                                    showBackButton = false,
-                                    onBack = { navController.popBackStack() }
-                                )
-                            }
 
-                        composable(Routes.PROFILE) {
-                                ProfileScreen(
-                                    userProfile = currentUserProfile,
-                                    privateUser = privateUser,
-                                    isBusy = isBusy,
-                                    onSaveProfile = mainViewModel::saveProfile,
-                                    onUpdatePrivacy = mainViewModel::updatePrivacyPreferences,
-                                    onSignOut = performSignOut,
-                                    isUploadingPhoto = isUploadingPhoto,
-                                    onUploadProfilePhoto = mainViewModel::uploadProfilePhoto,
-                                    onRemoveProfilePhoto = mainViewModel::removeProfilePhoto,
-                                    hasPhoneNotificationPermission = hasNotificationPermission,
-                                    onRequestNotificationPermission = {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        composable(Routes.PROFILE) {
+                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
+                                                ProfileScreen(
+                                                    userProfile = currentUserProfile,
+                                                    privateUser = privateUser,
+                                                    isBusy = isBusy,
+                                                    onSaveProfile = mainViewModel::saveProfile,
+                                                    onUpdatePrivacy = mainViewModel::updatePrivacyPreferences,
+                                                    onSignOut = performSignOut,
+                                                    isUploadingPhoto = isUploadingPhoto,
+                                                    onUploadProfilePhoto = mainViewModel::uploadProfilePhoto,
+                                                    onRemoveProfilePhoto = mainViewModel::removeProfilePhoto,
+                                                    hasPhoneNotificationPermission = hasNotificationPermission,
+                                                    onRequestNotificationPermission = {
+                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                            requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                        }
+                                                    },
+                                                    blockedUserIds = blockedUserIds,
+                                                    allPeople = allPeople,
+                                                    onUnblockUser = { targetId -> mainViewModel.setUserBlocked(targetId, false) },
+                                                    showBackButton = false,
+                                                    onBack = { navController.popBackStack() },
+                                                    isNightMode = isDark,
+                                                    onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
+                                                    onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
+                                                    unreadNotificationsCount = totalUnread,
+                                                    onOpenSavedMessages = currentUserProfile?.let { me ->
+                                                        {
+                                                            mainViewModel.startDirectChat(me) { convId ->
+                                                                navController.navigate(Routes.chatRoom(convId))
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            }
                                         }
-                                    },
-                                    blockedUserIds = blockedUserIds,
-                                    allPeople = allPeople,
-                                    onUnblockUser = { targetId -> mainViewModel.setUserBlocked(targetId, false) },
-                                    showBackButton = false,
-                                    onBack = { navController.popBackStack() },
-                                    isNightMode = isDark,
-                                    onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
-                                    onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
-                                    unreadNotificationsCount = totalUnread,
-                                    onOpenSavedMessages = currentUserProfile?.let { me ->
-                                        {
-                                            mainViewModel.startDirectChat(me) { convId ->
-                                                navController.navigate(Routes.chatRoom(convId))
+
+                                        composable(route = Routes.NOTIFICATIONS) {
+                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
+                                                NotificationsScreen(
+                                                    currentUserId = currentUserId,
+                                                    conversations = allConversations,
+                                                    people = allPeople,
+                                                    callHistory = callHistory,
+                                                    blockedUserIds = blockedUserIds,
+                                                    notificationsEnabled = notificationsEnabled,
+                                                    hasPhoneNotificationPermission = hasNotificationPermission,
+                                                    inAppBannersEnabled = themePrefs.inAppBannersEnabled,
+                                                    showMessagePreviews = themePrefs.showMessagePreviews,
+                                                    vibrateEnabled = themePrefs.vibrateEnabled,
+                                                    onBack = { navController.popBackStack() },
+                                                    onOpenConversation = { convId ->
+                                                        navController.navigate(Routes.chatRoom(convId)) {
+                                                            launchSingleTop = true
+                                                        }
+                                                    },
+                                                    onToggleMuteConversation = mainViewModel::toggleMuteConversation,
+                                                    onMarkAllRead = mainViewModel::markAllConversationsRead,
+                                                    onCallBack = { target, isVideo ->
+                                                        launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
+                                                    },
+                                                    onToggleNotificationsEnabled = { enabled ->
+                                                        if (enabled && !hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                            requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                        }
+                                                        mainViewModel.updatePrivacyPreferences(readReceiptsEnabled, enabled)
+                                                    },
+                                                    onRequestNotificationPermission = {
+                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                            requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                        }
+                                                    },
+                                                    onToggleInAppBanners = themePrefs::updateInAppBanners,
+                                                    onToggleShowMessagePreviews = themePrefs::updateShowMessagePreviews,
+                                                    onToggleVibrate = themePrefs::updateVibrate,
+                                                    onOpenHealthCheck = { navController.navigate(Routes.NOTIFICATION_HEALTH) }
+                                                )
+                                            }
+                                        }
+
+                                        composable(route = Routes.NOTIFICATION_HEALTH) {
+                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
+                                                NotificationHealthCheckScreen(
+                                                    currentUserId = currentUserId,
+                                                    onBack = { navController.popBackStack() }
+                                                )
+                                            }
+                                        }
+
+                                        composable(
+                                            route = Routes.USER_PROFILE,
+                                            arguments = listOf(navArgument("userId") { type = NavType.StringType })
+                                        ) { entry ->
+                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
+                                                val targetUserId = entry.arguments?.getString("userId").orEmpty()
+                                                val targetProfile = remember(targetUserId, allPeople, allConversations, currentUserProfile) {
+                                                    resolveTargetUserProfile(targetUserId, allPeople, allConversations, currentUserProfile)
+                                                }
+                                                UserProfileDetailScreen(
+                                                    profile = targetProfile,
+                                                    isBlocked = targetUserId in blockedUserIds,
+                                                    onBack = { navController.popBackStack() },
+                                                    onStartChat = { person ->
+                                                        mainViewModel.startDirectChat(person) { convId ->
+                                                            navController.navigate(Routes.chatRoom(convId)) {
+                                                                launchSingleTop = true
+                                                            }
+                                                        }
+                                                    },
+                                                    onVoiceCall = { person ->
+                                                        launchWithCallPermissions(
+                                                            PendingCallAction.Outgoing(
+                                                                target = CallTarget(
+                                                                    userId = person.userId,
+                                                                    displayName = person.displayName,
+                                                                    photoUrl = person.photoUrl,
+                                                                    conversationId = buildDirectConversationId(currentUserId, person.userId)
+                                                                ),
+                                                                isVideoCall = false
+                                                            )
+                                                        )
+                                                    },
+                                                    onVideoCall = { person ->
+                                                        launchWithCallPermissions(
+                                                            PendingCallAction.Outgoing(
+                                                                target = CallTarget(
+                                                                    userId = person.userId,
+                                                                    displayName = person.displayName,
+                                                                    photoUrl = person.photoUrl,
+                                                                    conversationId = buildDirectConversationId(currentUserId, person.userId)
+                                                                ),
+                                                                isVideoCall = true
+                                                            )
+                                                        )
+                                                    },
+                                                    onToggleBlock = { person ->
+                                                        mainViewModel.setUserBlocked(person.userId, person.userId !in blockedUserIds)
+                                                    }
+                                                )
+                                            }
+                                        }
+
+                                        composable(
+                                            route = Routes.CHAT_ROOM,
+                                            arguments = listOf(navArgument("conversationId") { type = NavType.StringType })
+                                        ) { entry ->
+                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
+                                                val conversationId = entry.arguments?.getString("conversationId").orEmpty()
+                                                val chatRoomVm: ChatRoomViewModel = viewModel(
+                                                    key = "${currentUserId}_$conversationId",
+                                                    factory = viewModelFactory {
+                                                        initializer {
+                                                            val app = checkNotNull(this[APPLICATION_KEY])
+                                                            val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                                                            val localDb = UniversDatabase.getInstance(app)
+                                                            val initialConv = allConversations.firstOrNull { it.id == conversationId }
+                                                            ChatRoomViewModel(
+                                                                repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
+                                                                conversationId = conversationId,
+                                                                currentUserId = currentUserId,
+                                                                applicationContext = app.applicationContext,
+                                                                initialConversation = initialConv
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                                ChatRoomScreen(
+                                                    viewModel = chatRoomVm,
+                                                    currentUserProfile = currentUserProfile,
+                                                    allPeople = allPeople,
+                                                    readReceiptsEnabled = readReceiptsEnabled,
+                                                    showBackButton = true,
+                                                    onBack = { navController.popBackStack() },
+                                                    onStartCall = { target, isVideo ->
+                                                        launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
+                                                    },
+                                                    allConversations = allConversations,
+                                                    blockedUserIds = blockedUserIds,
+                                                    onTogglePinConversation = mainViewModel::togglePinConversation,
+                                                    onToggleMuteConversation = mainViewModel::toggleMuteConversation,
+                                                    onToggleBlockUser = mainViewModel::setUserBlocked,
+                                                    onOpenUserProfile = { targetUid ->
+                                                        navController.navigate(Routes.userProfile(targetUid))
+                                                    }
+                                                )
                                             }
                                         }
                                     }
-                                )
-                            }
-
-                            composable(
-                                route = Routes.NOTIFICATIONS,
-                                enterTransition = {
-                                    slideIntoContainer(
-                                        AnimatedContentTransitionScope.SlideDirection.Start,
-                                        tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.FluidOutEasing)
-                                    ) + fadeIn(tween(200, easing = UniversMotion.FluidOutEasing))
-                                },
-                                exitTransition = {
-                                    slideOutHorizontally(
-                                        animationSpec = tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.FluidOutEasing),
-                                        targetOffsetX = { -(it * 0.22f).toInt() }
-                                    ) + fadeOut(tween(200), targetAlpha = 0.84f)
-                                },
-                                popEnterTransition = {
-                                    slideInHorizontally(
-                                        animationSpec = tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing),
-                                        initialOffsetX = { -(it * 0.22f).toInt() }
-                                    ) + fadeIn(tween(200), initialAlpha = 0.84f)
-                                },
-                                popExitTransition = {
-                                    slideOutOfContainer(
-                                        AnimatedContentTransitionScope.SlideDirection.End,
-                                        tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing)
-                                    ) + fadeOut(tween(180, easing = UniversMotion.SoftInOutEasing))
                                 }
-                            ) {
-                                NotificationsScreen(
-                                    currentUserId = currentUserId,
-                                    conversations = allConversations,
-                                    people = allPeople,
-                                    callHistory = callHistory,
-                                    blockedUserIds = blockedUserIds,
-                                    notificationsEnabled = notificationsEnabled,
-                                    hasPhoneNotificationPermission = hasNotificationPermission,
-                                    inAppBannersEnabled = themePrefs.inAppBannersEnabled,
-                                    showMessagePreviews = themePrefs.showMessagePreviews,
-                                    vibrateEnabled = themePrefs.vibrateEnabled,
-                                    onBack = { navController.popBackStack() },
-                                    onOpenConversation = { convId ->
-                                        navController.navigate(Routes.chatRoom(convId)) {
-                                            launchSingleTop = true
-                                        }
-                                    },
-                                    onToggleMuteConversation = mainViewModel::toggleMuteConversation,
-                                    onMarkAllRead = mainViewModel::markAllConversationsRead,
-                                    onCallBack = { target, isVideo ->
-                                        launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
-                                    },
-                                    onToggleNotificationsEnabled = { enabled ->
-                                        if (enabled && !hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        }
-                                        mainViewModel.updatePrivacyPreferences(readReceiptsEnabled, enabled)
-                                    },
-                                    onRequestNotificationPermission = {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        }
-                                    },
-                                    onToggleInAppBanners = themePrefs::updateInAppBanners,
-                                    onToggleShowMessagePreviews = themePrefs::updateShowMessagePreviews,
-                                    onToggleVibrate = themePrefs::updateVibrate,
-                                    onOpenHealthCheck = { navController.navigate(Routes.NOTIFICATION_HEALTH) }
-                                )
-                            }
-
-                            composable(
-                                route = Routes.NOTIFICATION_HEALTH,
-                                enterTransition = {
-                                    slideIntoContainer(
-                                        AnimatedContentTransitionScope.SlideDirection.Start,
-                                        tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.FluidOutEasing)
-                                    ) + fadeIn(tween(180, easing = UniversMotion.FluidOutEasing))
-                                },
-                                exitTransition = {
-                                    slideOutOfContainer(
-                                        AnimatedContentTransitionScope.SlideDirection.End,
-                                        tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing)
-                                    ) + fadeOut(tween(160))
-                                }
-                            ) {
-                                NotificationHealthCheckScreen(
-                                    currentUserId = currentUserId,
-                                    onBack = { navController.popBackStack() }
-                                )
-                            }
-
-                            composable(
-                                route = Routes.USER_PROFILE,
-                                arguments = listOf(navArgument("userId") { type = NavType.StringType }),
-                                enterTransition = {
-                                    slideIntoContainer(
-                                        AnimatedContentTransitionScope.SlideDirection.Start,
-                                        tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.FluidOutEasing)
-                                    ) + fadeIn(tween(200, easing = UniversMotion.FluidOutEasing))
-                                },
-                                exitTransition = {
-                                    slideOutHorizontally(
-                                        animationSpec = tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.FluidOutEasing),
-                                        targetOffsetX = { -(it * 0.22f).toInt() }
-                                    ) + fadeOut(tween(200), targetAlpha = 0.84f)
-                                },
-                                popEnterTransition = {
-                                    slideInHorizontally(
-                                        animationSpec = tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing),
-                                        initialOffsetX = { -(it * 0.22f).toInt() }
-                                    ) + fadeIn(tween(200), initialAlpha = 0.84f)
-                                },
-                                popExitTransition = {
-                                    slideOutOfContainer(
-                                        AnimatedContentTransitionScope.SlideDirection.End,
-                                        tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing)
-                                    ) + fadeOut(tween(180, easing = UniversMotion.SoftInOutEasing))
-                                }
-                            ) { entry ->
-                                val targetUserId = entry.arguments?.getString("userId").orEmpty()
-                                val targetProfile = remember(targetUserId, allPeople, allConversations, currentUserProfile) {
-                                    resolveTargetUserProfile(targetUserId, allPeople, allConversations, currentUserProfile)
-                                }
-                                UserProfileDetailScreen(
-                                    profile = targetProfile,
-                                    isBlocked = targetUserId in blockedUserIds,
-                                    onBack = { navController.popBackStack() },
-                                    onStartChat = { person ->
-                                        mainViewModel.startDirectChat(person) { convId ->
-                                            navController.navigate(Routes.chatRoom(convId)) {
-                                                launchSingleTop = true
-                                            }
-                                        }
-                                    },
-                                    onVoiceCall = { person ->
-                                        launchWithCallPermissions(
-                                            PendingCallAction.Outgoing(
-                                                target = CallTarget(
-                                                    userId = person.userId,
-                                                    displayName = person.displayName,
-                                                    photoUrl = person.photoUrl,
-                                                    conversationId = buildDirectConversationId(currentUserId, person.userId)
-                                                ),
-                                                isVideoCall = false
-                                            )
-                                        )
-                                    },
-                                    onVideoCall = { person ->
-                                        launchWithCallPermissions(
-                                            PendingCallAction.Outgoing(
-                                                target = CallTarget(
-                                                    userId = person.userId,
-                                                    displayName = person.displayName,
-                                                    photoUrl = person.photoUrl,
-                                                    conversationId = buildDirectConversationId(currentUserId, person.userId)
-                                                ),
-                                                isVideoCall = true
-                                            )
-                                        )
-                                    },
-                                    onToggleBlock = { person ->
-                                        mainViewModel.setUserBlocked(person.userId, person.userId !in blockedUserIds)
-                                    }
-                                )
-                            }
-
-                            composable(
-                                route = Routes.CHAT_ROOM,
-                                arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
-                                enterTransition = {
-                                    slideIntoContainer(
-                                        AnimatedContentTransitionScope.SlideDirection.Start,
-                                        tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.FluidOutEasing)
-                                    )
-                                },
-                                exitTransition = {
-                                    slideOutHorizontally(
-                                        animationSpec = tween(UniversMotion.PUSH_ENTER_MS, easing = UniversMotion.FluidOutEasing),
-                                        targetOffsetX = { -(it * 0.22f).toInt() }
-                                    ) + fadeOut(tween(200), targetAlpha = 0.84f)
-                                },
-                                popEnterTransition = {
-                                    slideInHorizontally(
-                                        animationSpec = tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing),
-                                        initialOffsetX = { -(it * 0.22f).toInt() }
-                                    ) + fadeIn(tween(200), initialAlpha = 0.84f)
-                                },
-                                popExitTransition = {
-                                    slideOutOfContainer(
-                                        AnimatedContentTransitionScope.SlideDirection.End,
-                                        tween(UniversMotion.PUSH_EXIT_MS, easing = UniversMotion.FluidOutEasing)
-                                    )
-                                }
-                            ) { entry ->
-                                val conversationId = entry.arguments?.getString("conversationId").orEmpty()
-                                val chatRoomVm: ChatRoomViewModel = viewModel(
-                                    key = "${currentUserId}_$conversationId",
-                                    factory = viewModelFactory {
-                                        initializer {
-                                            val app = checkNotNull(this[APPLICATION_KEY])
-                                            val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
-                                            val localDb = UniversDatabase.getInstance(app)
-                                            val initialConv = allConversations.firstOrNull { it.id == conversationId }
-                                            ChatRoomViewModel(
-                                                repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
-                                                conversationId = conversationId,
-                                                currentUserId = currentUserId,
-                                                applicationContext = app.applicationContext,
-                                                initialConversation = initialConv
-                                            )
-                                        }
-                                    }
-                                )
-                                ChatRoomScreen(
-                                    viewModel = chatRoomVm,
-                                    currentUserProfile = currentUserProfile,
-                                    allPeople = allPeople,
-                                    readReceiptsEnabled = readReceiptsEnabled,
-                                    showBackButton = true,
-                                    onBack = { navController.popBackStack() },
-                                    onStartCall = { target, isVideo ->
-                                        launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
-                                    },
-                                    allConversations = allConversations,
-                                    blockedUserIds = blockedUserIds,
-                                    onTogglePinConversation = mainViewModel::togglePinConversation,
-                                    onToggleMuteConversation = mainViewModel::toggleMuteConversation,
-                                    onToggleBlockUser = mainViewModel::setUserBlocked,
-                                    onOpenUserProfile = { targetUid ->
-                                        navController.navigate(Routes.userProfile(targetUid))
-                                    }
-                                )
                             }
                         }
                     }
                 }
             }
-        }
 
             if (!isMedium) {
                 ModalNavigationDrawer(

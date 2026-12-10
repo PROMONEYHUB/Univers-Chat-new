@@ -114,14 +114,18 @@ import com.example.data.model.Message
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.ui.components.ImageUtils
+import com.example.ui.components.Motion
 import com.example.ui.components.UniversChatRoomSkeletonLoading
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.formatDayHeader
 import com.example.ui.components.formatRelativeTime
+import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.isSameCalendarDay
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.sharedChatAvatar
+import com.example.ui.components.sharedChatTitle
 import com.example.ui.theme.LocalIsTelegramDark
 import com.example.ui.theme.LocalUniversAccent
 import com.example.ui.theme.TelegramGreen
@@ -596,7 +600,9 @@ fun ChatRoomScreen(
     val headerActionTint = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .iosSwipeBack(enabled = showBackButton, onBack = onBack),
         containerColor = chatRoomBgColor,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
@@ -664,15 +670,17 @@ fun ChatRoomScreen(
                                 }
                                 .padding(vertical = 2.dp, horizontal = 2.dp)
                         ) {
-                            UserAvatar(
-                                name = title,
-                                photoUrl = if (isGroup || isSelfChat) null else (otherProfile?.photoUrl ?: conversation?.participantPhotos?.get(otherId)),
-                                size = 44.dp,
-                                isGroup = isGroup,
-                                isSavedMessages = isSelfChat,
-                                showPresence = !isGroup && !isSelfChat && otherProfile != null,
-                                isOnline = isOtherOnline
-                            )
+                            Box(modifier = Modifier.sharedChatAvatar(viewModel.conversationId)) {
+                                UserAvatar(
+                                    name = title,
+                                    photoUrl = if (isGroup || isSelfChat) null else (otherProfile?.photoUrl ?: conversation?.participantPhotos?.get(otherId)),
+                                    size = 44.dp,
+                                    isGroup = isGroup,
+                                    isSavedMessages = isSelfChat,
+                                    showPresence = !isGroup && !isSelfChat && otherProfile != null,
+                                    isOnline = isOtherOnline
+                                )
+                            }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -681,7 +689,8 @@ fun ChatRoomScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = headerTextColor,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.sharedChatTitle(viewModel.conversationId)
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
@@ -1553,8 +1562,8 @@ private fun ChatRoomMessageList(
             val msg = row.originalMessage
             Column(
                 modifier = Modifier.animateItem(
-                    fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                    fadeOutSpec = tween(120, easing = UniversMotion.SoftInOutEasing),
+                    fadeInSpec = Motion.fastTween(),
+                    fadeOutSpec = Motion.fastTween(),
                     placementSpec = null
                 )
             ) {

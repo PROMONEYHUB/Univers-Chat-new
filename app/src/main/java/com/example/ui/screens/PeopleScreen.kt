@@ -52,11 +52,13 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.ui.components.IosSearchField
+import com.example.ui.components.Motion
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UniversPeopleSkeletonLoading
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalIsTelegramDark
 import com.example.ui.theme.TelegramGreen
 
@@ -289,10 +291,13 @@ fun PeopleScreen(
                                             onMessageClick = { onMessagePerson(person) },
                                             onVoiceCallClick = { onCallPerson(person, false) },
                                             onVideoCallClick = { onCallPerson(person, true) },
-                                            modifier = Modifier.animateItem(
-                                                fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                                placementSpec = UniversMotion.ListPlacementSpring
-                                            )
+                                            modifier = Modifier
+                                                .animateItem(
+                                                    fadeInSpec = Motion.fastTween(),
+                                                    fadeOutSpec = Motion.fastTween(),
+                                                    placementSpec = Motion.defaultSpring()
+                                                )
+                                                .staggeredEntrance(idx)
                                         )
                                     }
                                 }
@@ -315,10 +320,13 @@ fun PeopleScreen(
                                             onMessageClick = { onMessagePerson(person) },
                                             onVoiceCallClick = { onCallPerson(person, false) },
                                             onVideoCallClick = { onCallPerson(person, true) },
-                                            modifier = Modifier.animateItem(
-                                                fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                                placementSpec = UniversMotion.ListPlacementSpring
-                                            )
+                                            modifier = Modifier
+                                                .animateItem(
+                                                    fadeInSpec = Motion.fastTween(),
+                                                    fadeOutSpec = Motion.fastTween(),
+                                                    placementSpec = Motion.defaultSpring()
+                                                )
+                                                .staggeredEntrance(idx)
                                         )
                                     }
                                 }
@@ -343,10 +351,13 @@ fun PeopleScreen(
                                         onMessageClick = { onMessagePerson(person) },
                                         onVoiceCallClick = { onCallPerson(person, false) },
                                         onVideoCallClick = { onCallPerson(person, true) },
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                            placementSpec = UniversMotion.ListPlacementSpring
-                                        )
+                                        modifier = Modifier
+                                            .animateItem(
+                                                fadeInSpec = Motion.fastTween(),
+                                                fadeOutSpec = Motion.fastTween(),
+                                                placementSpec = Motion.defaultSpring()
+                                            )
+                                            .staggeredEntrance(idx)
                                     )
                                 }
                             }
@@ -381,10 +392,13 @@ fun PeopleScreen(
                                         onMessageClick = { onMessagePerson(person) },
                                         onVoiceCallClick = { onCallPerson(person, false) },
                                         onVideoCallClick = { onCallPerson(person, true) },
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                            placementSpec = UniversMotion.ListPlacementSpring
-                                        )
+                                        modifier = Modifier
+                                            .animateItem(
+                                                fadeInSpec = Motion.fastTween(),
+                                                fadeOutSpec = Motion.fastTween(),
+                                                placementSpec = Motion.defaultSpring()
+                                            )
+                                            .staggeredEntrance(idx)
                                     )
                                 }
                             }
@@ -408,10 +422,13 @@ fun PeopleScreen(
                                         onMessageClick = { onMessagePerson(person) },
                                         onVoiceCallClick = { onCallPerson(person, false) },
                                         onVideoCallClick = { onCallPerson(person, true) },
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = tween(180, easing = UniversMotion.FluidOutEasing),
-                                            placementSpec = UniversMotion.ListPlacementSpring
-                                        )
+                                        modifier = Modifier
+                                            .animateItem(
+                                                fadeInSpec = Motion.fastTween(),
+                                                fadeOutSpec = Motion.fastTween(),
+                                                placementSpec = Motion.defaultSpring()
+                                            )
+                                            .staggeredEntrance(idx)
                                     )
                                 }
                             }
