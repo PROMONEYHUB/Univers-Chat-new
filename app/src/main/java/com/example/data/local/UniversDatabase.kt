@@ -10,7 +10,7 @@ import androidx.room.RoomDatabase
         CachedConversationEntity::class,
         CachedMessageEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class UniversDatabase : RoomDatabase() {

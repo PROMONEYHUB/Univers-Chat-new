@@ -14,6 +14,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.auth.userProfileChangeRequest
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -154,21 +155,7 @@ object WhatsAppOtpClient {
             // continue
         }
 
-        // 3. Fallback to /status?key=$key
-        try {
-            val statusRequest = Request.Builder()
-                .url("$resolved/status?key=$key")
-                .get()
-                .header("Accept", "application/json")
-                .header("x-api-key", key)
-                .build()
-            val isSuccess = httpClient.newCall(statusRequest).execute().use { it.isSuccessful }
-            if (isSuccess) return@withContext true
-        } catch (_: Throwable) {
-            // continue
-        }
-
-        // 4. Fallback to base root URL
+        // 3. Fallback to base root URL
         try {
             val reqBase = Request.Builder().url(resolved).get().build()
             httpClient.newCall(reqBase).execute().use { it.isSuccessful }
@@ -248,10 +235,10 @@ object WhatsAppOtpClient {
         }
 
         val responseText = try {
-            executeJsonPost(endpoint, payload, resolvedKey)
+            executeJsonPostWithRetry(endpoint, payload, resolvedKey)
         } catch (e: WhatsAppOtpException) {
             if (e.httpStatus == 404) {
-                executeJsonPost("$resolvedBase/send-otp", payload, resolvedKey)
+                executeJsonPostWithRetry("$resolvedBase/send-otp", payload, resolvedKey)
             } else {
                 throw e
             }
@@ -287,7 +274,7 @@ object WhatsAppOtpClient {
             }
         }
 
-        val responseText = executeJsonPost(endpoint, payload, resolvedKey)
+        val responseText = executeJsonPostWithRetry(endpoint, payload, resolvedKey)
         val parsed = parseVerifyResponse(responseText, phoneNumberE164, fallbackDisplayName)
 
         if (parsed.sessionToken.isNotBlank()) {
@@ -452,6 +439,27 @@ object WhatsAppOtpClient {
             .edit()
             .putString(KEY_SESSION_JWT, jwt)
             .apply()
+    }
+
+    private suspend fun executeJsonPostWithRetry(
+        endpoint: String,
+        payload: JSONObject,
+        apiKey: String,
+        maxAttempts: Int = 3
+    ): String {
+        var lastError: WhatsAppOtpException? = null
+        repeat(maxAttempts) { attempt ->
+            try {
+                return executeJsonPost(endpoint, payload, apiKey)
+            } catch (e: WhatsAppOtpException) {
+                lastError = e
+                if (!e.isRetryable || attempt >= maxAttempts - 1) {
+                    throw e
+                }
+                delay(2500L)
+            }
+        }
+        throw lastError ?: WhatsAppOtpException("Unable to reach WhatsApp OTP server.")
     }
 
     private suspend fun executeJsonPost(

@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,6 +116,7 @@ fun ChatsScreen(
     externalNewChatTrigger: Int = 0,
     externalNewGroupTrigger: Int = 0,
     externalCallHistoryTrigger: Int = 0,
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
@@ -479,11 +481,12 @@ fun ChatsScreen(
                     UniversChatsSkeletonLoading()
                 }
                 is UiState.Error -> {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(24.dp),
-                        contentAlignment = Alignment.Center
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = conversationsState.message,
@@ -491,6 +494,19 @@ fun ChatsScreen(
                             color = MaterialTheme.colorScheme.error,
                             textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        TextButton(
+                            onClick = {
+                                haptics.lightTap()
+                                onRetry()
+                            },
+                            modifier = Modifier.testTag("retry_conversations_button")
+                        ) {
+                            Text(
+                                text = "Retry",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
                 is UiState.Success -> {

@@ -34,10 +34,12 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 
@@ -328,6 +330,10 @@ class MessagingRepository(
     }
 
     fun observeConversations(userId: String): Flow<List<Conversation>> = flow {
+        if (userId.isBlank()) {
+            emit(emptyList())
+            return@flow
+        }
         val uid = requireUserId()
         emitAll(
             db.collection(CONVERSATIONS_COLLECTION)
@@ -347,6 +353,10 @@ class MessagingRepository(
     }
 
     fun observeConversation(conversationId: String): Flow<Conversation?> = flow {
+        if (conversationId.isBlank()) {
+            emit(null)
+            return@flow
+        }
         val uid = requireUserId()
         val path = "$CONVERSATIONS_COLLECTION/$conversationId"
         emitAll(
@@ -361,8 +371,26 @@ class MessagingRepository(
         observePagedMessages(conversationId, userId, limit = 100)
 
     fun observePagedMessages(conversationId: String, userId: String, limit: Int = 30): Flow<List<Message>> = channelFlow {
+        if (conversationId.isBlank() || userId.isBlank()) {
+            send(emptyList())
+            return@channelFlow
+        }
         val uid = requireUserId()
         val path = "$CONVERSATIONS_COLLECTION/$conversationId/$MESSAGES_SUBCOLLECTION"
+
+        val dao = localDb?.messageDao()
+        var emittedCached = false
+        if (dao != null) {
+            val cached = runCatching {
+                withContext(Dispatchers.IO) {
+                    dao.observeAllMessages(conversationId).firstOrNull().orEmpty()
+                }
+            }.getOrDefault(emptyList())
+            if (cached.isNotEmpty()) {
+                emittedCached = true
+                send(cached.map { it.toDomainModel() })
+            }
+        }
 
         db.collection(CONVERSATIONS_COLLECTION)
             .document(conversationId)
@@ -372,9 +400,29 @@ class MessagingRepository(
             .map { snapshot ->
                 val remoteMessages = snapshot.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 markMessagesDeliveredIfNeeded(conversationId, uid, remoteMessages)
-                remoteMessages.sortedBy { (it.createdAt ?: Timestamp(Long.MAX_VALUE / 1000, 0)).toDate().time }
+                val sorted = remoteMessages.sortedBy {
+                    (it.createdAt ?: Timestamp(Long.MAX_VALUE / 1000, 0)).toDate().time
+                }
+                if (dao != null && sorted.isNotEmpty()) {
+                    deliveryAckScope.launch {
+                        runCatching {
+                            dao.insertAll(sorted.filter { it.id.isNotBlank() }.map { it.toEntity(CachedMessageEntity.SYNC_SENT) })
+                        }
+                    }
+                }
+                sorted
             }
-            .logFirestoreErrors(OperationType.LIST, path, uid)
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val exceptionToLog = firestoreError ?: (error as? Exception)
+                if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    handleFirestoreError(exceptionToLog, OperationType.LIST, path, auth)
+                }
+                if (!emittedCached) throw error
+            }
             .collect { send(it) }
     }
 
@@ -1462,20 +1510,7 @@ class MessagingRepository(
     suspend fun ensureSystemAuthBotProfile(): Result<Unit> = runCatching {
         val botRef = db.collection(USER_PROFILES_COLLECTION).document(SYSTEM_AUTH_BOT_ID)
         val snap = botRef.get().await()
-        if (!snap.exists()) {
-            val botPayload = mapOf(
-                "userId" to SYSTEM_AUTH_BOT_ID,
-                "displayName" to "Univers Verification Bot",
-                "handle" to "univers_auth_bot",
-                "bio" to "Official WhatsApp & App login verification bot",
-                "isOnline" to true,
-                "isDiscoverable" to true,
-                "photoUrl" to "https://api.dicebear.com/7.x/bottts/svg?seed=UniversAuthBot",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            botRef.set(botPayload).await()
-        }
+        check(snap.exists()) { "System auth bot profile not provisioned" }
     }
 
     suspend fun sendAuthBotWelcomeMessageIfNeeded(currentUserId: String): Result<Unit> = runCatching {

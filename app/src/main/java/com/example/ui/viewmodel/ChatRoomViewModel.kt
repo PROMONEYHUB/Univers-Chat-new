@@ -27,7 +27,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -54,17 +56,23 @@ class ChatRoomViewModel(
     initialConversation: Conversation? = null
 ) : ViewModel() {
 
+    private val _retryTrigger = MutableStateFlow(0)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val conversationState: StateFlow<UiState<Conversation?>> =
-        repository.observeConversation(conversationId)
-            .map<Conversation?, UiState<Conversation?>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing conversation $conversationId", rootError)
-                emit(UiState.Error(rootError.message ?: "Failed to load conversation"))
+        _retryTrigger
+            .flatMapLatest {
+                repository.observeConversation(conversationId)
+                    .map<Conversation?, UiState<Conversation?>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing conversation $conversationId", rootError)
+                        emit(UiState.Error(rootError.message ?: "Failed to load conversation"))
+                    }
             }
             .stateIn(
                 scope = viewModelScope,
@@ -72,60 +80,101 @@ class ChatRoomViewModel(
                 initialValue = if (initialConversation != null) UiState.Success(initialConversation) else UiState.Loading
             )
 
-    private val _messageLimit = MutableStateFlow(30)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val peerPublicKeyFlow: StateFlow<String?> =
+        conversationState
+            .map { state ->
+                val conv = (state as? UiState.Success)?.data
+                if (conv == null || conv.type == Conversation.TYPE_GROUP) null
+                else conv.otherParticipantId(currentUserId)
+            }
+            .distinctUntilChanged()
+            .flatMapLatest { peerId ->
+                if (peerId.isNullOrBlank()) {
+                    flowOf(null)
+                } else {
+                    repository.observeUserProfile(peerId)
+                        .map { it?.e2eeIdentityKey?.takeIf { key -> key.isNotBlank() } }
+                        .catch { emit(null) }
+                }
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = null
+            )
+
+    private val _messageLimit = MutableStateFlow(50)
     val messageLimit: StateFlow<Int> = _messageLimit.asStateFlow()
+
+    private val _hasMoreMessages = MutableStateFlow(false)
+    val hasMoreMessages: StateFlow<Boolean> = _hasMoreMessages.asStateFlow()
 
     private val _optimisticMessages = MutableStateFlow<Map<String, Message>>(emptyMap())
 
-    fun loadMoreMessages(increment: Int = 30) {
-        _messageLimit.value += increment
+    fun loadMoreMessages(increment: Int = 40) {
+        if (_hasMoreMessages.value) {
+            _messageLimit.value += increment
+        }
+    }
+
+    fun retryLoadMessages() {
+        _retryTrigger.value += 1
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val messagesState: StateFlow<UiState<List<Message>>> =
-        _messageLimit
-            .flatMapLatest { limit ->
-                repository.observePagedMessages(conversationId, currentUserId, limit)
-            }
-            .map { rawMessages ->
-                val ctx = applicationContext
-                if (ctx != null) {
-                    withContext(Dispatchers.Default) {
-                        rawMessages.map { msg ->
-                            SignalProtocolEngine.decryptMessageFast(
-                                context = ctx,
-                                conversationId = conversationId,
-                                currentUserId = currentUserId,
-                                message = msg
-                            )
+        _retryTrigger
+            .flatMapLatest {
+                repository.observePagedMessages(conversationId, currentUserId)
+                    .combine(peerPublicKeyFlow) { rawMessages, peerKey ->
+                        rawMessages to peerKey
+                    }
+                    .map { (rawMessages, peerKey) ->
+                        val ctx = applicationContext
+                        if (ctx != null) {
+                            withContext(Dispatchers.Default) {
+                                rawMessages.map { msg ->
+                                    SignalProtocolEngine.decryptMessageFast(
+                                        context = ctx,
+                                        conversationId = conversationId,
+                                        currentUserId = currentUserId,
+                                        message = msg,
+                                        peerPublicKeyB64 = peerKey
+                                    )
+                                }
+                            }
+                        } else {
+                            rawMessages
                         }
                     }
-                } else {
-                    rawMessages
-                }
-            }
-            .combine(_optimisticMessages) { remoteMessages, pendingMap ->
-                val remoteIds = remoteMessages.map { it.id }.toSet()
-                val pendingRemaining = pendingMap.values.filterNot { pending ->
-                    remoteIds.contains(pending.id) || remoteMessages.any { r ->
-                        r.senderId == pending.senderId &&
-                            r.text == pending.text &&
-                            kotlin.math.abs((r.createdAt?.toDate()?.time ?: 0L) - (pending.createdAt?.toDate()?.time ?: 0L)) < 15000L
+                    .combine(_optimisticMessages) { remoteMessages, pendingMap ->
+                        val remoteIds = remoteMessages.map { it.id }.toSet()
+                        val pendingRemaining = pendingMap.values.filterNot { pending ->
+                            remoteIds.contains(pending.id) || remoteMessages.any { r ->
+                                r.senderId == pending.senderId &&
+                                    r.text == pending.text &&
+                                    kotlin.math.abs((r.createdAt?.toDate()?.time ?: 0L) - (pending.createdAt?.toDate()?.time ?: 0L)) < 15000L
+                            }
+                        }
+                        (remoteMessages + pendingRemaining).sortedBy {
+                            it.createdAt?.toDate()?.time ?: Long.MAX_VALUE
+                        }
                     }
-                }
-                val merged = (remoteMessages + pendingRemaining).sortedBy {
-                    it.createdAt?.toDate()?.time ?: Long.MAX_VALUE
-                }
-                UiState.Success(merged) as UiState<List<Message>>
-            }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing messages for $conversationId", rootError)
-                emit(UiState.Error(rootError.message ?: "Failed to load messages"))
+                    .combine(_messageLimit) { allMerged, limit ->
+                        _hasMoreMessages.value = allMerged.size > limit
+                        val windowed = if (allMerged.size > limit) allMerged.takeLast(limit) else allMerged
+                        UiState.Success(windowed) as UiState<List<Message>>
+                    }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing messages for $conversationId", rootError)
+                        emit(UiState.Error(rootError.message ?: "Failed to load messages"))
+                    }
             }
             .stateIn(
                 scope = viewModelScope,

@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -41,6 +42,12 @@ class MainMessagingViewModel(
     private val callSignalingRepository: CallSignalingRepository? = null,
     private val localE2eePublicKey: String? = null
 ) : ViewModel() {
+
+    private val _conversationsRetryTrigger = MutableStateFlow(0)
+
+    fun retryConversations() {
+        _conversationsRetryTrigger.value += 1
+    }
 
     val currentUserProfile: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
         .catch { error ->
@@ -96,17 +103,21 @@ class MainMessagingViewModel(
                 initialValue = emptyList()
             )
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val conversationsState: StateFlow<UiState<List<Conversation>>> =
-        repository.observeConversations(currentUserId)
-            .map<List<Conversation>, UiState<List<Conversation>>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing conversations", rootError)
-                emit(UiState.Error(rootError.message ?: "Failed to load conversations"))
+        _conversationsRetryTrigger
+            .flatMapLatest {
+                repository.observeConversations(currentUserId)
+                    .map<List<Conversation>, UiState<List<Conversation>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing conversations", rootError)
+                        emit(UiState.Error(rootError.message ?: "Failed to load conversations"))
+                    }
             }
             .stateIn(
                 scope = viewModelScope,

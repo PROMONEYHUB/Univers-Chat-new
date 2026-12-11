@@ -51,6 +51,10 @@ object LocalModelMappers {
             pollQuestion = pollQuestion,
             isEdited = isEdited,
             isEncrypted = isEncrypted,
+            e2eeVersion = e2eeVersion,
+            ephemeralPublicKey = ephemeralPublicKey,
+            encryptionIv = encryptionIv,
+            senderIdentityKey = senderIdentityKey,
             createdAtMillis = createdMillis,
             updatedAtMillis = updatedMillis,
             syncStatus = status
@@ -78,6 +82,10 @@ object LocalModelMappers {
             pollQuestion = pollQuestion,
             isEdited = isEdited,
             isEncrypted = isEncrypted,
+            e2eeVersion = e2eeVersion,
+            ephemeralPublicKey = ephemeralPublicKey,
+            encryptionIv = encryptionIv,
+            senderIdentityKey = senderIdentityKey,
             createdAt = Timestamp(Date(createdAtMillis)),
             updatedAt = Timestamp(Date(updatedAtMillis))
         )

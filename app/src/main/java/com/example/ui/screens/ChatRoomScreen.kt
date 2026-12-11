@@ -180,6 +180,7 @@ fun ChatRoomScreen(
 
     val conversationState by viewModel.conversationState.collectAsStateWithLifecycle()
     val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
+    val hasMoreMessages by viewModel.hasMoreMessages.collectAsStateWithLifecycle()
     val replyingTo by viewModel.replyingTo.collectAsStateWithLifecycle()
     val editingMessage by viewModel.editingMessage.collectAsStateWithLifecycle()
     val isSending by viewModel.isSending.collectAsStateWithLifecycle()
@@ -354,10 +355,14 @@ fun ChatRoomScreen(
             preparedRows.isNotEmpty() && listState.canScrollForward && !isNearBottom
         }
     }
-    val shouldLoadMore by remember(preparedRows.size) {
+    var hasCompletedInitialScroll by remember(viewModel.conversationId) { mutableStateOf(false) }
+    val shouldLoadMore by remember(preparedRows.size, hasMoreMessages) {
         derivedStateOf {
             val firstVisible = listState.firstVisibleItemIndex
-            firstVisible <= 5 && preparedRows.size >= 30
+            hasCompletedInitialScroll &&
+                hasMoreMessages &&
+                firstVisible <= 3 &&
+                !listState.isScrollInProgress
         }
     }
     LaunchedEffect(shouldLoadMore) {
@@ -495,6 +500,9 @@ fun ChatRoomScreen(
                 } else {
                     listState.animateScrollToItem(targetIndex)
                 }
+            }
+            if (isInitialLoad) {
+                hasCompletedInitialScroll = true
             }
         }
         previousRoomMessageCount = count
@@ -933,12 +941,30 @@ fun ChatRoomScreen(
                                     shape = RoundedCornerShape(16.dp),
                                     color = MaterialTheme.colorScheme.errorContainer
                                 ) {
-                                    Text(
-                                        text = state.message,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(16.dp)
-                                    )
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = state.message,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                haptics.lightTap()
+                                                viewModel.retryLoadMessages()
+                                            },
+                                            modifier = Modifier.testTag("retry_messages_button")
+                                        ) {
+                                            Text(
+                                                text = "Retry",
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

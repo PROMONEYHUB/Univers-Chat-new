@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -183,7 +184,8 @@ fun AuthScreen(
                     currentStage = ModernAuthScreenStage.VERIFY_OTP.name
                 }
             }.onFailure { err ->
-                errorMessage = err.localizedMessage ?: "Can't reach the server. Retrying..."
+                errorMessage = err.localizedMessage
+                    ?: "Can't reach the WhatsApp server. Please check your connection and try again."
             }
         }
     }
@@ -455,7 +457,7 @@ fun ModernSignInScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(26.dp)
+                    .heightIn(min = 26.dp)
                     .padding(top = 6.dp, start = 4.dp),
                 contentAlignment = Alignment.CenterStart
             ) {

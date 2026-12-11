@@ -159,7 +159,8 @@ object SignalProtocolEngine {
                 dh1 to dh2
             } else {
                 // Recipient decrypting incoming message from sender
-                val senderPub = (senderIdentityKeyB64 ?: peerPublicKeyB64)
+                val senderPub = (senderIdentityKeyB64?.takeIf { it.isNotBlank() }
+                    ?: peerPublicKeyB64?.takeIf { it.isNotBlank() })
                     ?.let { E2eeKeyManager.decodePublicKey(it) }
                     ?: return null
                 val dh1 = computeEcdh(myKeyPair.private, senderPub)

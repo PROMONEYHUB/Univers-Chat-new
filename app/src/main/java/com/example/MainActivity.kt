@@ -899,7 +899,8 @@ private fun AuthenticatedShell(
                                     launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
                                 },
                                 externalNewGroupTrigger = newGroupTrigger,
-                                externalCallHistoryTrigger = callHistoryTrigger
+                                externalCallHistoryTrigger = callHistoryTrigger,
+                                onRetry = mainViewModel::retryConversations
                             )
                         }
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1215,7 +1216,8 @@ private fun AuthenticatedShell(
                                                         launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
                                                     },
                                                     externalNewGroupTrigger = newGroupTrigger,
-                                                    externalCallHistoryTrigger = callHistoryTrigger
+                                                    externalCallHistoryTrigger = callHistoryTrigger,
+                                                    onRetry = mainViewModel::retryConversations
                                                 )
                                             }
                                         }
