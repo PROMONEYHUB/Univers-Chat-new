@@ -36,6 +36,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Info
@@ -120,6 +122,10 @@ fun ProfileScreen(
     onOpenNotifications: (() -> Unit)? = null,
     unreadNotificationsCount: Long = 0L,
     onOpenSavedMessages: (() -> Unit)? = null,
+    strictContactPrivacy: Boolean = true,
+    onToggleStrictContactPrivacy: (Boolean) -> Unit = {},
+    allowStrangerCalls: Boolean = false,
+    onToggleAllowStrangerCalls: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var displayName by remember(userProfile?.userId) { mutableStateOf(userProfile?.displayName.orEmpty()) }
@@ -571,7 +577,7 @@ fun ProfileScreen(
             HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
             // Privacy
-            SettingsSectionLabel("Privacy")
+            SettingsSectionLabel("Privacy & Contacts")
 
             SettingsSwitchRow(
                 icon = Icons.Outlined.DoneAll,
@@ -586,7 +592,7 @@ fun ProfileScreen(
             SettingsSwitchRow(
                 icon = Icons.Outlined.Visibility,
                 title = "Online status",
-                subtitle = "Show when you are active",
+                subtitle = "Show when you are active on Univers Chat",
                 checked = isOnline,
                 onCheckedChange = { newVal ->
                     isOnline = newVal
@@ -598,13 +604,33 @@ fun ProfileScreen(
 
             SettingsSwitchRow(
                 icon = Icons.Outlined.Public,
-                title = "Find by username",
-                subtitle = "Allow others to search your @username",
+                title = "Find by @username",
+                subtitle = "Allow others to discover your @username in Global Search",
                 checked = isDiscoverable,
                 onCheckedChange = { newVal ->
                     isDiscoverable = newVal
                     onSaveProfile(displayName, handle, bio, statusText, isOnline, newVal)
                 }
+            )
+
+            SettingsRowDivider()
+
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Contacts,
+                title = "Strict Contact Privacy",
+                subtitle = "Only show and search saved contacts; hide strangers across the app",
+                checked = strictContactPrivacy,
+                onCheckedChange = onToggleStrictContactPrivacy
+            )
+
+            SettingsRowDivider()
+
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Call,
+                title = "Calls from strangers",
+                subtitle = if (allowStrangerCalls) "Anyone can start a voice or video call with you" else "Only saved contacts can call you",
+                checked = allowStrangerCalls,
+                onCheckedChange = onToggleAllowStrangerCalls
             )
 
             SettingsRowDivider()
@@ -619,6 +645,32 @@ fun ProfileScreen(
                 },
                 modifier = Modifier.testTag("manage_blocked_users_row")
             )
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "Phone numbers are anonymized with SHA-256 hashes on-device. Univers Chat never shares your phone number or lists your profile to strangers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
             HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
 

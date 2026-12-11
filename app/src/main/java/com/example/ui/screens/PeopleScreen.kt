@@ -216,22 +216,22 @@ fun PeopleScreen(
                     val directoryMatches = remember(
                         peopleState.data,
                         normalizedQuery,
+                        trimmedQuery,
                         currentUserId,
                         blockedUserIds,
                         visibleContactIds
                     ) {
-                        if (normalizedQuery.length < 2) {
+                        if (normalizedQuery.length < 3 && !trimmedQuery.startsWith("@")) {
                             emptyList()
                         } else {
                             peopleState.data
                                 .filter {
                                     it.userId != currentUserId &&
                                         it.userId !in blockedUserIds &&
-                                        it.userId !in visibleContactIds
-                                }
-                                .filter {
-                                    it.handle.contains(normalizedQuery, ignoreCase = true) ||
-                                        it.displayName.contains(normalizedQuery, ignoreCase = true)
+                                        it.userId !in visibleContactIds &&
+                                        it.isDiscoverable &&
+                                        it.handle.isNotBlank() &&
+                                        it.handle.contains(normalizedQuery, ignoreCase = true)
                                 }
                                 .sortedWith(
                                     compareByDescending<UserProfile> { it.handle.equals(normalizedQuery, ignoreCase = true) }

@@ -55,6 +55,12 @@ class UniversPreferencesState(context: Context) {
     var vibrateEnabled by mutableStateOf(prefs.getBoolean(KEY_VIBRATE, true))
         private set
 
+    var strictContactPrivacy by mutableStateOf(prefs.getBoolean(KEY_STRICT_CONTACTS, true))
+        private set
+
+    var allowStrangerCalls by mutableStateOf(prefs.getBoolean(KEY_STRANGER_CALLS, false))
+        private set
+
     fun toggleNightMode(currentlyDark: Boolean) {
         val next = !currentlyDark
         nightModeOverride = next
@@ -86,12 +92,24 @@ class UniversPreferencesState(context: Context) {
         prefs.edit().putBoolean(KEY_VIBRATE, enabled).apply()
     }
 
+    fun updateStrictContactPrivacy(enabled: Boolean) {
+        strictContactPrivacy = enabled
+        prefs.edit().putBoolean(KEY_STRICT_CONTACTS, enabled).apply()
+    }
+
+    fun updateAllowStrangerCalls(enabled: Boolean) {
+        allowStrangerCalls = enabled
+        prefs.edit().putBoolean(KEY_STRANGER_CALLS, enabled).apply()
+    }
+
     private companion object {
         const val PREFS_NAME = "univers_chat_prefs"
         const val KEY_NIGHT_MODE = "night_mode_override"
         const val KEY_IN_APP_BANNERS = "in_app_banners_enabled"
         const val KEY_MESSAGE_PREVIEWS = "show_message_previews"
         const val KEY_VIBRATE = "vibrate_enabled"
+        const val KEY_STRICT_CONTACTS = "strict_contact_privacy"
+        const val KEY_STRANGER_CALLS = "allow_stranger_calls"
     }
 }
 

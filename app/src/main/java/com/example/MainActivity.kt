@@ -891,6 +891,9 @@ private fun AuthenticatedShell(
                                 onProfileClick = { activeTab = Routes.PROFILE },
                                 onOpenNotifications = { expandedShowNotifications = true },
                                 blockedUserIds = blockedUserIds,
+                                matchedContactUserIds = matchedContactUserIds,
+                                localContactNamesByHash = localContactNamesByHash,
+                                strictContactPrivacy = themePrefs.strictContactPrivacy,
                                 callHistory = callHistory,
                                 onTogglePinConversation = mainViewModel::togglePinConversation,
                                 onToggleMuteConversation = mainViewModel::toggleMuteConversation,
@@ -1014,7 +1017,11 @@ private fun AuthenticatedShell(
                                         activeTab = Routes.CHATS
                                     }
                                 }
-                            }
+                            },
+                            strictContactPrivacy = themePrefs.strictContactPrivacy,
+                            onToggleStrictContactPrivacy = themePrefs::updateStrictContactPrivacy,
+                            allowStrangerCalls = themePrefs.allowStrangerCalls,
+                            onToggleAllowStrangerCalls = themePrefs::updateAllowStrangerCalls
                         )
                     }
                 }
@@ -1208,6 +1215,9 @@ private fun AuthenticatedShell(
                                                     } else null,
                                                     onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                                                     blockedUserIds = blockedUserIds,
+                                                    matchedContactUserIds = matchedContactUserIds,
+                                                    localContactNamesByHash = localContactNamesByHash,
+                                                    strictContactPrivacy = themePrefs.strictContactPrivacy,
                                                     callHistory = callHistory,
                                                     onTogglePinConversation = mainViewModel::togglePinConversation,
                                                     onToggleMuteConversation = mainViewModel::toggleMuteConversation,
@@ -1297,7 +1307,11 @@ private fun AuthenticatedShell(
                                                                 navController.navigate(Routes.chatRoom(convId))
                                                             }
                                                         }
-                                                    }
+                                                    },
+                                                    strictContactPrivacy = themePrefs.strictContactPrivacy,
+                                                    onToggleStrictContactPrivacy = themePrefs::updateStrictContactPrivacy,
+                                                    allowStrangerCalls = themePrefs.allowStrangerCalls,
+                                                    onToggleAllowStrangerCalls = themePrefs::updateAllowStrangerCalls
                                                 )
                                             }
                                         }

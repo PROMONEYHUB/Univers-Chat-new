@@ -72,6 +72,9 @@ fun NewConversationDialog(
     people: List<UserProfile>,
     currentUserId: String,
     connectedUserIds: Set<String> = emptySet(),
+    matchedContactUserIds: Set<String> = emptySet(),
+    localContactNamesByHash: Map<String, String> = emptyMap(),
+    strictContactPrivacy: Boolean = true,
     initialGroupMode: Boolean = false,
     onDismiss: () -> Unit,
     onStartDirect: (UserProfile) -> Unit,
@@ -87,37 +90,49 @@ fun NewConversationDialog(
     val trimmedSearch = search.trim()
     val normalizedSearch = trimmedSearch.removePrefix("@")
 
+    val knownContactIds = remember(connectedUserIds, matchedContactUserIds) {
+        connectedUserIds + matchedContactUserIds
+    }
+
+    val contactPeople = remember(people, currentUserId, knownContactIds) {
+        people.filter { it.userId != currentUserId && it.userId in knownContactIds }
+            .sortedWith(
+                compareByDescending<UserProfile> { it.isOnline }
+                    .thenBy { it.displayName.lowercase() }
+            )
+    }
+
+    val isSearchActive = normalizedSearch.isNotEmpty()
+
+    val contactMatches = remember(contactPeople, normalizedSearch, isSearchActive, localContactNamesByHash) {
+        if (!isSearchActive) {
+            contactPeople
+        } else {
+            contactPeople.filter { person ->
+                val savedName = person.phoneHash.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
+                person.displayName.contains(normalizedSearch, ignoreCase = true) ||
+                    person.handle.contains(normalizedSearch, ignoreCase = true) ||
+                    (savedName?.contains(normalizedSearch, ignoreCase = true) == true)
+            }
+        }
+    }
+
+    // Global Search only triggers for explicit handles when Strict Contact Privacy is off
+    val globalMatches = remember(people, currentUserId, knownContactIds, normalizedSearch, trimmedSearch, strictContactPrivacy) {
+        if (strictContactPrivacy || (normalizedSearch.length < 3 && !trimmedSearch.startsWith("@"))) {
+            emptyList()
+        } else {
+            people.filter {
+                it.userId != currentUserId &&
+                    it.userId !in knownContactIds &&
+                    it.isDiscoverable &&
+                    it.handle.contains(normalizedSearch, ignoreCase = true)
+            }.take(10)
+        }
+    }
+
     val allOtherPeople = remember(people, currentUserId) {
         people.filter { it.userId != currentUserId }
-            .sortedByDescending { it.isOnline }
-    }
-    val connectedPeople = remember(allOtherPeople, connectedUserIds) {
-        allOtherPeople.filter { it.userId in connectedUserIds }
-    }
-    val filteredPeople = remember(allOtherPeople, connectedPeople, normalizedSearch, connectedUserIds) {
-        if (normalizedSearch.length < 2) {
-            if (normalizedSearch.isEmpty()) {
-                connectedPeople
-            } else {
-                connectedPeople.filter {
-                    it.displayName.contains(normalizedSearch, ignoreCase = true) ||
-                        it.handle.contains(normalizedSearch, ignoreCase = true)
-                }
-            }
-        } else {
-            allOtherPeople
-                .filter {
-                    it.handle.contains(normalizedSearch, ignoreCase = true) ||
-                        it.displayName.contains(normalizedSearch, ignoreCase = true)
-                }
-                .sortedWith(
-                    compareByDescending<UserProfile> { it.userId in connectedUserIds }
-                        .thenByDescending { it.handle.equals(normalizedSearch, ignoreCase = true) }
-                        .thenByDescending { it.handle.startsWith(normalizedSearch, ignoreCase = true) }
-                        .thenByDescending { it.isOnline }
-                )
-                .take(12)
-        }
     }
     val selectedPeople = remember(allOtherPeople, selectedIds.size, selectedIds.toList()) {
         allOtherPeople.filter { it.userId in selectedIds }
@@ -369,96 +384,216 @@ fun NewConversationDialog(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
                     )
 
-                    Text(
-                        text = when {
-                            isGroupMode && selectedIds.isNotEmpty() -> "${selectedIds.size} selected"
-                            normalizedSearch.length >= 2 -> "Search results"
-                            else -> "Contacts"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                    )
+                    val hasAnyResults = contactMatches.isNotEmpty() || globalMatches.isNotEmpty()
 
-                    if (filteredPeople.isEmpty()) {
-                        Text(
-                            text = when {
-                                normalizedSearch.length >= 2 ->
-                                    "No account found matching \"$trimmedSearch\"."
-                                isGroupMode ->
-                                    "No contacts yet. Search by @username above to add members."
-                                else ->
-                                    "No contacts yet. Search by @username or name above to start a chat."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
+                    if (!hasAnyResults) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 20.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    isSearchActive -> "No accounts found matching \"$trimmedSearch\"."
+                                    isGroupMode -> "No contacts yet. Sync phone contacts to add group members."
+                                    else -> "No contacts on Univers Chat yet."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = when {
+                                    isSearchActive && strictContactPrivacy ->
+                                        "Strict Contact Mode is on. Only your saved contacts can be searched. You can allow global search in Profile > Privacy."
+                                    isSearchActive ->
+                                        "Try searching with an exact @username (at least 3 characters) if the user has a public profile."
+                                    else ->
+                                        "Your contacts list only shows people in your phonebook or existing chats to protect your privacy."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     } else {
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            items(filteredPeople, key = { it.userId }) { person ->
-                                val isSelected = person.userId in selectedIds
-                                Column(modifier = Modifier.fillMaxWidth()) {
+                            if (contactMatches.isNotEmpty()) {
+                                item(key = "contacts_header") {
+                                    Text(
+                                        text = if (isSearchActive) "Contacts (${contactMatches.size})" else "Contacts",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                                    )
+                                }
+
+                                items(contactMatches, key = { "contact_${it.userId}" }) { person ->
+                                    val isSelected = person.userId in selectedIds
+                                    val savedPhoneName = person.phoneHash.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
+
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    if (isGroupMode) {
+                                                        haptics.selectionTick()
+                                                        if (isSelected) selectedIds.remove(person.userId)
+                                                        else selectedIds.add(person.userId)
+                                                    } else {
+                                                        haptics.lightTap()
+                                                        onStartDirect(person)
+                                                    }
+                                                }
+                                                .padding(horizontal = 18.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            UserAvatar(
+                                                name = person.displayName,
+                                                photoUrl = person.photoUrl,
+                                                size = 44.dp,
+                                                showPresence = true,
+                                                isOnline = person.isOnline,
+                                                showStoryRing = false
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = savedPhoneName ?: person.displayName,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                val subline = buildString {
+                                                    if (savedPhoneName != null) {
+                                                        append(person.displayName)
+                                                        append(" • ")
+                                                    }
+                                                    if (person.handle.isNotBlank()) {
+                                                        append("@${person.handle}")
+                                                    }
+                                                }
+                                                if (subline.isNotBlank()) {
+                                                    Text(
+                                                        text = subline,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (isGroupMode) {
+                                                Icon(
+                                                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                                                    tint = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline
+                                                )
+                                            }
+                                        }
+                                        HorizontalDivider(
+                                            thickness = 0.55.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            modifier = Modifier.padding(start = 74.dp, end = 18.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (globalMatches.isNotEmpty()) {
+                                item(key = "global_header") {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
-                                                if (isGroupMode) {
-                                                    haptics.selectionTick()
-                                                    if (isSelected) selectedIds.remove(person.userId)
-                                                    else selectedIds.add(person.userId)
-                                                } else {
-                                                    haptics.lightTap()
-                                                    onStartDirect(person)
-                                                }
-                                            }
-                                            .padding(horizontal = 18.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        UserAvatar(
-                                            name = person.displayName,
-                                            photoUrl = person.photoUrl,
-                                            size = 44.dp,
-                                            showPresence = true,
-                                            isOnline = person.isOnline,
-                                            showStoryRing = false
+                                        Text(
+                                            text = "Global Search (@${normalizedSearch})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant
+                                        ) {
                                             Text(
-                                                text = person.displayName,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                text = "Public",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
-                                            if (person.handle.isNotBlank()) {
+                                        }
+                                    }
+                                }
+
+                                items(globalMatches, key = { "global_${it.userId}" }) { person ->
+                                    val isSelected = person.userId in selectedIds
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    if (isGroupMode) {
+                                                        haptics.selectionTick()
+                                                        if (isSelected) selectedIds.remove(person.userId)
+                                                        else selectedIds.add(person.userId)
+                                                    } else {
+                                                        haptics.lightTap()
+                                                        onStartDirect(person)
+                                                    }
+                                                }
+                                                .padding(horizontal = 18.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            UserAvatar(
+                                                name = person.displayName,
+                                                photoUrl = person.photoUrl,
+                                                size = 44.dp,
+                                                showPresence = true,
+                                                isOnline = person.isOnline,
+                                                showStoryRing = false
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = person.displayName,
+                                                        style = MaterialTheme.typography.bodyLarge,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                                 Text(
-                                                    text = "@${person.handle}",
+                                                    text = "@${person.handle} • Public account",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
+                                            if (isGroupMode) {
+                                                Icon(
+                                                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                                                    tint = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline
+                                                )
+                                            }
                                         }
-                                        if (isGroupMode) {
-                                            Icon(
-                                                imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                                contentDescription = if (isSelected) "Selected" else "Not selected",
-                                                tint = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline
-                                            )
-                                        }
+                                        HorizontalDivider(
+                                            thickness = 0.55.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            modifier = Modifier.padding(start = 74.dp, end = 18.dp)
+                                        )
                                     }
-                                    HorizontalDivider(
-                                        thickness = 0.55.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant,
-                                        modifier = Modifier.padding(start = 74.dp, end = 18.dp)
-                                    )
                                 }
                             }
                         }

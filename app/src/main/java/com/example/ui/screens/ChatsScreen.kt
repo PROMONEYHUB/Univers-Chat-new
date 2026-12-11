@@ -108,6 +108,9 @@ fun ChatsScreen(
     onOpenDrawer: (() -> Unit)? = null,
     onOpenNotifications: (() -> Unit)? = null,
     blockedUserIds: Set<String> = emptySet(),
+    matchedContactUserIds: Set<String> = emptySet(),
+    localContactNamesByHash: Map<String, String> = emptyMap(),
+    strictContactPrivacy: Boolean = true,
     callHistory: List<CallSession> = emptyList(),
     onTogglePinConversation: (Conversation) -> Unit = {},
     onToggleMuteConversation: (Conversation) -> Unit = {},
@@ -160,6 +163,10 @@ fun ChatsScreen(
             .toSet()
     }
 
+    val knownContactIds = remember(connectedUserIds, matchedContactUserIds) {
+        connectedUserIds + matchedContactUserIds
+    }
+
     val unreadConvCount = remember(allConversations, currentUserId) {
         allConversations.count { it.unreadCountFor(currentUserId) > 0L }
     }
@@ -173,9 +180,14 @@ fun ChatsScreen(
         )
     }
 
-    val activeContacts = remember(peopleList, blockedUserIds) {
+    // Isolate active contacts to only genuine contacts (phonebook matches + conversation partners)
+    val activeContacts = remember(peopleList, blockedUserIds, knownContactIds, currentUserId) {
         peopleList
-            .filter { it.userId !in blockedUserIds && it.userId != currentUserId }
+            .filter {
+                it.userId in knownContactIds &&
+                    it.userId !in blockedUserIds &&
+                    it.userId != currentUserId
+            }
             .sortedByDescending { it.isCurrentlyOnline() }
     }
 
@@ -655,6 +667,9 @@ fun ChatsScreen(
             people = peopleList.filter { it.userId !in blockedUserIds },
             currentUserId = currentUserId,
             connectedUserIds = connectedUserIds,
+            matchedContactUserIds = matchedContactUserIds,
+            localContactNamesByHash = localContactNamesByHash,
+            strictContactPrivacy = strictContactPrivacy,
             initialGroupMode = openDialogInGroupMode,
             onDismiss = { showNewChatDialog = false },
             onStartDirect = { person ->
