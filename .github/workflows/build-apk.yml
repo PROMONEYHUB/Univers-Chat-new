@@ -37,10 +37,10 @@ jobs:
           "$SDKMANAGER" --install "platform-tools" "platforms;android-36.1" "platforms;android-36" "build-tools;36.0.0"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
 
-      - name: Set up Gradle 9.3.1
+      - name: Set up Gradle 9.9.4
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '9.3.1'
+          gradle-version: '9.9.4'
 
       - name: Restore config & debug keystore
         env:
@@ -74,52 +74,41 @@ jobs:
           fi
           ls -lh debug.keystore
 
-      - name: Build Debug APK
-        run: |
-          set -o pipefail
-          if ! gradle assembleDebug \
-            --no-daemon \
-            --max-workers=2 \
-            --no-configuration-cache \
-            -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
-            --stacktrace \
-            --console=plain 2>&1 | tee gradle-debug.log; then
-            echo "=== FAILURE SUMMARY ==="
-            grep -n -C 2 -E "^e: |FAILURE:|What went wrong:|Caused by:" gradle-debug.log | head -n 100 || tail -n 80 gradle-debug.log
-            exit 1
-          fi
-
-      - name: Stage APK artifacts
-        run: |
-          mkdir -p artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk artifacts/UniversChat-debug.apk
-
-      - name: Build Signed Release APK (optional, if GitHub Secrets are set)
+      - name: Build Univers Chat APK (Release)
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
         run: |
+          set -o pipefail
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
-            gradle assembleRelease \
-              --no-daemon \
-              --max-workers=2 \
-              --no-configuration-cache \
-              -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
-              --stacktrace \
-              --console=plain
-            cp app/build/outputs/apk/release/app-release.apk artifacts/UniversChat-release.apk
+            echo "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
           else
-            echo "Release signing secrets not configured; skipping release APK."
+            echo "Custom release keystore secrets not set; signing release APK with debug.keystore."
           fi
+          if ! gradle assembleRelease \
+            --no-daemon \
+            --max-workers=2 \
+            --no-configuration-cache \
+            -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            --stacktrace \
+            --console=plain 2>&1 | tee gradle-release.log; then
+            echo "=== FAILURE SUMMARY ==="
+            grep -n -C 2 -E "^e: |FAILURE:|What went wrong:|Caused by:" gradle-release.log | head -n 100 || tail -n 80 gradle-release.log
+            exit 1
+          fi
+
+      - name: Stage APK artifact
+        run: |
+          mkdir -p artifacts
+          cp app/build/outputs/apk/release/app-release.apk "artifacts/Univers Chat.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: UniversChat-APK
-          path: artifacts/*.apk
+          name: Univers Chat APK
+          path: "artifacts/Univers Chat.apk"
           retention-days: 30
 
       - name: Publish GitHub Release on version tags
