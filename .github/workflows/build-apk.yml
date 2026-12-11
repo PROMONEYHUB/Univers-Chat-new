@@ -72,6 +72,20 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+          if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            echo "Existing debug.keystore is unreadable with default password; regenerating..."
+            rm -f debug.keystore
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storetype PKCS12 \
+              -storepass android \
+              -keypass android \
+              -alias androiddebugkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
           ls -lh debug.keystore
 
       - name: Build Univers Chat APK (Release)
@@ -86,6 +100,7 @@ jobs:
             echo "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
           else
             echo "Custom release keystore secrets not set; signing release APK with debug.keystore."
+            unset STORE_PASSWORD KEY_PASSWORD KEYSTORE_PATH
           fi
           if ! gradle assembleRelease \
             --no-daemon \
