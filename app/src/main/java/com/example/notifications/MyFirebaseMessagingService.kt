@@ -5,13 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
-import com.example.R
+import com.example.FirebaseBootstrap
 import com.example.calls.IncomingCallActivity
 import com.example.data.model.Conversation
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +45,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
         FcmTokenManager.onTokenRefreshed(applicationContext, token)
 
         // 2. Synchronize to Firestore collections immediately if user is signed in
-        val currentUid = Firebase.auth.currentUser?.uid
+        val currentUid = FirebaseBootstrap.auth(applicationContext).currentUser?.uid
         if (!currentUid.isNullOrBlank()) {
             serviceScope.launch {
                 saveTokenToFirestore(applicationContext, currentUid, token)
@@ -65,7 +62,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         val type = data["type"] ?: "message"
-        val currentUserId = Firebase.auth.currentUser?.uid
+        val currentUserId = FirebaseBootstrap.auth(applicationContext).currentUser?.uid
 
         Log.d(TAG, "FCM data-only payload received: type=$type, data=$data")
 
@@ -128,7 +125,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
                 if (!messageId.isNullOrBlank() && currentUserId != null) {
                     serviceScope.launch {
                         runCatching {
-                            val db = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
+                            val db = FirebaseBootstrap.firestore(applicationContext)
                             db.collection("conversations")
                                 .document(convId)
                                 .collection("messages")
@@ -203,8 +200,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
          */
         suspend fun saveTokenToFirestore(context: Context, userId: String, token: String) {
             if (userId.isBlank() || token.isBlank()) return
-            val dbId = context.getString(R.string.firestore_database_id)
-            val db = FirebaseFirestore.getInstance(dbId)
+            val db = FirebaseBootstrap.firestore(context)
 
             runCatching {
                 db.collection("private_users")

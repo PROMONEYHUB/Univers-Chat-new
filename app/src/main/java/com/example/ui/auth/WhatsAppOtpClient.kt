@@ -4,15 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.example.BuildConfig
-import com.example.R
+import com.example.FirebaseBootstrap
 import com.example.data.repository.MessagingRepository
 import com.example.notifications.FcmTokenManager
-import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
-import com.google.firebase.app
-import com.google.firebase.auth.auth
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.userProfileChangeRequest
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
@@ -25,6 +23,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class WhatsAppOtpRequestResponse(
@@ -68,6 +67,7 @@ object WhatsAppOtpClient {
     private const val PREFS_NAME = "univers_whatsapp_otp_session"
     private const val KEY_SESSION_JWT = "session_jwt"
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+    private val verifiedOtpCache = ConcurrentHashMap<String, WhatsAppOtpVerifyResponse>()
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -225,10 +225,11 @@ object WhatsAppOtpClient {
             )
         }
 
+        val normalizedPhone = phoneNumberE164.filter { it == '+' || it.isDigit() }
         val endpoint = "$resolvedBase/request-otp"
         val payload = JSONObject().apply {
-            put("phone", phoneNumberE164.trim())
-            put("phoneNumber", phoneNumberE164.trim())
+            put("phone", normalizedPhone)
+            put("phoneNumber", normalizedPhone)
             if (!displayName.isNullOrBlank()) {
                 put("displayName", displayName.trim().take(60))
             }
@@ -263,19 +264,27 @@ object WhatsAppOtpClient {
             )
         }
 
-        val endpoint = "$resolvedBase/verify-otp"
+        val normalizedPhone = phoneNumberE164.filter { it == '+' || it.isDigit() }
         val cleanCode = otpCode.filter { it.isDigit() }.take(6)
-        val payload = JSONObject().apply {
-            put("phone", phoneNumberE164.trim())
-            put("code", cleanCode)
-            put("otp", cleanCode)
-            if (!fallbackDisplayName.isNullOrBlank()) {
-                put("displayName", fallbackDisplayName.trim().take(60))
+        val cacheKey = "$normalizedPhone|$cleanCode"
+
+        val parsed = verifiedOtpCache[cacheKey] ?: run {
+            val endpoint = "$resolvedBase/verify-otp"
+            val payload = JSONObject().apply {
+                put("phone", normalizedPhone)
+                put("code", cleanCode)
+                put("otp", cleanCode)
+                if (!fallbackDisplayName.isNullOrBlank()) {
+                    put("displayName", fallbackDisplayName.trim().take(60))
+                }
+            }
+
+            val responseText = executeJsonPostWithRetry(endpoint, payload, resolvedKey)
+            parseVerifyResponse(responseText, normalizedPhone, fallbackDisplayName).also { verified ->
+                // Preserve verified OTP result in case the subsequent Firebase sign-in fails transiently
+                verifiedOtpCache[cacheKey] = verified
             }
         }
-
-        val responseText = executeJsonPostWithRetry(endpoint, payload, resolvedKey)
-        val parsed = parseVerifyResponse(responseText, phoneNumberE164, fallbackDisplayName)
 
         if (parsed.sessionToken.isNotBlank()) {
             saveSessionJwt(context, parsed.sessionToken)
@@ -288,17 +297,20 @@ object WhatsAppOtpClient {
             ?: fallbackDisplayName?.trim()?.take(60)
 
         AuthProfilePrefill.pendingDisplayName = resolvedName
-        AuthProfilePrefill.pendingPhoneNumber = phoneNumberE164.trim()
+        AuthProfilePrefill.pendingPhoneNumber = normalizedPhone
+
+        // Guarantee FirebaseApp is initialized before accessing FirebaseAuth / Firestore
+        val firebaseApp = FirebaseBootstrap.ensureInitialized(context)
+        val auth = FirebaseAuth.getInstance(firebaseApp)
 
         // Authenticate with Firebase
         val customToken = parsed.firebaseCustomToken
         val firebaseUser = if (!customToken.isNullOrBlank()) {
-            Firebase.auth.signInWithCustomToken(customToken).await().user
+            auth.signInWithCustomToken(customToken).await().user
         } else {
             // Sign in or create user deterministically linked to this verified phone number
-            val email = deriveDeterministicEmail(phoneNumberE164)
-            val password = deriveDeterministicPassword(phoneNumberE164)
-            val auth = Firebase.auth
+            val email = deriveDeterministicEmail(normalizedPhone)
+            val password = deriveDeterministicPassword(normalizedPhone)
 
             val currentFirebaseUser = auth.currentUser
             if (currentFirebaseUser != null && currentFirebaseUser.email.equals(email, ignoreCase = true)) {
@@ -306,19 +318,21 @@ object WhatsAppOtpClient {
             } else {
                 // Check if account already exists via fast REST pre-check to avoid triggering
                 // RecaptchaAction(action=signUpPassword) "email already in use" errors on returning users
-                val exists = checkAccountExists(email, password)
+                val exists = checkAccountExists(email, password, firebaseApp.options.apiKey)
                 val authResult = if (exists) {
                     auth.signInWithEmailAndPassword(email, password).await()
                 } else {
                     try {
                         auth.createUserWithEmailAndPassword(email, password).await()
-                    } catch (_: Exception) {
+                    } catch (_: FirebaseAuthUserCollisionException) {
                         auth.signInWithEmailAndPassword(email, password).await()
                     }
                 }
                 authResult.user
             }
         }
+
+        verifiedOtpCache.remove(cacheKey)
 
         if (firebaseUser != null) {
             if (resolvedName != null && firebaseUser.displayName.isNullOrBlank()) {
@@ -333,14 +347,12 @@ object WhatsAppOtpClient {
 
             // Provision Firestore profile immediately to eliminate race condition with presence
             runCatching {
-                val db = FirebaseFirestore.getInstance(
-                    context.getString(R.string.firestore_database_id)
-                )
-                val repo = MessagingRepository(db, Firebase.auth)
+                val db = FirebaseBootstrap.firestore(context)
+                val repo = MessagingRepository(db, auth)
                 repo.syncCurrentUserProfile(
                     firebaseUser = firebaseUser,
                     pendingName = resolvedName,
-                    pendingPhone = phoneNumberE164
+                    pendingPhone = normalizedPhone
                 ).getOrThrow()
             }
         }
@@ -377,10 +389,12 @@ object WhatsAppOtpClient {
      * Uses Identity Platform REST API with returnSecureToken: false so that it never executes
      * client-side Recaptcha verification or logs error traces when querying account status.
      */
-    internal suspend fun checkAccountExists(email: String, pass: String): Boolean = withContext(Dispatchers.IO) {
-        val apiKey = runCatching {
-            Firebase.app.options.apiKey
-        }.getOrNull()?.ifBlank { null }
+    internal suspend fun checkAccountExists(
+        email: String,
+        pass: String,
+        explicitApiKey: String? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        val apiKey = explicitApiKey?.trim()?.ifBlank { null }
             ?: runCatching { FirebaseApp.getInstance().options.apiKey }.getOrNull()?.ifBlank { null }
             ?: "AIzaSyD__jg8KYC0XuLmgAb_s__sM1nPVZ4G3GI"
 

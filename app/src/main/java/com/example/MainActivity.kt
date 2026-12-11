@@ -358,10 +358,7 @@ fun PulseChatApp(
     }
     val auth = remember {
         runCatching {
-            if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
-                com.google.firebase.FirebaseApp.initializeApp(context)
-            }
-            Firebase.auth
+            FirebaseBootstrap.auth(context)
         }.getOrNull()
     }
     val authFlow = remember(auth) {
@@ -404,14 +401,11 @@ private fun AuthenticatedShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val dbId = runCatching { app.getString(R.string.firestore_database_id) }.getOrDefault("")
-                val db = runCatching {
-                    if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
-                }.getOrElse { FirebaseFirestore.getInstance() }
+                val db = FirebaseBootstrap.firestore(app)
                 val localDb = UniversDatabase.getInstance(app)
-                val auth = runCatching { Firebase.auth }.getOrNull()
+                val auth = FirebaseBootstrap.auth(app)
                 MainMessagingViewModel(
-                    repository = MessagingRepository(db = db, auth = auth ?: Firebase.auth, localDb = localDb),
+                    repository = MessagingRepository(db = db, auth = auth, localDb = localDb),
                     currentUserId = currentUserId,
                     callSignalingRepository = CallSignalingRepository(db),
                     localE2eePublicKey = E2eeKeyManager.getPublicIdentityKeyBase64(app, currentUserId)
@@ -425,10 +419,7 @@ private fun AuthenticatedShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val dbId = runCatching { app.getString(R.string.firestore_database_id) }.getOrDefault("")
-                val db = runCatching {
-                    if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
-                }.getOrElse { FirebaseFirestore.getInstance() }
+                val db = FirebaseBootstrap.firestore(app)
                 CallViewModel(app, CallSignalingRepository(db), currentUserId)
             }
         }

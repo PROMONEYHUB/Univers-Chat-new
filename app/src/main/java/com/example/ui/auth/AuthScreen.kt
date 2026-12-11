@@ -69,12 +69,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
-import com.example.R
+import com.example.FirebaseBootstrap
 import com.example.data.repository.MessagingRepository
 import com.example.notifications.FcmTokenManager
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.auth.FirebaseAuthException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -118,6 +116,7 @@ fun AuthScreen(
     var isPhoneLoading by remember { mutableStateOf(false) }
     var isServerWakingUp by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastSubmittedOtp by rememberSaveable { mutableStateOf("") }
 
     val otpAnimationController = rememberTossOtpAnimationController()
 
@@ -168,6 +167,7 @@ fun AuthScreen(
 
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         errorMessage = null
+        lastSubmittedOtp = ""
         isPhoneLoading = true
         submittedPhoneE164 = formattedE164
 
@@ -192,6 +192,9 @@ fun AuthScreen(
 
     // Submit OTP verification function
     fun submitOtp(code: String = otpCode) {
+        if (isPhoneLoading || otpAnimationController.state != OtpVerificationState.Entering) {
+            return
+        }
         val cleaned = code.filter { it.isDigit() }.take(6)
         if (cleaned.length != 6) {
             errorMessage = "Please enter the full 6-digit code."
@@ -200,6 +203,7 @@ fun AuthScreen(
 
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         errorMessage = null
+        lastSubmittedOtp = cleaned
         isPhoneLoading = true
         otpAnimationController.onVerificationStarted()
 
@@ -216,15 +220,23 @@ fun AuthScreen(
                     onAuthSuccess()
                 }
             }.onFailure { err ->
-                val friendly = if (err.localizedMessage?.contains("not match", ignoreCase = true) == true ||
-                    err.localizedMessage?.contains("expired", ignoreCase = true) == true ||
-                    err.localizedMessage?.contains("invalid", ignoreCase = true) == true
-                ) {
-                    "Incorrect code. Try again."
-                } else {
-                    err.localizedMessage ?: "Incorrect code. Try again."
+                val friendly = when (err) {
+                    is WhatsAppOtpException -> {
+                        val msg = err.message.orEmpty()
+                        if (msg.contains("doesn't match", ignoreCase = true) ||
+                            msg.contains("not match", ignoreCase = true) ||
+                            msg.contains("wrong code", ignoreCase = true)
+                        ) {
+                            "Incorrect code. Try again."
+                        } else {
+                            msg.ifBlank { "Verification failed. Please try again." }
+                        }
+                    }
+                    is FirebaseAuthException -> mapPhoneAuthException(err)
+                    else -> err.localizedMessage ?: "Sign-in failed. Please try again."
                 }
                 errorMessage = friendly
+                lastSubmittedOtp = ""
                 otpAnimationController.onVerificationFailed {
                     otpCode = ""
                 }
@@ -240,12 +252,13 @@ fun AuthScreen(
         otpAnimationController.onVerificationStarted()
         coroutineScope.launch {
             runCatching {
-                val authResult = Firebase.auth.signInAnonymously().await()
+                val auth = FirebaseBootstrap.auth(context)
+                val authResult = auth.signInAnonymously().await()
                 FcmTokenManager.setSigningOut(false)
                 val firebaseUser = authResult.user
                 if (firebaseUser != null) {
-                    val db = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
-                    val repo = MessagingRepository(db, Firebase.auth)
+                    val db = FirebaseBootstrap.firestore(context)
+                    val repo = MessagingRepository(db, auth)
                     AuthProfilePrefill.pendingDisplayName = nameInput.ifBlank { "Univers User" }
                     AuthProfilePrefill.pendingPhoneNumber = submittedPhoneE164.ifBlank { "+919760150227" }
                     repo.syncCurrentUserProfile(firebaseUser).getOrThrow()
@@ -343,7 +356,14 @@ fun AuthScreen(
                         onOtpCodeChange = { updated ->
                             otpCode = updated
                             errorMessage = null
-                            if (updated.length == 6 && !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
+                            if (updated.length < 6) {
+                                lastSubmittedOtp = ""
+                            } else if (
+                                updated.length == 6 &&
+                                updated != lastSubmittedOtp &&
+                                !isPhoneLoading &&
+                                otpAnimationController.state == OtpVerificationState.Entering
+                            ) {
                                 submitOtp(updated)
                             }
                         },
@@ -355,6 +375,7 @@ fun AuthScreen(
                         onChangeNumber = {
                             errorMessage = null
                             otpCode = ""
+                            lastSubmittedOtp = ""
                             otpAnimationController.reset()
                             currentStage = ModernAuthScreenStage.SIGN_IN.name
                         },
@@ -648,7 +669,7 @@ fun ModernSignUpScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(26.dp)
+                    .heightIn(min = 26.dp)
                     .padding(top = 6.dp, start = 4.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -833,7 +854,7 @@ fun ModernVerifyOtpScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
+                    .heightIn(min = 28.dp)
                     .padding(top = 6.dp)
                     .graphicsLayer {
                         alpha = otpAnimationController.surroundingUiAlpha.value

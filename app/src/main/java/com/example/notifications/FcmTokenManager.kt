@@ -3,9 +3,7 @@ package com.example.notifications
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
-import com.example.R
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.example.FirebaseBootstrap
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.messaging.FirebaseMessaging
@@ -61,11 +59,10 @@ object FcmTokenManager {
         scope.launch {
             runCatching {
                 if (isSigningOut) return@launch
+                FirebaseBootstrap.ensureInitialized(context)
                 val token = FirebaseMessaging.getInstance().token.await()
                 if (token.isNotBlank() && !isSigningOut) {
-                    val db = FirebaseFirestore.getInstance(
-                        context.applicationContext.getString(R.string.firestore_database_id)
-                    )
+                    val db = FirebaseBootstrap.firestore(context)
                     saveTokenToPrivateUsers(db, userId, token)
                     getPrefs(context).edit().putString(KEY_LAST_SYNCED_TOKEN, token).apply()
                     Log.d(TAG, "Successfully registered FCM device token for user: $userId")
@@ -124,13 +121,12 @@ object FcmTokenManager {
         if (userId.isBlank()) return
         isSigningOut = true
         runCatching {
+            FirebaseBootstrap.ensureInitialized(context)
             val lastToken = getLastSyncedToken(context)
                 ?: runCatching { FirebaseMessaging.getInstance().token.await() }.getOrNull()
 
             if (!lastToken.isNullOrBlank()) {
-                val db = FirebaseFirestore.getInstance(
-                    context.applicationContext.getString(R.string.firestore_database_id)
-                )
+                val db = FirebaseBootstrap.firestore(context)
 
                 runCatching {
                     db.collection(PRIVATE_USERS_COLLECTION)
@@ -187,11 +183,9 @@ object FcmTokenManager {
         scope.launch {
             runCatching {
                 if (isSigningOut) return@launch
-                val currentUid = Firebase.auth.currentUser?.uid
+                val currentUid = FirebaseBootstrap.auth(context).currentUser?.uid
                 if (!currentUid.isNullOrBlank()) {
-                    val db = FirebaseFirestore.getInstance(
-                        context.applicationContext.getString(R.string.firestore_database_id)
-                    )
+                    val db = FirebaseBootstrap.firestore(context)
                     saveTokenToPrivateUsers(db, currentUid, newToken)
                     Log.d(TAG, "Updated refreshed FCM token in private_users/$currentUid")
                 }

@@ -586,7 +586,9 @@ fun UniversOtpBoxes(
             onValueChange = { raw ->
                 if (controller.state == OtpVerificationState.Entering && !isPhoneLoading) {
                     val digits = raw.filter { it.isDigit() }.take(6)
-                    onCodeChange(digits)
+                    if (digits != code) {
+                        onCodeChange(digits)
+                    }
                 }
             },
             enabled = controller.state == OtpVerificationState.Entering && !isPhoneLoading,
