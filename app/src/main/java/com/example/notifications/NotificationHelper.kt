@@ -23,7 +23,8 @@ import com.example.data.model.Conversation
 
 object NotificationHelper {
 
-    const val CHANNEL_MESSAGES = "univers_chat_messages"
+    const val CHANNEL_MESSAGES = "messages"
+    const val CHANNEL_MESSAGES_LEGACY = "univers_chat_messages"
     const val CHANNEL_SYNC_STATUS = "univers_chat_live_sync"
     const val CHANNEL_CALLS = "calls"
     const val CHANNEL_CALLS_LEGACY = "univers_chat_calls"
@@ -44,6 +45,44 @@ object NotificationHelper {
     const val ACTION_ACCEPT_CALL = "com.example.notifications.ACTION_ACCEPT_CALL"
     const val ACTION_DECLINE_CALL = "com.example.notifications.ACTION_DECLINE_CALL"
     const val ACTION_DISMISS_INCOMING_CALL = "com.example.notifications.ACTION_DISMISS_INCOMING_CALL"
+
+    private const val PRIVACY_PREFS = "univers_notif_privacy_cache"
+    private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+    private const val KEY_BLOCKED_USER_IDS = "blocked_user_ids"
+
+    fun syncPrivacySnapshot(
+        context: Context,
+        notificationsEnabled: Boolean,
+        blockedUserIds: Set<String>
+    ) {
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_NOTIFICATIONS_ENABLED, notificationsEnabled)
+                .putStringSet(KEY_BLOCKED_USER_IDS, blockedUserIds.toSet())
+                .apply()
+        }
+    }
+
+    fun areNotificationsEnabledLocally(context: Context): Boolean {
+        return runCatching {
+            context.applicationContext
+                .getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_NOTIFICATIONS_ENABLED, true)
+        }.getOrDefault(true)
+    }
+
+    fun isSenderBlockedLocally(context: Context, senderId: String?): Boolean {
+        if (senderId.isNullOrBlank()) return false
+        return runCatching {
+            val blocked = context.applicationContext
+                .getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE)
+                .getStringSet(KEY_BLOCKED_USER_IDS, emptySet())
+                .orEmpty()
+            senderId in blocked
+        }.getOrDefault(false)
+    }
 
     fun hasNotificationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -85,6 +124,26 @@ object NotificationHelper {
                     setSound(null, null)
                 }
             }
+
+            val messageLegacyChannel = NotificationChannel(
+                CHANNEL_MESSAGES_LEGACY,
+                "Messages (Legacy)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Real-time direct and group message alerts"
+                enableVibration(true)
+                enableLights(true)
+                lightColor = Color.rgb(0, 122, 255)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+                if (soundUri != null) {
+                    setSound(soundUri, audioAttributes)
+                } else {
+                    setSound(null, null)
+                }
+            }
+            manager.createNotificationChannel(messageChannel)
+            manager.createNotificationChannel(messageLegacyChannel)
 
             val syncChannel = NotificationChannel(
                 CHANNEL_SYNC_STATUS,
@@ -399,7 +458,8 @@ object NotificationHelper {
         callerName: String = "",
         callerPhotoUrl: String? = null,
         isVideoCall: Boolean = false,
-        conversationId: String? = null
+        conversationId: String? = null,
+        silent: Boolean = false
     ): Notification {
         ensureChannels(context)
         val notifId = callNotificationIdFor(callId)
@@ -461,14 +521,13 @@ object NotificationHelper {
 
         val callTypeTitle = if (isVideoCall) "Incoming Video Call" else "Incoming Voice Call"
 
-        return NotificationCompat.Builder(context, CHANNEL_CALLS)
+        val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_message)
             .setColor(Color.rgb(52, 199, 89))
             .setContentTitle(callerName.ifBlank { "Incoming Call" })
             .setContentText(callTypeTitle)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setSilent(true)
             .setOngoing(true)
             .setAutoCancel(false)
             .setTimeoutAfter(30_000L)
@@ -477,7 +536,24 @@ object NotificationHelper {
             .setFullScreenIntent(fullScreenPendingIntent, true)
             .addAction(declineAction)
             .addAction(acceptAction)
-            .build()
+
+        if (silent) {
+            builder.setSilent(true)
+        } else {
+            val ringtoneUri = runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) }.getOrNull()
+            builder.setSilent(false)
+                .setDefaults(NotificationCompat.DEFAULT_VIBRATE or NotificationCompat.DEFAULT_LIGHTS)
+            if (ringtoneUri != null) {
+                builder.setSound(ringtoneUri)
+            }
+        }
+
+        val notification = builder.build()
+        if (!silent) {
+            // Loop the system channel ringtone continuously if background foreground service is restricted
+            notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        }
+        return notification
     }
 
     fun showIncomingCallNotification(
@@ -507,7 +583,8 @@ object NotificationHelper {
             callerName = callerName,
             callerPhotoUrl = callerPhotoUrl,
             isVideoCall = isVideoCall,
-            conversationId = conversationId
+            conversationId = conversationId,
+            silent = false
         )
 
         try {
@@ -516,7 +593,7 @@ object NotificationHelper {
             // Permission revoked concurrently
         }
 
-        // Start looping ringtone foreground service (phoneCall type) as the sole audio/vibration source
+        // Also attempt looping foreground ringtone service; if Android blocks background FGS, the FLAG_INSISTENT notification continues ringing
         com.example.calls.IncomingCallRingtoneService.start(
             context = context,
             callId = callId,

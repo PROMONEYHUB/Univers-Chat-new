@@ -16,10 +16,9 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.example.R
+import com.example.FirebaseBootstrap
 import com.example.data.model.CallSession
 import com.example.notifications.NotificationHelper
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +90,8 @@ class IncomingCallRingtoneService : Service() {
             callerName = callerName,
             callerPhotoUrl = callerPhotoUrl,
             isVideoCall = isVideoCall,
-            conversationId = conversationId
+            conversationId = conversationId,
+            silent = true
         )
         val notifId = NotificationHelper.callNotificationIdFor(callId)
 
@@ -103,7 +103,7 @@ class IncomingCallRingtoneService : Service() {
             }
             true
         } catch (e: Exception) {
-            Log.w(TAG, "startForeground error: ${e.message}")
+            Log.w(TAG, "startForeground restricted; relying on audible system call notification: ${e.message}")
             false
         }
 
@@ -202,7 +202,7 @@ class IncomingCallRingtoneService : Service() {
     private fun observeCallSession(callId: String) {
         callSnapshotRegistration?.remove()
         runCatching {
-            val db = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
+            val db = FirebaseBootstrap.firestore(applicationContext)
             callSnapshotRegistration = db.collection("calls").document(callId)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) return@addSnapshotListener

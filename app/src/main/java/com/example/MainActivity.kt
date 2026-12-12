@@ -129,7 +129,6 @@ import com.example.data.repository.MessagingRepository
 import com.example.notifications.InAppMessageBanner
 import com.example.notifications.MessageNotificationCoordinator
 import com.example.notifications.NotificationHelper
-import com.example.notifications.OEMBatteryOptimizationDialog
 import com.example.notifications.RealtimeMessagingService
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.WhatsAppOtpClient
@@ -477,15 +476,6 @@ private fun AuthenticatedShell(
         }
     }
 
-    val pendingCallAcceptId by MessageNotificationCoordinator.pendingCallAcceptId.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingCallAcceptId) {
-        val cid = pendingCallAcceptId
-        if (!cid.isNullOrBlank()) {
-            callViewModel.acceptIncomingCallById(cid)
-            MessageNotificationCoordinator.consumePendingCallAccept()
-        }
-    }
-
     LaunchedEffect(currentUserId, notificationsEnabled, hasNotificationPermission) {
         RealtimeMessagingService.syncServiceState(
             context = context,
@@ -639,6 +629,18 @@ private fun AuthenticatedShell(
         }
     }
 
+    val pendingCallAcceptId by MessageNotificationCoordinator.pendingCallAcceptId.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingCallAcceptId) {
+        val cid = pendingCallAcceptId
+        if (!cid.isNullOrBlank()) {
+            MessageNotificationCoordinator.consumePendingCallAccept()
+            val session = callViewModel.fetchIncomingCallSession(cid)
+            if (session != null) {
+                launchWithCallPermissions(PendingCallAction.Accept(session))
+            }
+        }
+    }
+
     var activeBanner by remember { mutableStateOf<InAppMessageBanner?>(null) }
     LaunchedEffect(currentUserId) {
         MessageNotificationCoordinator.inAppBanners.collect { banner ->
@@ -654,6 +656,7 @@ private fun AuthenticatedShell(
     val performSignOut: () -> Unit = {
         callViewModel.hangUp()
         MessageNotificationCoordinator.stopObserving()
+        NotificationHelper.syncPrivacySnapshot(context, true, emptySet())
         WhatsAppOtpClient.clearSavedSessionJwt(context)
         presenceCoordinator.onUserSignOut {
             signOut(
@@ -1575,9 +1578,6 @@ private fun AuthenticatedShell(
                 }
             )
         }
-
-        // Prompt OEM devices (Xiaomi, Oppo, Vivo, Huawei, Samsung) to disable aggressive battery optimization
-        OEMBatteryOptimizationDialog()
     }
 }
 

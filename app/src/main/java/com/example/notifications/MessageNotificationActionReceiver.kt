@@ -5,13 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.app.RemoteInput
-import com.example.R
+import com.example.FirebaseBootstrap
 import com.example.data.model.Conversation
 import com.example.data.model.UserProfile
 import com.example.data.repository.MessagingRepository
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,11 +26,10 @@ class MessageNotificationActionReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val auth = Firebase.auth
+                val appContext = context.applicationContext
+                val auth = FirebaseBootstrap.auth(appContext)
                 val currentUser = auth.currentUser ?: return@launch
-                val db = FirebaseFirestore.getInstance(
-                    context.applicationContext.getString(R.string.firestore_database_id)
-                )
+                val db = FirebaseBootstrap.firestore(appContext)
                 val repository = MessagingRepository(db, auth)
 
                 val convSnap = db.collection(MessagingRepository.CONVERSATIONS_COLLECTION)

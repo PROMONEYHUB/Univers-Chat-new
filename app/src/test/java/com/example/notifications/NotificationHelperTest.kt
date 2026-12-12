@@ -60,4 +60,56 @@ class NotificationHelperTest {
         assertEquals("com.example.notifications.ACTION_ACCEPT_CALL", NotificationHelper.ACTION_ACCEPT_CALL)
         assertEquals("com.example.notifications.ACTION_DECLINE_CALL", NotificationHelper.ACTION_DECLINE_CALL)
     }
+
+    @Test
+    fun incomingCallNotification_setsInsistentFlagWhenAudibleAndOmitsWhenSilent() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val audible = NotificationHelper.buildIncomingCallNotification(
+            context = context,
+            callId = "call_1",
+            callerId = "u_caller",
+            callerName = "Alice",
+            isVideoCall = false,
+            silent = false
+        )
+        assertTrue(
+            "Audible call notification should include FLAG_INSISTENT for fallback ringing",
+            (audible.flags and android.app.Notification.FLAG_INSISTENT) != 0
+        )
+
+        val silent = NotificationHelper.buildIncomingCallNotification(
+            context = context,
+            callId = "call_1",
+            callerId = "u_caller",
+            callerName = "Alice",
+            isVideoCall = false,
+            silent = true
+        )
+        assertEquals(
+            "Foreground-service call notification should not set FLAG_INSISTENT",
+            0,
+            silent.flags and android.app.Notification.FLAG_INSISTENT
+        )
+    }
+
+    @Test
+    fun privacySnapshot_persistsBlockedAndNotificationStateLocally() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        NotificationHelper.syncPrivacySnapshot(
+            context = context,
+            notificationsEnabled = false,
+            blockedUserIds = setOf("blocked_u1", "blocked_u2")
+        )
+        assertEquals(false, NotificationHelper.areNotificationsEnabledLocally(context))
+        assertTrue(NotificationHelper.isSenderBlockedLocally(context, "blocked_u1"))
+        assertEquals(false, NotificationHelper.isSenderBlockedLocally(context, "allowed_u3"))
+
+        // Reset back to default
+        NotificationHelper.syncPrivacySnapshot(
+            context = context,
+            notificationsEnabled = true,
+            blockedUserIds = emptySet()
+        )
+        assertTrue(NotificationHelper.areNotificationsEnabledLocally(context))
+    }
 }

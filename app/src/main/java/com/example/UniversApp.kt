@@ -3,6 +3,7 @@ package com.example
 import android.app.Application
 import android.util.Log
 import com.example.notifications.NotificationHelper
+import com.google.firebase.FirebaseApp
 
 /**
  * Custom Application class for Univers Chat.
@@ -29,11 +30,18 @@ class UniversApp : Application() {
             previousHandler?.uncaughtException(thread, throwable)
         }
 
-        // Initialize Firebase safely (with explicit fallback options if google-services resources are absent)
-        runCatching {
-            FirebaseBootstrap.ensureInitialized(this)
-        }.onFailure { err ->
-            Log.e("UniversApp", "FirebaseApp initialization failed", err)
+        // Initialize FirebaseApp if not already initialized
+        if (FirebaseApp.getApps(this).isEmpty()) {
+            val app = try {
+                FirebaseApp.initializeApp(this)
+            } catch (e: Exception) {
+                Log.w("FirebaseInit", "FirebaseApp.initializeApp(this) threw exception, falling back: ${e.message}")
+                null
+            } ?: FirebaseBootstrap.ensureInitialized(this)
+
+            Log.i("FirebaseInit", "FirebaseApp initialized successfully: ${app.name}")
+        } else {
+            Log.i("FirebaseInit", "FirebaseApp already initialized: ${FirebaseApp.getInstance().name}")
         }
 
         // Pre-initialize channels safely in background

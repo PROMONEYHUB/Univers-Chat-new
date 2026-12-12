@@ -64,6 +64,7 @@ object FcmTokenManager {
                 if (token.isNotBlank() && !isSigningOut) {
                     val db = FirebaseBootstrap.firestore(context)
                     saveTokenToPrivateUsers(db, userId, token)
+                    PushNotificationDispatcher.register(token)
                     getPrefs(context).edit().putString(KEY_LAST_SYNCED_TOKEN, token).apply()
                     Log.d(TAG, "Successfully registered FCM device token for user: $userId")
                 }
@@ -144,6 +145,11 @@ object FcmTokenManager {
                 }
             }
 
+            // Unregister token with Push Worker on logout: POST /unregister
+            runCatching {
+                PushNotificationDispatcher.unregister()
+            }
+
             // Optional deleteToken (defaults to false to preserve token instance while revoking server registration)
             if (deleteToken) {
                 runCatching {
@@ -187,6 +193,7 @@ object FcmTokenManager {
                 if (!currentUid.isNullOrBlank()) {
                     val db = FirebaseBootstrap.firestore(context)
                     saveTokenToPrivateUsers(db, currentUid, newToken)
+                    PushNotificationDispatcher.register(newToken)
                     Log.d(TAG, "Updated refreshed FCM token in private_users/$currentUid")
                 }
                 getPrefs(context).edit().putString(KEY_LAST_SYNCED_TOKEN, newToken).apply()

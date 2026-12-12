@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
-import com.example.R
+import com.example.FirebaseBootstrap
 import com.example.contacts.DeviceContactsManager
 import com.example.data.model.CallSession
 import com.example.data.model.Conversation
@@ -13,9 +13,6 @@ import com.example.data.model.UserProfile
 import com.example.data.model.buildDirectConversationId
 import com.example.data.repository.CallSignalingRepository
 import com.example.data.repository.MessagingRepository
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -141,12 +138,9 @@ object MessageNotificationCoordinator {
         lastSeenMessageTimestamps.clear()
         lastNotifiedEventKeys.clear()
 
-        val dbId = runCatching { appContext.getString(R.string.firestore_database_id) }.getOrDefault("")
-        val db = runCatching {
-            if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
-        }.getOrElse { FirebaseFirestore.getInstance() }
-        val auth = runCatching { Firebase.auth }.getOrNull()
-        val repository = MessagingRepository(db, auth ?: Firebase.auth)
+        val db = FirebaseBootstrap.firestore(appContext)
+        val auth = FirebaseBootstrap.auth(appContext)
+        val repository = MessagingRepository(db, auth)
 
         observerJob = scope.launch {
             launch {
@@ -156,6 +150,11 @@ object MessageNotificationCoordinator {
                         if (privateUser != null) {
                             notificationsEnabled = privateUser.notificationsEnabled
                             blockedUserIds = privateUser.blockedUserIds.toSet()
+                            NotificationHelper.syncPrivacySnapshot(
+                                context = appContext,
+                                notificationsEnabled = notificationsEnabled,
+                                blockedUserIds = blockedUserIds
+                            )
                             if (privateUser.contactHashes.isNotEmpty()) {
                                 contactHashes = privateUser.contactHashes.toSet()
                             }
@@ -328,8 +327,9 @@ object MessageNotificationCoordinator {
             val isViewingThisChat = appInForeground && activeConversationId == conv.id
             if (!isViewingThisChat) {
                 scope.launch {
-                    val db = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
-                    MessagingRepository(db = db, auth = Firebase.auth).acknowledgeRecentIncomingDeliveries(conv.id)
+                    val db = FirebaseBootstrap.firestore(context)
+                    val auth = FirebaseBootstrap.auth(context)
+                    MessagingRepository(db = db, auth = auth).acknowledgeRecentIncomingDeliveries(conv.id)
                 }
             }
 

@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,13 +26,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhoneInTalk
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -65,10 +62,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.model.Conversation
 import com.example.notifications.FcmTokenManager
 import com.example.notifications.NotificationHelper
+import com.example.notifications.PushBackendHealthStatus
+import com.example.notifications.PushNotificationDispatcher
 import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
 import kotlinx.coroutines.launch
@@ -87,9 +85,10 @@ fun NotificationHealthCheckScreen(
     var hasNotifPermission by remember {
         mutableStateOf(NotificationHelper.hasNotificationPermission(context))
     }
-    var isIgnoringBatteryOpt by remember {
-        mutableStateOf(checkBatteryOptimization(context))
+    var pushBackendHealth by remember {
+        mutableStateOf<PushBackendHealthStatus?>(null)
     }
+    var isCheckingPushServer by remember { mutableStateOf(false) }
     var fcmToken by remember {
         mutableStateOf<String?>(FcmTokenManager.getLastSyncedToken(context))
     }
@@ -106,6 +105,9 @@ fun NotificationHealthCheckScreen(
         if (fcmToken == null) {
             fcmToken = FcmTokenManager.fetchCurrentToken()
         }
+        isCheckingPushServer = true
+        pushBackendHealth = PushNotificationDispatcher.checkBackendHealth()
+        isCheckingPushServer = false
     }
 
     val notificationManager = remember(context) {
@@ -126,7 +128,11 @@ fun NotificationHealthCheckScreen(
         } else true
     }
 
-    val allOptimal = hasNotifPermission && isIgnoringBatteryOpt && !fcmToken.isNullOrBlank() && isMessagesChannelEnabled && isCallsChannelEnabled
+    val isPushBackendHealthy = pushBackendHealth?.let {
+        it.reachable && it.isPushService && it.firebaseReady
+    } ?: false
+
+    val allOptimal = hasNotifPermission && !fcmToken.isNullOrBlank() && isMessagesChannelEnabled && isCallsChannelEnabled && isPushBackendHealthy
 
     Scaffold(
         modifier = modifier
@@ -203,21 +209,39 @@ fun NotificationHealthCheckScreen(
                 )
             }
 
-            // 2. Battery Optimization
+            // 2. Push Notification Server (Killed-State Wakeup)
             item {
+                val health = pushBackendHealth
+                val serverStatus = when {
+                    isCheckingPushServer || health == null -> HealthStatus.WARNING
+                    health.reachable && health.isPushService && health.firebaseReady -> HealthStatus.PASS
+                    health.reachable -> HealthStatus.WARNING
+                    else -> HealthStatus.FAIL
+                }
+                val serverDesc = when {
+                    isCheckingPushServer || health == null -> "Checking push delivery server…"
+                    health.reachable && health.isPushService && health.firebaseReady ->
+                        "Push backend online (${health.resolvedUrl}). Messages and calls wake this phone even when closed."
+                    health.reachable && !health.isPushService ->
+                        "Connected to ${health.resolvedUrl}, but push dispatch routes (/api/notify-message) are not deployed on this URL yet. Deploy backend/server.js to Render and set PUSH_BACKEND_URL."
+                    health.reachable && !health.firebaseReady ->
+                        "Push backend reachable, but FIREBASE_SERVICE_ACCOUNT is missing on the server."
+                    else ->
+                        "Cannot reach push backend (${health.resolvedUrl}): ${health.detail}"
+                }
                 HealthCheckCard(
-                    icon = Icons.Rounded.BatteryAlert,
-                    title = "Battery Optimization (Doze Mode)",
-                    description = if (isIgnoringBatteryOpt) {
-                        "Unrestricted background delivery active. Push notifications will arrive even when your phone is in deep sleep."
-                    } else {
-                        "Battery optimization is on. Android Doze mode may delay background messages and incoming call wakeups until unlocked."
-                    },
-                    status = if (isIgnoringBatteryOpt) HealthStatus.PASS else HealthStatus.WARNING,
-                    actionText = if (!isIgnoringBatteryOpt) "Disable Optimization" else null,
+                    icon = Icons.Rounded.CloudDone,
+                    title = "Background Push Server (FCM)",
+                    description = serverDesc,
+                    status = serverStatus,
+                    actionText = if (isCheckingPushServer) "Checking..." else "Re-check Server",
                     onAction = {
                         haptics.lightTap()
-                        openBatteryOptimizationSettings(context)
+                        isCheckingPushServer = true
+                        coroutineScope.launch {
+                            pushBackendHealth = PushNotificationDispatcher.checkBackendHealth()
+                            isCheckingPushServer = false
+                        }
                     }
                 )
             }
@@ -547,18 +571,6 @@ private fun HealthCheckCard(
     }
 }
 
-private fun checkBatteryOptimization(context: Context): Boolean {
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
-    return powerManager.isIgnoringBatteryOptimizations(context.packageName)
-}
-
-private fun openBatteryOptimizationSettings(context: Context) {
-    runCatching {
-        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        context.startActivity(intent)
-    }
-}
 
 private fun openAppSettings(context: Context) {
     runCatching {

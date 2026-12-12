@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import com.example.FirebaseBootstrap
 import com.example.data.repository.CallSignalingRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,11 +23,13 @@ class CallNotificationActionReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                val appContext = context.applicationContext
+                FirebaseBootstrap.ensureInitialized(appContext)
                 when (action) {
                     NotificationHelper.ACTION_DECLINE_CALL -> {
-                        val repository = CallSignalingRepository(context)
+                        val repository = CallSignalingRepository(appContext)
                         repository.declineCall(callId)
-                        NotificationHelper.cancelCallNotification(context, callId)
+                        NotificationHelper.cancelCallNotification(appContext, callId)
 
                         // Notify any active IncomingCallActivity to finish
                         val dismissIntent = Intent(NotificationHelper.ACTION_DISMISS_INCOMING_CALL).apply {

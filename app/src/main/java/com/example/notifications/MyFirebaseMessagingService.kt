@@ -1,12 +1,10 @@
 package com.example.notifications
 
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.example.FirebaseBootstrap
-import com.example.calls.IncomingCallActivity
 import com.example.data.model.Conversation
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -15,18 +13,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Handles Firebase Cloud Messaging (FCM) background push notifications for Univers Chat.
+ * Handles Firebase Cloud Messaging (FCM) background & killed-state push notifications for Univers Chat.
  *
- * Responsibilities:
- * 1. onNewToken: Rotates and synchronizes device registration tokens to Firestore `private_users`
- *    collection and local SharedPreferences.
- * 2. onMessageReceived:
- *    - type="call_incoming": Launches full-screen intent to IncomingCallActivity with foreground service ringtone.
- *    - type="call_ended" / "call_cancelled" / "call_missed": Cancels notification and dismisses ringing UI.
- *    - type="message": Displays high-priority grouped message notification with inline Reply & Mark Read actions.
+ * All pushes from the backend use high-priority DATA-ONLY payloads so Android OS invokes
+ * onMessageReceived() directly even when the app has been closed from Recents or is in Doze mode.
  */
 open class MyFirebaseMessagingService : FirebaseMessagingService() {
 
@@ -34,20 +29,21 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        Log.i(TAG, "New FCM registration token received: $token")
+        Log.i(TAG, "New FCM registration token received")
+
+        FirebaseBootstrap.ensureInitialized(applicationContext)
 
         if (FcmTokenManager.isSigningOut()) {
             Log.d(TAG, "Ignoring refreshed token because user is currently signing out.")
             return
         }
 
-        // 1. Persist in SharedPreferences via FcmTokenManager
         FcmTokenManager.onTokenRefreshed(applicationContext, token)
 
-        // 2. Synchronize to Firestore collections immediately if user is signed in
-        val currentUid = FirebaseBootstrap.auth(applicationContext).currentUser?.uid
-        if (!currentUid.isNullOrBlank()) {
-            serviceScope.launch {
+        serviceScope.launch {
+            PushNotificationDispatcher.register(token)
+            val currentUid = FirebaseBootstrap.auth(applicationContext).currentUser?.uid
+            if (!currentUid.isNullOrBlank()) {
                 saveTokenToFirestore(applicationContext, currentUid, token)
             }
         }
@@ -55,6 +51,8 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)
+        FirebaseBootstrap.ensureInitialized(applicationContext)
+
         val data = remoteMessage.data
         if (data.isEmpty()) {
             Log.d(TAG, "RemoteMessage received without custom data payload.")
@@ -64,26 +62,39 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
         val type = data["type"] ?: "message"
         val currentUserId = FirebaseBootstrap.auth(applicationContext).currentUser?.uid
 
-        Log.d(TAG, "FCM data-only payload received: type=$type, data=$data")
+        Log.d(TAG, "FCM data-only payload received: type=$type")
+
+        if (currentUserId.isNullOrBlank()) {
+            Log.d(TAG, "Ignoring FCM push type=$type because user is signed out.")
+            return
+        }
 
         when (type) {
-            "call_incoming" -> {
-                // Support both camelCase and snake_case keys from backend payloads
+            "call", "call_incoming" -> {
                 val callId = data["callId"] ?: data["call_id"] ?: return
-                val callerId = data["callerId"] ?: data["caller_id"].orEmpty()
+                val callerId = data["callerId"] ?: data["caller_id"] ?: data["fromUid"].orEmpty()
 
-                // Suppress ringing if the current device initiated the call
-                if (currentUserId != null && callerId.isNotBlank() && callerId == currentUserId) {
+                if (callerId.isNotBlank() && callerId == currentUserId) {
                     Log.d(TAG, "Ignoring incoming call push originating from self: $callId")
                     return
                 }
+                if (NotificationHelper.isSenderBlockedLocally(applicationContext, callerId)) {
+                    Log.d(TAG, "Ignoring incoming call from locally blocked user: $callerId")
+                    return
+                }
+                if (!NotificationHelper.areNotificationsEnabledLocally(applicationContext)) {
+                    Log.d(TAG, "Notifications disabled locally; suppressing incoming call alert.")
+                    return
+                }
 
-                val callerName = data["callerName"] ?: data["caller_name"] ?: "Incoming Call"
+                val callerName = data["callerName"] ?: data["caller_name"] ?: data["title"] ?: "Incoming Call"
                 val callerPhoto = data["callerPhotoUrl"] ?: data["caller_photo"]
-                val isVideo = (data["isVideoCall"] ?: data["is_video_call"])?.toBooleanStrictOrNull() ?: false
-                val conversationId = data["conversationId"] ?: data["conversation_id"]
+                val callType = data["callType"] ?: data["call_type"] ?: "audio"
+                val isVideo = callType.equals("video", ignoreCase = true) ||
+                    (data["isVideoCall"] ?: data["is_video_call"])?.toBooleanStrictOrNull() ?: false
+                val conversationId = data["chatId"] ?: data["conversationId"] ?: data["conversation_id"]
 
-                Log.i(TAG, "Displaying full-screen incoming call notification: callId=$callId, caller=$callerName, isVideo=$isVideo")
+                Log.i(TAG, "Displaying incoming call alert: callId=$callId, caller=$callerName, isVideo=$isVideo")
                 NotificationHelper.showIncomingCallNotification(
                     context = applicationContext,
                     callId = callId,
@@ -95,14 +106,12 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
                 )
             }
 
-            "call_ended", "call_cancelled", "call_declined", "call_missed" -> {
+            "call_cancel", "call_ended", "call_cancelled", "call_declined", "call_missed" -> {
                 val callId = data["callId"] ?: data["call_id"] ?: return
                 Log.i(TAG, "Call cancellation received for callId=$callId (status=$type)")
 
-                // Cancel the notification immediately
                 NotificationHelper.cancelCallNotification(applicationContext, callId)
 
-                // Broadcast dismissal to active IncomingCallActivity or ringing services
                 val dismissIntent = Intent(NotificationHelper.ACTION_DISMISS_INCOMING_CALL).apply {
                     putExtra(NotificationHelper.EXTRA_CALL_ID, callId)
                 }
@@ -111,52 +120,55 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
             }
 
             "message" -> {
-                val convId = data["conversationId"] ?: data["conversation_id"] ?: return
-                val senderId = data["senderId"] ?: data["sender_id"].orEmpty()
+                val convId = data["chatId"] ?: data["conversationId"] ?: data["conversation_id"] ?: return
+                val senderId = data["senderId"] ?: data["sender_id"] ?: data["fromUid"].orEmpty()
 
-                // Never alert for own messages
-                if (currentUserId != null && senderId.isNotBlank() && senderId == currentUserId) {
+                if (senderId.isNotBlank() && senderId == currentUserId) {
+                    return
+                }
+                if (NotificationHelper.isSenderBlockedLocally(applicationContext, senderId)) {
+                    Log.d(TAG, "Ignoring message push from blocked user: $senderId")
                     return
                 }
 
-                val messageId = data["messageId"] ?: data["message_id"]
+                val isViewingThisChat = MessageNotificationCoordinator.isAppInForeground() &&
+                    MessageNotificationCoordinator.getActiveConversationId() == convId
 
-                // Real client delivery tracking: update deliveredTo map in Firestore
-                if (!messageId.isNullOrBlank() && currentUserId != null) {
-                    serviceScope.launch {
-                        runCatching {
-                            val db = FirebaseBootstrap.firestore(applicationContext)
-                            db.collection("conversations")
-                                .document(convId)
-                                .collection("messages")
-                                .document(messageId)
-                                .update(
-                                    mapOf(
-                                        "deliveredTo.$currentUserId" to FieldValue.serverTimestamp(),
-                                        "updatedAt" to FieldValue.serverTimestamp()
+                if (!isViewingThisChat && NotificationHelper.areNotificationsEnabledLocally(applicationContext)) {
+                    displayMessageNotification(convId, data)
+                } else if (isViewingThisChat) {
+                    Log.d(TAG, "Message received while active conversation $convId is focused; skipping alert.")
+                }
+
+                // Acknowledge delivery before returning from onMessageReceived so Android does not freeze the process mid-write
+                val messageId = data["messageId"] ?: data["message_id"]
+                if (!messageId.isNullOrBlank()) {
+                    runBlocking(Dispatchers.IO) {
+                        withTimeoutOrNull(3500L) {
+                            runCatching {
+                                val db = FirebaseBootstrap.firestore(applicationContext)
+                                db.collection("conversations")
+                                    .document(convId)
+                                    .collection("messages")
+                                    .document(messageId)
+                                    .update(
+                                        mapOf(
+                                            "deliveredTo.$currentUserId" to FieldValue.serverTimestamp(),
+                                            "updatedAt" to FieldValue.serverTimestamp()
+                                        )
                                     )
-                                )
-                                .await()
-                            Log.d(TAG, "Acknowledged deliveredTo.$currentUserId for message $messageId in $convId")
-                        }.onFailure { err ->
-                            Log.w(TAG, "Failed acknowledging delivery for $messageId: ${err.message}")
+                                    .await()
+                                Log.d(TAG, "Acknowledged deliveredTo.$currentUserId for message $messageId in $convId")
+                            }.onFailure { err ->
+                                Log.w(TAG, "Failed acknowledging delivery for $messageId: ${err.message}")
+                            }
                         }
                     }
                 }
-
-                // If chat is actively open and focused in the foreground, suppress notification
-                if (MessageNotificationCoordinator.isAppInForeground() &&
-                    MessageNotificationCoordinator.getActiveConversationId() == convId
-                ) {
-                    Log.d(TAG, "Message received while active conversation $convId is focused; skipping alert.")
-                    return
-                }
-
-                // Server already filtered muted users; show notification immediately without extra Firestore read
-                displayMessageNotification(convId, data)
             }
 
             "contact_joined" -> {
+                if (!NotificationHelper.areNotificationsEnabledLocally(applicationContext)) return
                 val joinedUserId = data["joinedUserId"] ?: data["joined_user_id"] ?: return
                 val displayName = data["joinedDisplayName"] ?: data["joined_display_name"] ?: "Your contact"
                 NotificationHelper.showContactJoinedNotification(
@@ -171,9 +183,13 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
     private fun displayMessageNotification(convId: String, data: Map<String, String>) {
         val convTitle = data["conversationTitle"] ?: data["conversation_title"] ?: data["title"] ?: "Univers Chat"
         val senderName = data["senderName"] ?: data["sender_name"] ?: "Member"
-        val messageText = data["text"] ?: data["message_text"] ?: data["body"] ?: "New message"
+        val rawText = data["text"] ?: data["message_text"] ?: data["body"] ?: "New message"
         val isGroup = (data["isGroup"] ?: data["is_group"])?.toBooleanStrictOrNull() ?: false
         val timestamp = data["timestamp"]?.toLongOrNull() ?: System.currentTimeMillis()
+
+        val localPrefs = applicationContext.getSharedPreferences("univers_chat_prefs", Context.MODE_PRIVATE)
+        val showPreviews = localPrefs.getBoolean("show_message_previews", true)
+        val vibrateEnabled = localPrefs.getBoolean("vibrate_enabled", true)
 
         val conversation = Conversation(
             id = convId,
@@ -186,18 +202,15 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
             conversation = conversation,
             conversationTitle = convTitle,
             senderName = senderName,
-            messageText = messageText,
-            timestampMillis = timestamp
+            messageText = if (showPreviews) rawText else "New message",
+            timestampMillis = timestamp,
+            vibrateEnabled = vibrateEnabled
         )
     }
 
     companion object {
         private const val TAG = "MyFirebaseMessagingService"
 
-        /**
-         * Saves the FCM registration token to `private_users/{userId}` in Firestore.
-         * Logs failures explicitly rather than swallowing errors.
-         */
         suspend fun saveTokenToFirestore(context: Context, userId: String, token: String) {
             if (userId.isBlank() || token.isBlank()) return
             val db = FirebaseBootstrap.firestore(context)

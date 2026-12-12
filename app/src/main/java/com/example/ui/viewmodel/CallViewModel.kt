@@ -260,6 +260,14 @@ class CallViewModel(
         }
     }
 
+    suspend fun fetchIncomingCallSession(callId: String): CallSession? {
+        val current = _incomingCall.value
+        if (current != null && current.id == callId && !current.isTerminal) {
+            return current
+        }
+        return repository.getCallSession(callId)?.takeIf { !it.isTerminal }
+    }
+
     fun acceptIncomingCallById(callId: String) {
         val current = _incomingCall.value
         if (current != null && current.id == callId) {
@@ -282,7 +290,7 @@ class CallViewModel(
         val offerSdp = callSession.offerSdp
         if (offerSdp.isNullOrBlank()) {
             _callNotice.value = "Call offer expired."
-            viewModelScope.launch { repository.declineCall(callSession.id) }
+            viewModelScope.launch { repository.declineCall(callSession.id, callSession.participantIds) }
             return
         }
 
@@ -355,13 +363,14 @@ class CallViewModel(
         _incomingCall.value = null
         audioController.stopRinging()
         viewModelScope.launch {
-            repository.declineCall(callSession.id)
+            repository.declineCall(callSession.id, callSession.participantIds)
         }
     }
 
     fun hangUp() {
         val current = _callState.value
         val callId = current.session?.id
+        val participantIds = current.session?.participantIds.orEmpty()
         val wasPublished = isCallSessionPublished || !current.isOutgoing
         val wasNeverAnswered = current.isOutgoing &&
             (current.phase == CallConnectionPhase.DIALING || current.phase == CallConnectionPhase.RINGING_OUTGOING)
@@ -370,7 +379,7 @@ class CallViewModel(
 
         if (!callId.isNullOrBlank() && wasPublished) {
             viewModelScope.launch {
-                repository.endCall(callId, asMissed = wasNeverAnswered)
+                repository.endCall(callId, asMissed = wasNeverAnswered, recipientIds = participantIds)
             }
         }
     }

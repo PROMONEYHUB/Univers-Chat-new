@@ -220,20 +220,26 @@ fun AuthScreen(
                     onAuthSuccess()
                 }
             }.onFailure { err ->
-                val friendly = when (err) {
-                    is WhatsAppOtpException -> {
-                        val msg = err.message.orEmpty()
-                        if (msg.contains("doesn't match", ignoreCase = true) ||
-                            msg.contains("not match", ignoreCase = true) ||
-                            msg.contains("wrong code", ignoreCase = true)
-                        ) {
-                            "Incorrect code. Try again."
-                        } else {
-                            msg.ifBlank { "Verification failed. Please try again." }
-                        }
+                val msg = err.message.orEmpty()
+                val friendly = when {
+                    msg.contains("Incorrect code", ignoreCase = true) ||
+                    msg.contains("wrong code", ignoreCase = true) ||
+                    msg.contains("doesn't match", ignoreCase = true) ||
+                    msg.contains("not match", ignoreCase = true) ->
+                        "Incorrect code. Try again."
+
+                    msg.contains("reach the server", ignoreCase = true) ||
+                    err is java.io.IOException ||
+                    err is java.net.SocketTimeoutException ->
+                        "Can't reach the server."
+
+                    msg.contains("Sign-in failed", ignoreCase = true) ||
+                    err is com.google.firebase.auth.FirebaseAuthException -> {
+                        android.util.Log.e("AuthScreen", "Firebase failure during verification: ${err.message}", err)
+                        "Sign-in failed, please retry."
                     }
-                    is FirebaseAuthException -> mapPhoneAuthException(err)
-                    else -> err.localizedMessage ?: "Sign-in failed. Please try again."
+
+                    else -> msg.ifBlank { "Sign-in failed, please retry." }
                 }
                 errorMessage = friendly
                 lastSubmittedOtp = ""

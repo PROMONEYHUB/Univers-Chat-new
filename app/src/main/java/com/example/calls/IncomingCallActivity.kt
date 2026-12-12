@@ -63,14 +63,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import com.example.FirebaseBootstrap
 import com.example.MainActivity
-import com.example.R
 import com.example.data.model.CallSession
 import com.example.data.repository.CallSignalingRepository
 import com.example.notifications.NotificationHelper
 import com.example.ui.components.UserAvatar
 import com.example.ui.theme.AppTheme
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -176,7 +175,7 @@ class IncomingCallActivity : ComponentActivity() {
     private fun observeCallSessionStatus() {
         if (callId.isBlank()) return
         runCatching {
-            val db = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
+            val db = FirebaseBootstrap.firestore(applicationContext)
             callSnapshotRegistration = db.collection("calls").document(callId)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {

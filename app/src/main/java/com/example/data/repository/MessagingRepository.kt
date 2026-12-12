@@ -1,7 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
-import com.example.R
+import com.example.FirebaseBootstrap
 import com.example.contacts.DeviceContactsManager
 import com.example.crypto.EncryptedPayload
 import com.example.data.model.Conversation
@@ -11,6 +11,7 @@ import com.example.data.model.UserProfile
 import com.example.data.model.buildDirectConversationId
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
+import com.example.notifications.PushNotificationDispatcher
 import com.example.ui.auth.AuthProfilePrefill
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
@@ -49,10 +50,8 @@ class MessagingRepository(
     private val localDb: UniversDatabase? = null
 ) {
     constructor(context: Context) : this(
-        db = FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        ),
-        auth = Firebase.auth,
+        db = FirebaseBootstrap.firestore(context),
+        auth = FirebaseBootstrap.auth(context),
         localDb = UniversDatabase.getInstance(context.applicationContext)
     )
 
@@ -1060,6 +1059,16 @@ class MessagingRepository(
                 batch.update(convRef, convUpdatePayload)
             }.await()
             localDb?.messageDao()?.updateSyncStatus(msgRef.id, CachedMessageEntity.SYNC_SENT)
+            PushNotificationDispatcher.dispatchMessagePushAsync(
+                conversation = conversation,
+                messageId = msgRef.id,
+                senderId = uid,
+                senderName = senderProfile.displayName.take(60).ifBlank { "Member" },
+                messageType = type,
+                previewText = previewText,
+                pollQuestion = pollQuestion,
+                isEncrypted = encryptedPayload != null
+            )
             if (conversation.typingBy.containsKey(uid)) {
                 runCatching {
                     convRef.update(

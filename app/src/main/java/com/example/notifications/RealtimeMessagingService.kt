@@ -8,8 +8,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.example.FirebaseBootstrap
 
 /**
  * Keeps the Firestore real-time stream connected so incoming messages trigger phone notifications
@@ -37,7 +36,7 @@ class RealtimeMessagingService : Service() {
             false
         }
 
-        val userId = Firebase.auth.currentUser?.uid
+        val userId = FirebaseBootstrap.auth(applicationContext).currentUser?.uid
         if (!startedForeground || userId == null) {
             stopSelf()
             return START_NOT_STICKY

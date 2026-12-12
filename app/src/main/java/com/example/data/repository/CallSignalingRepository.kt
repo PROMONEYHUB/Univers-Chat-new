@@ -1,7 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
-import com.example.R
+import com.example.FirebaseBootstrap
 import com.example.data.model.CallQualityPreset
 import com.example.data.model.CallSession
 import com.example.data.model.CallTarget
@@ -9,6 +9,7 @@ import com.example.data.model.IceCandidateSignal
 import com.example.data.model.UserProfile
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
+import com.example.notifications.PushNotificationDispatcher
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -31,10 +32,8 @@ class CallSignalingRepository(
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     constructor(context: Context) : this(
-        db = FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        ),
-        auth = Firebase.auth
+        db = FirebaseBootstrap.firestore(context),
+        auth = FirebaseBootstrap.auth(context)
     )
 
     private fun requireUserId(): String {
@@ -183,7 +182,9 @@ class CallSignalingRepository(
                 status = CallSession.STATUS_RINGING,
                 offerSdp = offerSdp,
                 declineToken = declineToken
-            )
+            ).also { createdSession ->
+                PushNotificationDispatcher.dispatchIncomingCallPushAsync(createdSession)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -212,10 +213,18 @@ class CallSignalingRepository(
         }
     }
 
-    suspend fun declineCall(callId: String): Result<Unit> = runCatching {
+    suspend fun declineCall(
+        callId: String,
+        recipientIds: List<String> = emptyList()
+    ): Result<Unit> = runCatching {
         val uid = requireUserId()
         val docRef = db.collection(CALLS_COLLECTION).document(callId)
         try {
+            val resolvedParticipants = recipientIds.ifEmpty {
+                runCatching {
+                    docRef.get().await().toObject(CallSession::class.java)?.participantIds.orEmpty()
+                }.getOrDefault(emptyList())
+            }
             docRef.update(
                 mapOf(
                     "status" to CallSession.STATUS_DECLINED,
@@ -223,6 +232,11 @@ class CallSignalingRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            PushNotificationDispatcher.dispatchCallEndedPushAsync(
+                callId = callId,
+                status = CallSession.STATUS_DECLINED,
+                recipientIds = resolvedParticipants
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseFirestoreException) {
@@ -237,11 +251,20 @@ class CallSignalingRepository(
         }
     }
 
-    suspend fun endCall(callId: String, asMissed: Boolean = false): Result<Unit> = runCatching {
+    suspend fun endCall(
+        callId: String,
+        asMissed: Boolean = false,
+        recipientIds: List<String> = emptyList()
+    ): Result<Unit> = runCatching {
         val uid = requireUserId()
         val docRef = db.collection(CALLS_COLLECTION).document(callId)
         val status = if (asMissed) CallSession.STATUS_MISSED else CallSession.STATUS_ENDED
         try {
+            val resolvedParticipants = recipientIds.ifEmpty {
+                runCatching {
+                    docRef.get().await().toObject(CallSession::class.java)?.participantIds.orEmpty()
+                }.getOrDefault(emptyList())
+            }
             docRef.update(
                 mapOf(
                     "status" to status,
@@ -249,6 +272,11 @@ class CallSignalingRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            PushNotificationDispatcher.dispatchCallEndedPushAsync(
+                callId = callId,
+                status = status,
+                recipientIds = resolvedParticipants
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseFirestoreException) {
