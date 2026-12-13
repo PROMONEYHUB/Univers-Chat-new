@@ -263,44 +263,7 @@ fun AuthScreen(
         }
     }
 
-    // Optional demo login for debug builds only
-    val bypassDemoLogin: () -> Unit = {
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        isPhoneLoading = true
-        errorMessage = null
-        otpAnimationController.onVerificationStarted()
-        coroutineScope.launch {
-            val phone = submittedPhoneE164.ifBlank { "+919760150227" }
-            val resolvedName = nameInput.ifBlank { "Univers User" }
-            runCatching {
-                val auth = FirebaseBootstrap.auth(context)
-                val firebaseUser = WhatsAppOtpClient.signInWithDeterministicCredentials(auth, phone)
-                    ?: throw IllegalStateException("Firebase sign-in returned null user")
-                FcmTokenManager.setSigningOut(false)
-                val db = FirebaseBootstrap.firestore(context)
-                val repo = MessagingRepository(db, auth)
-                AuthProfilePrefill.pendingDisplayName = resolvedName
-                AuthProfilePrefill.pendingPhoneNumber = phone
-                repo.syncCurrentUserProfile(
-                    firebaseUser = firebaseUser,
-                    pendingName = resolvedName,
-                    pendingPhone = phone
-                ).getOrThrow()
-            }.onSuccess {
-                isPhoneLoading = false
-                otpAnimationController.onVerificationSuccess {
-                    onAuthSuccess()
-                }
-            }.onFailure { err ->
-                isPhoneLoading = false
-                android.util.Log.e("AuthScreen", "Demo login failed: ${err.message}", err)
-                errorMessage = "Demo login failed: ${err.localizedMessage ?: "Please try again."}"
-                otpAnimationController.onVerificationFailed {
-                    otpCode = ""
-                }
-            }
-        }
-    }
+    // Demo login removed per security guidelines.
 
     val formattedCandidate = formatE164PhoneNumber(selectedCountry.dialCode, phoneInput)
     val isPhoneValid = isValidE164PhoneNumber(formattedCandidate)
@@ -407,7 +370,6 @@ fun AuthScreen(
                             currentStage = ModernAuthScreenStage.SIGN_IN.name
                         },
                         onResend = { requestOtp(isResend = true) },
-                        onDemoLogin = bypassDemoLogin,
                         detectedOtpCode = detectedOtpCode
                     )
                 }
@@ -769,7 +731,6 @@ fun ModernVerifyOtpScreen(
     errorMessage: String?,
     onChangeNumber: () -> Unit,
     onResend: () -> Unit,
-    onDemoLogin: () -> Unit,
     detectedOtpCode: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1023,22 +984,7 @@ fun ModernVerifyOtpScreen(
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
 
-                if (BuildConfig.DEBUG) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "⚡ Debug: Skip OTP (Demo Login)",
-                        color = tokens.textSecondary.copy(alpha = 0.72f),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
-                                onDemoLogin()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .testTag("debug_demo_login_button")
-                    )
-                }
+
             }
         }
 
