@@ -12,64 +12,63 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import com.example.ui.components.LocalReduceMotion
-import com.example.ui.components.Motion
-import com.example.ui.components.rememberSystemReducedMotion
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import com.example.ui.components.LocalSharedTransitionScope
-import com.example.ui.components.LocalNavAnimatedVisibilityScope
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -95,12 +94,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -118,6 +120,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.contacts.DeviceContactsManager
 import com.example.crypto.E2eeKeyManager
+import com.example.data.local.UniversDatabase
 import com.example.data.model.CallSession
 import com.example.data.model.CallTarget
 import com.example.data.model.Conversation
@@ -126,35 +129,41 @@ import com.example.data.model.UserProfile
 import com.example.data.model.buildDirectConversationId
 import com.example.data.repository.CallSignalingRepository
 import com.example.data.repository.MessagingRepository
+import com.example.notifications.FcmTokenManager
 import com.example.notifications.InAppMessageBanner
 import com.example.notifications.MessageNotificationCoordinator
 import com.example.notifications.NotificationHelper
 import com.example.notifications.RealtimeMessagingService
+import com.example.presence.PresenceCoordinator
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.WhatsAppOtpClient
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.signOut
 import com.example.ui.components.ContactsPermissionPromptDialog
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.IosInAppNotificationBanner
+import com.example.ui.components.LiquidGlassScreenHost
+import com.example.ui.components.LocalNavAnimatedVisibilityScope
+import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.LocalSharedTransitionScope
+import com.example.ui.components.Motion
 import com.example.ui.components.TelegramChatWallpaper
 import com.example.ui.components.TelegramLogoMark
 import com.example.ui.components.TelegramPreferencesState
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.rememberSystemReducedMotion
 import com.example.ui.screens.CallHostOverlay
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatsScreen
-import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.NotificationHealthCheckScreen
+import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.PeopleScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TelegramDrawerContent
 import com.example.ui.screens.UserProfileDetailScreen
 import com.example.ui.theme.AppTheme
-import com.example.ui.theme.LocalIsTelegramDark
-import com.example.presence.PresenceCoordinator
-import com.example.notifications.FcmTokenManager
-import com.example.data.local.UniversDatabase
+import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.viewmodel.CallViewModel
 import com.example.ui.viewmodel.ChatRoomViewModel
 import com.example.ui.viewmodel.MainMessagingViewModel
@@ -163,6 +172,8 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 object Routes {
     const val CHATS = "chats"
@@ -297,7 +308,7 @@ fun FatalCrashRecoveryScreen(
 ) {
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF0B0F17)
+        color = Color(0xFF000000)
     ) {
         Column(
             modifier = Modifier
@@ -713,63 +724,67 @@ private fun AuthenticatedShell(
     var newGroupTrigger by remember { mutableIntStateOf(0) }
     var callHistoryTrigger by remember { mutableIntStateOf(0) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isExpanded = maxWidth >= 840.dp
-        val isMedium = maxWidth >= 600.dp && !isExpanded
+    val glassTokens = LocalGlassTokens.current
 
-        val currentVisibleConversationId = if (isExpanded) {
-            if (activeTab == Routes.CHATS) expandedSelectedChatId else null
-        } else if (currentRoute == Routes.CHAT_ROOM) {
-            backStackEntry?.arguments?.getString("conversationId")
-        } else {
-            null
-        }
-        LaunchedEffect(currentVisibleConversationId) {
-            MessageNotificationCoordinator.setActiveConversationId(currentVisibleConversationId)
-            if (!currentVisibleConversationId.isNullOrBlank()) {
-                NotificationHelper.cancelConversationNotification(context, currentVisibleConversationId)
-            }
-        }
+    LiquidGlassScreenHost(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isExpanded = maxWidth >= 840.dp
+            val isMedium = maxWidth >= 600.dp && !isExpanded
 
-        if (isExpanded) {
-            LaunchedEffect(pendingDeepLinkId) {
-                val targetId = pendingDeepLinkId
-                if (!targetId.isNullOrBlank()) {
-                    expandedSelectedChatId = targetId
-                    activeTab = Routes.CHATS
-                    MessageNotificationCoordinator.consumeDeepLinkConversation()
-                }
+            val currentVisibleConversationId = if (isExpanded) {
+                if (activeTab == Routes.CHATS) expandedSelectedChatId else null
+            } else if (currentRoute == Routes.CHAT_ROOM) {
+                backStackEntry?.arguments?.getString("conversationId")
+            } else {
+                null
             }
-            LaunchedEffect(pendingDeepLinkUserId) {
-                val targetUserId = pendingDeepLinkUserId
-                if (!targetUserId.isNullOrBlank()) {
-                    expandedViewingUserId = targetUserId
-                    activeTab = Routes.PEOPLE
-                    MessageNotificationCoordinator.consumeDeepLinkUser()
+            LaunchedEffect(currentVisibleConversationId) {
+                MessageNotificationCoordinator.setActiveConversationId(currentVisibleConversationId)
+                if (!currentVisibleConversationId.isNullOrBlank()) {
+                    NotificationHelper.cancelConversationNotification(context, currentVisibleConversationId)
                 }
             }
 
-            Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                containerColor = MaterialTheme.colorScheme.background
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    PulseNavigationRail(
-                        selectedRoute = activeTab,
-                        totalUnread = totalUnread,
-                        isDark = isDark,
-                        onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
-                        onSelectRoute = {
-                            expandedViewingUserId = null
-                            expandedShowNotifications = false
-                            activeTab = it
-                        }
-                    )
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (isExpanded) {
+                LaunchedEffect(pendingDeepLinkId) {
+                    val targetId = pendingDeepLinkId
+                    if (!targetId.isNullOrBlank()) {
+                        expandedSelectedChatId = targetId
+                        activeTab = Routes.CHATS
+                        MessageNotificationCoordinator.consumeDeepLinkConversation()
+                    }
+                }
+                LaunchedEffect(pendingDeepLinkUserId) {
+                    val targetUserId = pendingDeepLinkUserId
+                    if (!targetUserId.isNullOrBlank()) {
+                        expandedViewingUserId = targetUserId
+                        activeTab = Routes.PEOPLE
+                        MessageNotificationCoordinator.consumeDeepLinkUser()
+                    }
+                }
+
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                ) { innerPadding ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        PulseNavigationRail(
+                            selectedRoute = activeTab,
+                            totalUnread = totalUnread,
+                            isDark = isDark,
+                            onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
+                            onSelectRoute = {
+                                expandedViewingUserId = null
+                                expandedShowNotifications = false
+                                activeTab = it
+                            }
+                        )
+                        VerticalDivider(color = glassTokens.borderMid.copy(alpha = 0.35f))
 
                     val viewingUserId = expandedViewingUserId
                     if (viewingUserId != null) {
@@ -900,7 +915,7 @@ private fun AuthenticatedShell(
                                 onRetry = mainViewModel::retryConversations
                             )
                         }
-                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        VerticalDivider(color = glassTokens.borderMid.copy(alpha = 0.35f))
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             val selectedId = expandedSelectedChatId
                             if (selectedId != null) {
@@ -1052,43 +1067,37 @@ private fun AuthenticatedShell(
                 ?: Firebase.auth.currentUser?.phoneNumber
 
             val scaffoldContent: @Composable () -> Unit = {
+                val showFloatingBottomBar = showTopLevelNav && !isMedium
                 Scaffold(
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    containerColor = MaterialTheme.colorScheme.background,
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    bottomBar = {
-                        AnimatedVisibility(
-                            visible = showTopLevelNav && !isMedium,
-                            enter = fadeIn(tween(180, easing = UniversMotion.FluidOutEasing)) +
-                                expandVertically(tween(220, easing = UniversMotion.FluidOutEasing)),
-                            exit = fadeOut(tween(140)) +
-                                shrinkVertically(tween(180, easing = UniversMotion.FluidOutEasing))
-                        ) {
-                            UniversBottomNavigationBar(
-                                selectedRoute = currentRoute,
-                                totalUnread = totalUnread,
-                                onSelectRoute = navigateTopLevel
-                            )
-                        }
-                    }
+                    snackbarHost = {
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .padding(bottom = if (showFloatingBottomBar) 88.dp else 12.dp)
+                        )
+                    },
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
                 ) { innerPadding ->
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        if (showTopLevelNav && isMedium) {
-                            PulseNavigationRail(
-                                selectedRoute = currentRoute,
-                                totalUnread = totalUnread,
-                                isDark = isDark,
-                                onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
-                                onSelectRoute = navigateTopLevel
-                            )
-                            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        }
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (showTopLevelNav && isMedium) {
+                                PulseNavigationRail(
+                                    selectedRoute = currentRoute,
+                                    totalUnread = totalUnread,
+                                    isDark = isDark,
+                                    onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
+                                    onSelectRoute = navigateTopLevel
+                                )
+                                VerticalDivider(color = glassTokens.borderMid.copy(alpha = 0.35f))
+                            }
 
-                        val isReduceMotion = LocalReduceMotion.current
+                            val isReduceMotion = LocalReduceMotion.current
                         val pushingDetailRoutes = remember {
                             setOf(
                                 Routes.CHAT_ROOM,
@@ -1111,14 +1120,34 @@ private fun AuthenticatedShell(
                                             if (isReduceMotion) {
                                                 fadeIn(Motion.fastTween())
                                             } else {
-                                                val pushingDetail = targetState.destination.route in pushingDetailRoutes
+                                                val initialRoute = initialState.destination.route
+                                                val targetRoute = targetState.destination.route
+                                                val pushingDetail = targetRoute in pushingDetailRoutes
                                                 if (pushingDetail) {
                                                     slideIntoContainer(
                                                         AnimatedContentTransitionScope.SlideDirection.Start,
                                                         animationSpec = Motion.defaultSpring()
-                                                    )
+                                                    ) + fadeIn(tween(180))
                                                 } else {
-                                                    fadeIn(Motion.fastTween())
+                                                    val tabOrder = mapOf(
+                                                        Routes.CHATS to 0,
+                                                        Routes.PEOPLE to 1,
+                                                        Routes.PROFILE to 2
+                                                    )
+                                                    val fromIdx = tabOrder[initialRoute]
+                                                    val toIdx = tabOrder[targetRoute]
+                                                    if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
+                                                        val forward = toIdx > fromIdx
+                                                        slideInHorizontally(
+                                                            initialOffsetX = { if (forward) (it * 0.14f).toInt() else -(it * 0.14f).toInt() },
+                                                            animationSpec = Motion.defaultSpring()
+                                                        ) + scaleIn(
+                                                            initialScale = 0.97f,
+                                                            animationSpec = Motion.defaultSpring()
+                                                        ) + fadeIn(tween(200))
+                                                    } else {
+                                                        fadeIn(Motion.fastTween())
+                                                    }
                                                 }
                                             }
                                         },
@@ -1126,17 +1155,40 @@ private fun AuthenticatedShell(
                                             if (isReduceMotion) {
                                                 fadeOut(Motion.fastTween())
                                             } else {
-                                                val pushingDetail = targetState.destination.route in pushingDetailRoutes
+                                                val initialRoute = initialState.destination.route
+                                                val targetRoute = targetState.destination.route
+                                                val pushingDetail = targetRoute in pushingDetailRoutes
                                                 if (pushingDetail) {
                                                     slideOutHorizontally(
-                                                        targetOffsetX = { -(it * 0.30f).toInt() },
+                                                        targetOffsetX = { -(it * 0.24f).toInt() },
+                                                        animationSpec = Motion.defaultSpring()
+                                                    ) + scaleOut(
+                                                        targetScale = 0.94f,
                                                         animationSpec = Motion.defaultSpring()
                                                     ) + fadeOut(
-                                                        targetAlpha = 0.70f,
+                                                        targetAlpha = 0.58f,
                                                         animationSpec = Motion.fastTween()
                                                     )
                                                 } else {
-                                                    fadeOut(Motion.fastTween())
+                                                    val tabOrder = mapOf(
+                                                        Routes.CHATS to 0,
+                                                        Routes.PEOPLE to 1,
+                                                        Routes.PROFILE to 2
+                                                    )
+                                                    val fromIdx = tabOrder[initialRoute]
+                                                    val toIdx = tabOrder[targetRoute]
+                                                    if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
+                                                        val forward = toIdx > fromIdx
+                                                        slideOutHorizontally(
+                                                            targetOffsetX = { if (forward) -(it * 0.10f).toInt() else (it * 0.10f).toInt() },
+                                                            animationSpec = Motion.defaultSpring()
+                                                        ) + scaleOut(
+                                                            targetScale = 0.98f,
+                                                            animationSpec = Motion.defaultSpring()
+                                                        ) + fadeOut(tween(140))
+                                                    } else {
+                                                        fadeOut(Motion.fastTween())
+                                                    }
                                                 }
                                             }
                                         },
@@ -1147,10 +1199,13 @@ private fun AuthenticatedShell(
                                                 val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
                                                 if (poppingFromDetail) {
                                                     slideInHorizontally(
-                                                        initialOffsetX = { -(it * 0.30f).toInt() },
+                                                        initialOffsetX = { -(it * 0.24f).toInt() },
+                                                        animationSpec = Motion.defaultSpring()
+                                                    ) + scaleIn(
+                                                        initialScale = 0.94f,
                                                         animationSpec = Motion.defaultSpring()
                                                     ) + fadeIn(
-                                                        initialAlpha = 0.70f,
+                                                        initialAlpha = 0.58f,
                                                         animationSpec = Motion.fastTween()
                                                     )
                                                 } else {
@@ -1167,7 +1222,7 @@ private fun AuthenticatedShell(
                                                     slideOutOfContainer(
                                                         AnimatedContentTransitionScope.SlideDirection.End,
                                                         animationSpec = Motion.defaultSpring()
-                                                    )
+                                                    ) + fadeOut(tween(170))
                                                 } else {
                                                     fadeOut(Motion.fastTween())
                                                 }
@@ -1221,7 +1276,8 @@ private fun AuthenticatedShell(
                                                     },
                                                     externalNewGroupTrigger = newGroupTrigger,
                                                     externalCallHistoryTrigger = callHistoryTrigger,
-                                                    onRetry = mainViewModel::retryConversations
+                                                    onRetry = mainViewModel::retryConversations,
+                                                    hasFloatingBottomBar = showFloatingBottomBar
                                                 )
                                             }
                                         }
@@ -1464,6 +1520,21 @@ private fun AuthenticatedShell(
                                 }
                             }
                         }
+                        }
+
+                        // Floating Liquid Glass Bottom Tab Bar overlaid at BottomCenter
+                        AnimatedVisibility(
+                            visible = showFloatingBottomBar,
+                            enter = fadeIn(tween(200)) + slideInVertically(Motion.defaultSpring()) { it / 2 },
+                            exit = fadeOut(tween(150)) + slideOutVertically(Motion.fastTween()) { it / 2 },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        ) {
+                            UniversBottomNavigationBar(
+                                selectedRoute = currentRoute,
+                                totalUnread = totalUnread,
+                                onSelectRoute = navigateTopLevel
+                            )
+                        }
                     }
                 }
             }
@@ -1578,6 +1649,7 @@ private fun AuthenticatedShell(
                 }
             )
         }
+        }
     }
 }
 
@@ -1595,7 +1667,7 @@ private sealed interface PendingCallAction {
 
 @Composable
 private fun EmptyExpandedChatPane() {
-    val isDark = LocalIsTelegramDark.current
+    val tokens = LocalGlassTokens.current
     Box(modifier = Modifier.fillMaxSize()) {
         TelegramChatWallpaper()
         Box(
@@ -1604,22 +1676,27 @@ private fun EmptyExpandedChatPane() {
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
-            Surface(
+            GlassSurface(
                 shape = CircleShape,
-                color = if (isDark) Color(0xCC121426) else Color(0x881A1C33)
+                blurRadius = 18.dp,
+                shadowElevation = 10.dp,
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
             ) {
                 Text(
                     text = "Select a chat to start messaging",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                    color = tokens.textPrimary
                 )
             }
         }
     }
 }
 
+/**
+ * Floating Liquid Glass bottom navigation bar with a translucent droplet selection blob
+ * that stretches horizontally and slides smoothly between tabs.
+ */
 @Composable
 private fun UniversBottomNavigationBar(
     selectedRoute: String?,
@@ -1627,104 +1704,214 @@ private fun UniversBottomNavigationBar(
     onSelectRoute: (String) -> Unit
 ) {
     val haptics = rememberIosHaptics()
-    val itemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.onBackground,
-        selectedTextColor = MaterialTheme.colorScheme.onBackground,
-        indicatorColor = Color.Transparent,
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val tokens = LocalGlassTokens.current
+    val reduceMotion = LocalReduceMotion.current
+
+    val selectedIndex = when (selectedRoute) {
+        Routes.PEOPLE -> 1
+        Routes.PROFILE -> 2
+        else -> 0
+    }
+
+    val animatedIndex by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = if (reduceMotion) {
+            tween(1)
+        } else {
+            spring(
+                dampingRatio = 0.68f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        },
+        label = "liquid_tab_blob_index"
     )
+    // Dynamic stretch while the droplet is gliding between tabs
+    val travelStretch = if (reduceMotion) 0f else abs(animatedIndex - selectedIndex.toFloat()).coerceIn(0f, 1.2f)
 
-    val chatsSelected = selectedRoute == Routes.CHATS
-    val peopleSelected = selectedRoute == Routes.PEOPLE
-    val profileSelected = selectedRoute == Routes.PROFILE
-
-    Column {
-        HorizontalDivider(
-            thickness = 0.6.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
-        NavigationBar(
-            containerColor = MaterialTheme.colorScheme.background,
-            tonalElevation = 0.dp
+    GlassSurface(
+        shape = RoundedCornerShape(32.dp),
+        blurRadius = 22.dp,
+        shadowElevation = 18.dp,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
         ) {
-            NavigationBarItem(
-                selected = chatsSelected,
-                onClick = {
-                    if (!chatsSelected) haptics.selectionTick()
-                    onSelectRoute(Routes.CHATS)
-                },
-                colors = itemColors,
-                icon = {
-                    BadgedBox(
-                        badge = {
-                            if (totalUnread > 0L) {
-                                Badge(
-                                    containerColor = MaterialTheme.colorScheme.onBackground,
-                                    contentColor = MaterialTheme.colorScheme.background
-                                ) {
-                                    Text(if (totalUnread > 99L) "99+" else totalUnread.toString())
-                                }
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = if (chatsSelected) Icons.AutoMirrored.Rounded.Chat else Icons.AutoMirrored.Outlined.Chat,
-                            contentDescription = "Chats"
+            val tabWidthDp = maxWidth / 3f
+
+            // Sliding & stretching liquid glass selection droplet
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = (animatedIndex * tabWidthDp.toPx()).roundToInt(),
+                            y = 0
                         )
                     }
-                },
-                label = {
-                    Text(
-                        text = "Chats",
-                        fontWeight = if (chatsSelected) FontWeight.SemiBold else FontWeight.Normal
-                    )
-                },
-                modifier = Modifier.testTag("bottom_nav_chats")
-            )
-            NavigationBarItem(
-                selected = peopleSelected,
-                onClick = {
-                    if (!peopleSelected) haptics.selectionTick()
-                    onSelectRoute(Routes.PEOPLE)
-                },
-                colors = itemColors,
-                icon = {
-                    Icon(
-                        imageVector = if (peopleSelected) Icons.Rounded.Groups else Icons.Outlined.Groups,
-                        contentDescription = "Contacts"
-                    )
-                },
-                label = {
-                    Text(
-                        text = "Contacts",
-                        fontWeight = if (peopleSelected) FontWeight.SemiBold else FontWeight.Normal
-                    )
-                },
-                modifier = Modifier.testTag("bottom_nav_people")
-            )
-            NavigationBarItem(
-                selected = profileSelected,
-                onClick = {
-                    if (!profileSelected) haptics.selectionTick()
-                    onSelectRoute(Routes.PROFILE)
-                },
-                colors = itemColors,
-                icon = {
-                    Icon(
-                        imageVector = if (profileSelected) Icons.Rounded.Settings else Icons.Outlined.Settings,
-                        contentDescription = "Settings"
-                    )
-                },
-                label = {
-                    Text(
-                        text = "Settings",
-                        fontWeight = if (profileSelected) FontWeight.SemiBold else FontWeight.Normal
-                    )
-                },
-                modifier = Modifier.testTag("bottom_nav_profile")
-            )
+                    .width(tabWidthDp)
+                    .fillMaxHeight()
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
+                    .graphicsLayer {
+                        scaleX = 1f + travelStretch * 0.42f
+                        scaleY = 1f - travelStretch * 0.12f
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                GlassSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    tintColor = if (tokens.isDark) Color.White else tokens.accentBlue,
+                    tintAlpha = if (tokens.isDark) 0.18f else 0.72f,
+                    highlighted = true,
+                    highlightColor = if (tokens.isDark) Color.White else tokens.accentBlue,
+                    borderWidth = 1.2.dp,
+                    shadowElevation = 6.dp,
+                    enableBlur = false,
+                    modifier = Modifier.fillMaxSize()
+                ) {}
+            }
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiquidBottomTabItem(
+                    selected = selectedIndex == 0,
+                    label = "Chats",
+                    icon = if (selectedIndex == 0) Icons.AutoMirrored.Rounded.Chat else Icons.AutoMirrored.Outlined.Chat,
+                    badgeCount = totalUnread,
+                    testTag = "bottom_nav_chats",
+                    onClick = {
+                        if (selectedIndex != 0) haptics.selectionTick()
+                        onSelectRoute(Routes.CHATS)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                LiquidBottomTabItem(
+                    selected = selectedIndex == 1,
+                    label = "Contacts",
+                    icon = if (selectedIndex == 1) Icons.Rounded.Groups else Icons.Outlined.Groups,
+                    badgeCount = 0L,
+                    testTag = "bottom_nav_people",
+                    onClick = {
+                        if (selectedIndex != 1) haptics.selectionTick()
+                        onSelectRoute(Routes.PEOPLE)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                LiquidBottomTabItem(
+                    selected = selectedIndex == 2,
+                    label = "Settings",
+                    icon = if (selectedIndex == 2) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                    badgeCount = 0L,
+                    testTag = "bottom_nav_profile",
+                    onClick = {
+                        if (selectedIndex != 2) haptics.selectionTick()
+                        onSelectRoute(Routes.PROFILE)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun LiquidBottomTabItem(
+    selected: Boolean,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    badgeCount: Long,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalGlassTokens.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            selected -> Color.White
+            tokens.isDark -> tokens.textSecondary
+            else -> tokens.textPrimary.copy(alpha = 0.65f)
+        },
+        animationSpec = Motion.fastTween(),
+        label = "bottom_tab_content_color"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1.0f,
+        animationSpec = Motion.SnappyFloat,
+        label = "bottom_tab_icon_scale"
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .testTag(testTag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+            }
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(22.dp)
+            )
+            if (badgeCount > 0L) {
+                val badgeScale = remember { androidx.compose.animation.core.Animatable(1f) }
+                LaunchedEffect(badgeCount) {
+                    badgeScale.snapTo(0.7f)
+                    badgeScale.animateTo(1f, animationSpec = Motion.bouncySpring())
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 10.dp, y = (-4).dp)
+                        .graphicsLayer {
+                            scaleX = badgeScale.value
+                            scaleY = badgeScale.value
+                        }
+                        .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                        .clip(CircleShape)
+                        .background(tokens.accentCyan)
+                        .padding(horizontal = 4.dp)
+                ) {
+                    Text(
+                        text = if (badgeCount > 99L) "99+" else badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = if (tokens.isDark) Color.Black else Color.White
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1
+        )
     }
 }
 
@@ -1737,102 +1924,113 @@ private fun PulseNavigationRail(
     onSelectRoute: (String) -> Unit
 ) {
     val haptics = rememberIosHaptics()
+    val tokens = LocalGlassTokens.current
     val railItemColors = NavigationRailItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.onBackground,
-        selectedTextColor = MaterialTheme.colorScheme.onBackground,
-        indicatorColor = Color.Transparent,
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+        selectedIconColor = Color.White,
+        selectedTextColor = tokens.textPrimary,
+        indicatorColor = if (tokens.isDark) Color.White.copy(alpha = 0.16f) else tokens.accentBlue.copy(alpha = 0.28f),
+        unselectedIconColor = tokens.textSecondary,
+        unselectedTextColor = tokens.textSecondary
     )
 
-    NavigationRail(
-        containerColor = MaterialTheme.colorScheme.background,
-        header = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(modifier = Modifier.height(8.dp))
-                TelegramLogoMark(size = 40.dp)
-            }
-        }
+    GlassSurface(
+        shape = RoundedCornerShape(28.dp),
+        blurRadius = 20.dp,
+        shadowElevation = 14.dp,
+        modifier = Modifier
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 10.dp, top = 10.dp, bottom = 10.dp)
     ) {
-        NavigationRailItem(
-            selected = selectedRoute == Routes.CHATS,
-            onClick = {
-                if (selectedRoute != Routes.CHATS) haptics.selectionTick()
-                onSelectRoute(Routes.CHATS)
-            },
-            colors = railItemColors,
-            icon = {
-                BadgedBox(
-                    badge = {
-                        if (totalUnread > 0L) {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.onBackground,
-                                contentColor = MaterialTheme.colorScheme.background
-                            ) {
-                                Text(if (totalUnread > 99L) "99+" else totalUnread.toString())
+        NavigationRail(
+            containerColor = Color.Transparent,
+            header = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TelegramLogoMark(size = 40.dp)
+                }
+            }
+        ) {
+            NavigationRailItem(
+                selected = selectedRoute == Routes.CHATS,
+                onClick = {
+                    if (selectedRoute != Routes.CHATS) haptics.selectionTick()
+                    onSelectRoute(Routes.CHATS)
+                },
+                colors = railItemColors,
+                icon = {
+                    BadgedBox(
+                        badge = {
+                            if (totalUnread > 0L) {
+                                Badge(
+                                    containerColor = tokens.accentBlue,
+                                    contentColor = Color.White
+                                ) {
+                                    Text(if (totalUnread > 99L) "99+" else totalUnread.toString())
+                                }
                             }
                         }
+                    ) {
+                        Icon(
+                            imageVector = if (selectedRoute == Routes.CHATS) Icons.AutoMirrored.Rounded.Chat else Icons.AutoMirrored.Outlined.Chat,
+                            contentDescription = "Chats"
+                        )
                     }
-                ) {
-                    Icon(
-                        imageVector = if (selectedRoute == Routes.CHATS) Icons.AutoMirrored.Rounded.Chat else Icons.AutoMirrored.Outlined.Chat,
-                        contentDescription = "Chats"
-                    )
-                }
-            },
-            label = { Text("Chats", fontWeight = FontWeight.Medium) },
-            modifier = Modifier.testTag("nav_chats")
-        )
-        NavigationRailItem(
-            selected = selectedRoute == Routes.PEOPLE,
-            onClick = {
-                if (selectedRoute != Routes.PEOPLE) haptics.selectionTick()
-                onSelectRoute(Routes.PEOPLE)
-            },
-            colors = railItemColors,
-            icon = {
-                Icon(
-                    imageVector = if (selectedRoute == Routes.PEOPLE) Icons.Rounded.Groups else Icons.Outlined.Groups,
-                    contentDescription = "Contacts"
-                )
-            },
-            label = { Text("Contacts", fontWeight = FontWeight.Medium) },
-            modifier = Modifier.testTag("nav_people")
-        )
-        NavigationRailItem(
-            selected = selectedRoute == Routes.PROFILE,
-            onClick = {
-                if (selectedRoute != Routes.PROFILE) haptics.selectionTick()
-                onSelectRoute(Routes.PROFILE)
-            },
-            colors = railItemColors,
-            icon = {
-                Icon(
-                    imageVector = if (selectedRoute == Routes.PROFILE) Icons.Rounded.Settings else Icons.Outlined.Settings,
-                    contentDescription = "Settings"
-                )
-            },
-            label = { Text("Settings", fontWeight = FontWeight.Medium) },
-            modifier = Modifier.testTag("nav_profile")
-        )
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        IconButton(
-            onClick = {
-                haptics.selectionTick()
-                onToggleNightMode()
-            },
-            modifier = Modifier
-                .padding(bottom = 12.dp)
-                .size(48.dp)
-                .testTag("rail_night_mode_toggle")
-        ) {
-            Icon(
-                imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                contentDescription = if (isDark) "Switch to light mode" else "Switch to dark mode",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                label = { Text("Chats", fontWeight = FontWeight.Medium) },
+                modifier = Modifier.testTag("nav_chats")
             )
+            NavigationRailItem(
+                selected = selectedRoute == Routes.PEOPLE,
+                onClick = {
+                    if (selectedRoute != Routes.PEOPLE) haptics.selectionTick()
+                    onSelectRoute(Routes.PEOPLE)
+                },
+                colors = railItemColors,
+                icon = {
+                    Icon(
+                        imageVector = if (selectedRoute == Routes.PEOPLE) Icons.Rounded.Groups else Icons.Outlined.Groups,
+                        contentDescription = "Contacts"
+                    )
+                },
+                label = { Text("Contacts", fontWeight = FontWeight.Medium) },
+                modifier = Modifier.testTag("nav_people")
+            )
+            NavigationRailItem(
+                selected = selectedRoute == Routes.PROFILE,
+                onClick = {
+                    if (selectedRoute != Routes.PROFILE) haptics.selectionTick()
+                    onSelectRoute(Routes.PROFILE)
+                },
+                colors = railItemColors,
+                icon = {
+                    Icon(
+                        imageVector = if (selectedRoute == Routes.PROFILE) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                        contentDescription = "Settings"
+                    )
+                },
+                label = { Text("Settings", fontWeight = FontWeight.Medium) },
+                modifier = Modifier.testTag("nav_profile")
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            IconButton(
+                onClick = {
+                    haptics.selectionTick()
+                    onToggleNightMode()
+                },
+                modifier = Modifier
+                    .padding(bottom = 12.dp)
+                    .size(48.dp)
+                    .testTag("rail_night_mode_toggle")
+            ) {
+                Icon(
+                    imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    contentDescription = if (isDark) "Switch to light mode" else "Switch to dark mode",
+                    tint = tokens.textSecondary
+                )
+            }
         }
     }
 }

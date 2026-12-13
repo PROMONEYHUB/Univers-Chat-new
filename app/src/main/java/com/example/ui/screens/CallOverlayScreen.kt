@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -10,6 +11,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
@@ -19,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,7 +55,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +69,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,14 +81,20 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.data.model.CallSession
+import com.example.ui.components.GlassSurface
+import com.example.ui.components.LiquidGlassMeshBackground
+import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.Motion
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
+import com.example.ui.components.cinematicBreathing
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.DynamicIslandDarkBorder
 import com.example.ui.theme.DynamicIslandDarkSurface
 import com.example.ui.theme.IosGreen
 import com.example.ui.theme.IosRed
+import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.viewmodel.ActiveCallUiState
 import com.example.ui.viewmodel.CallConnectionPhase
 import org.webrtc.SurfaceViewRenderer
@@ -87,10 +102,10 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
 
-private val CallStageBgTop = Color(0xFF14171D)
-private val CallStageBgBottom = Color(0xFF0A0C10)
-private val CallHudSurface = Color(0xE0181B22)
-private val CallControlSurface = Color(0xFF262A34)
+private val CallStageBgTop = Color(0xFF0A0A0C)
+private val CallStageBgBottom = Color(0xFF000000)
+private val CallHudSurface = Color(0xE0121214)
+private val CallControlSurface = Color(0xFF202024)
 
 @Composable
 fun CallHostOverlay(
@@ -187,15 +202,21 @@ fun CallHostOverlay(
 
 @Composable
 private fun NeutralCallBackdrop(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(CallStageBgTop, CallStageBgBottom)
+    Box(modifier = modifier.fillMaxSize()) {
+        LiquidGlassMeshBackground(modifier = Modifier.fillMaxSize())
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0x66000000),
+                            Color(0xAA000000)
+                        )
+                    )
                 )
-            )
-    )
+        )
+    }
 }
 
 @Composable
@@ -216,9 +237,21 @@ private fun ActiveCallFullScreen(
     onDetachRemoteRenderer: (SurfaceViewRenderer) -> Unit
 ) {
     val haptics = rememberIosHaptics()
+    val reduceMotion = LocalReduceMotion.current
     val peerName = session.peerNameFor(currentUserId)
     val peerPhoto = session.peerPhotoUrlFor(currentUserId)
     val isVideo = session.isVideoCall
+
+    var cameraFlipCount by remember { mutableIntStateOf(0) }
+    val cameraFlipAngle = remember { Animatable(0f) }
+    LaunchedEffect(cameraFlipCount, reduceMotion) {
+        if (cameraFlipCount > 0 && !reduceMotion) {
+            cameraFlipAngle.animateTo(
+                targetValue = cameraFlipCount * 180f,
+                animationSpec = Motion.bouncySpring()
+            )
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -348,19 +381,30 @@ private fun ActiveCallFullScreen(
             }
         }
 
-        // Local Self-View PIP Card (Video Calls)
-        if (isVideo && callState.isCameraEnabled) {
+        // Local Self-View PIP Card (Video Calls) with animated appear/disappear and 3D camera flip kick
+        AnimatedVisibility(
+            visible = isVideo && callState.isCameraEnabled,
+            enter = fadeIn(Motion.fastTween()) + scaleIn(initialScale = 0.84f, animationSpec = Motion.defaultSpring()),
+            exit = fadeOut(Motion.fastTween()) + scaleOut(targetScale = 0.84f, animationSpec = Motion.fastTween()),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 18.dp, bottom = 132.dp)
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 18.dp, bottom = 132.dp)
+                    .graphicsLayer {
+                        if (!reduceMotion) {
+                            rotationY = cameraFlipAngle.value
+                            cameraDistance = 14f * density
+                        }
+                    }
                     .size(width = 112.dp, height = 158.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(DynamicIslandDarkSurface)
                     .border(
                         width = 1.dp,
-                        color = Color.White.copy(alpha = 0.2f),
+                        color = Color.White.copy(alpha = 0.24f),
                         shape = RoundedCornerShape(18.dp)
                     )
             ) {
@@ -377,6 +421,7 @@ private fun ActiveCallFullScreen(
                         .clip(CircleShape)
                         .clickable {
                             haptics.selectionTick()
+                            cameraFlipCount += 1
                             onSwitchCamera()
                         }
                         .testTag("call_pip_flip_button"),
@@ -400,21 +445,22 @@ private fun ActiveCallFullScreen(
             }
         }
 
-        // Bottom Clean Control Bar
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = CallHudSurface,
+        // Bottom Liquid Glass Control Bar
+        GlassSurface(
+            shape = RoundedCornerShape(30.dp),
+            tintColor = Color(0xFF101012),
+            tintAlpha = 0.56f,
+            blurRadius = 20.dp,
+            shadowElevation = 16.dp,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 18.dp)
-                .border(0.6.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -458,6 +504,7 @@ private fun ActiveCallFullScreen(
                         active = false,
                         onClick = {
                             haptics.selectionTick()
+                            cameraFlipCount += 1
                             onSwitchCamera()
                         },
                         testTag = "call_flip_camera_button"
@@ -488,6 +535,21 @@ private fun IncomingCallFullOverlay(
     onDecline: () -> Unit
 ) {
     val haptics = rememberIosHaptics()
+    val reduceMotion = LocalReduceMotion.current
+    val acceptHaloProgress = if (reduceMotion) {
+        0f
+    } else {
+        val haloTransition = rememberInfiniteTransition(label = "accept_halo")
+        haloTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "accept_halo_progress"
+        ).value
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         NeutralCallBackdrop()
@@ -509,24 +571,33 @@ private fun IncomingCallFullOverlay(
                     ),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.85f)
+                    color = Color.White.copy(alpha = 0.88f)
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Spacer(modifier = Modifier.height(8.dp))
+                GlassSurface(
+                    shape = CircleShape,
+                    tintColor = Color(0xFF141418),
+                    tintAlpha = 0.54f,
+                    enableBlur = false,
+                    shadowElevation = 4.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                        text = "End-to-end encrypted",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.60f)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "End-to-end encrypted",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f)
+                        )
+                    }
                 }
             }
 
@@ -546,26 +617,32 @@ private fun IncomingCallFullOverlay(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
-                        modifier = Modifier
-                            .bouncyPressScale(0.92f)
-                            .size(68.dp)
-                            .clip(CircleShape)
-                            .background(IosRed)
-                            .clickable {
-                                haptics.impactMedium()
-                                onDecline()
-                            }
-                            .testTag("incoming_call_decline_button"),
+                        modifier = Modifier.size(84.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CallEnd,
-                            contentDescription = stringResource(R.string.decline_call),
-                            tint = Color.White,
-                            modifier = Modifier.size(30.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .bouncyPressScale(0.92f)
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(IosRed)
+                                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                .clickable {
+                                    haptics.impactMedium()
+                                    onDecline()
+                                }
+                                .testTag("incoming_call_decline_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CallEnd,
+                                contentDescription = stringResource(R.string.decline_call),
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.decline_call),
                         style = MaterialTheme.typography.labelLarge,
@@ -575,30 +652,50 @@ private fun IncomingCallFullOverlay(
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
-                        modifier = Modifier
-                            .bouncyPressScale(0.92f)
-                            .size(68.dp)
-                            .clip(CircleShape)
-                            .background(IosGreen)
-                            .clickable {
-                                haptics.success()
-                                onAccept()
-                            }
-                            .testTag("incoming_call_accept_button"),
+                        modifier = Modifier.size(84.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (callSession.isVideoCall) Icons.Rounded.Videocam else Icons.Rounded.Call,
-                            contentDescription = stringResource(R.string.accept_call),
-                            tint = Color.White,
-                            modifier = Modifier.size(30.dp)
-                        )
+                        if (!reduceMotion) {
+                            Box(
+                                modifier = Modifier
+                                    .size(68.dp)
+                                    .graphicsLayer {
+                                        val s = 1f + acceptHaloProgress * 0.36f
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = (1f - acceptHaloProgress) * 0.55f
+                                    }
+                                    .border(2.dp, IosGreen, CircleShape)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .bouncyPressScale(0.92f)
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(IosGreen)
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                .clickable {
+                                    haptics.success()
+                                    onAccept()
+                                }
+                                .testTag("incoming_call_accept_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (callSession.isVideoCall) Icons.Rounded.Videocam else Icons.Rounded.Call,
+                                contentDescription = stringResource(R.string.accept_call),
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.accept_call),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.92f)
+                        color = Color.White.copy(alpha = 0.94f),
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -615,23 +712,41 @@ private fun MinimizedCallIslandBar(
     onHangUp: () -> Unit
 ) {
     val haptics = rememberIosHaptics()
-    Surface(
+    val reduceMotion = LocalReduceMotion.current
+    val isConnected = callState.phase == CallConnectionPhase.CONNECTED
+    val liveDotAlpha = if (reduceMotion) {
+        1f
+    } else {
+        val pulseTransition = rememberInfiniteTransition(label = "island_live_dot")
+        pulseTransition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = Motion.SoftInOutEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "dot_alpha"
+        ).value
+    }
+
+    GlassSurface(
         shape = CircleShape,
-        color = DynamicIslandDarkSurface,
+        tintColor = Color(0xFF101012),
+        tintAlpha = 0.76f,
+        blurRadius = 18.dp,
+        shadowElevation = 14.dp,
+        pressScale = 0.97f,
+        onClick = {
+            haptics.lightTap()
+            onExpand()
+        },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(CircleShape)
-            .border(0.8.dp, DynamicIslandDarkBorder, CircleShape)
-            .clickable {
-                haptics.lightTap()
-                onExpand()
-            }
             .testTag("minimized_call_pill")
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(
@@ -649,22 +764,40 @@ private fun MinimizedCallIslandBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = if (callState.phase == CallConnectionPhase.CONNECTED) {
-                        "${formatCallDuration(callState.durationSeconds)} · Tap to return"
-                    } else {
-                        "${callState.phase.label} · Tap to return"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = IosGreen,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .graphicsLayer { alpha = liveDotAlpha }
+                            .clip(CircleShape)
+                            .background(IosGreen)
+                    )
+                    Text(
+                        text = if (isConnected) {
+                            "${formatCallDuration(callState.durationSeconds)} · Tap to return"
+                        } else {
+                            "${callState.phase.label} · Tap to return"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IosGreen,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (isConnected && !callState.isMuted && !reduceMotion) {
+                Box(modifier = Modifier.padding(end = 10.dp)) {
+                    LiveVoiceEqualizerBars()
+                }
             }
             Surface(
                 shape = CircleShape,
                 color = IosRed,
                 modifier = Modifier
+                    .bouncyPressScale(0.92f)
                     .size(44.dp)
                     .clip(CircleShape)
                     .clickable {
@@ -693,35 +826,55 @@ private fun CalmAvatarCallStage(
     statusLine: String,
     showVoiceEqualizer: Boolean
 ) {
-    val transition = rememberInfiniteTransition(label = "call_ripple")
-    val waveState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave"
-    )
+    val reduceMotion = LocalReduceMotion.current
+    val waveProgress = if (reduceMotion) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "call_ripple")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2700, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave"
+        ).value
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = 24.dp)
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(200.dp)) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val baseRadius = 60.dp.toPx()
-                val strokeWidthPx = 1.dp.toPx()
-                val w = waveState.value
-                for (i in 0..1) {
-                    val progress = (w + i * 0.5f) % 1f
-                    val ringRadius = baseRadius * (1f + progress * 0.55f)
-                    val ringAlpha = (1f - progress) * 0.22f
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(220.dp)) {
+            if (!reduceMotion) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val baseRadius = 60.dp.toPx()
+                    val strokeWidthPx = 1.1.dp.toPx()
+                    // 3 harmonic expanding sonar waves
+                    for (i in 0..2) {
+                        val progress = (waveProgress + i / 3f) % 1f
+                        val ringRadius = baseRadius * (1f + progress * 0.72f)
+                        val ringAlpha = (1f - progress) * (1f - progress) * 0.26f
+                        drawCircle(
+                            color = Color.White.copy(alpha = ringAlpha),
+                            radius = ringRadius,
+                            center = center,
+                            style = Stroke(width = strokeWidthPx)
+                        )
+                    }
+                    // Soft ambient monochrome halo directly behind avatar
                     drawCircle(
-                        color = Color.White.copy(alpha = ringAlpha),
-                        radius = ringRadius,
-                        center = center,
-                        style = Stroke(width = strokeWidthPx)
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = baseRadius * 1.38f
+                        ),
+                        radius = baseRadius * 1.38f,
+                        center = center
                     )
                 }
             }
@@ -729,7 +882,14 @@ private fun CalmAvatarCallStage(
             UserAvatar(
                 name = name,
                 photoUrl = photoUrl,
-                size = 116.dp
+                size = 116.dp,
+                showGlassRing = true,
+                modifier = Modifier.cinematicBreathing(
+                    enabled = !reduceMotion,
+                    minScale = 0.985f,
+                    maxScale = 1.03f,
+                    durationMs = 2400
+                )
             )
         }
 
@@ -825,6 +985,16 @@ private fun CallControlCircleButton(
                 .bouncyPressScale(0.92f)
                 .size(54.dp)
                 .clip(CircleShape)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (active) 0.55f else 0.24f),
+                            Color.White.copy(alpha = 0.04f)
+                        )
+                    ),
+                    shape = CircleShape
+                )
                 .clickable(onClick = onClick)
         ) {
             Box(contentAlignment = Alignment.Center) {

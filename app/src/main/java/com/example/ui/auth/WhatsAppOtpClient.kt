@@ -9,7 +9,9 @@ import com.example.data.repository.MessagingRepository
 import com.example.notifications.FcmTokenManager
 import com.example.notifications.PushNotificationDispatcher
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.userProfileChangeRequest
 import kotlinx.coroutines.Dispatchers
@@ -269,7 +271,9 @@ object WhatsAppOtpClient {
         val cleanCode = otpCode.filter { it.isDigit() }.take(6)
         val cacheKey = "$normalizedPhone|$cleanCode"
 
-        val parsed = verifiedOtpCache[cacheKey] ?: run {
+        val cached = verifiedOtpCache[cacheKey]?.takeIf { looksLikeJwt(it.firebaseCustomToken) }
+        val parsed = cached ?: run {
+            verifiedOtpCache.remove(cacheKey)
             val endpoint = "$resolvedBase/verify-otp"
             val payload = JSONObject().apply {
                 put("phone", normalizedPhone)
@@ -280,10 +284,18 @@ object WhatsAppOtpClient {
                 }
             }
 
-            val responseText = executeJsonPostWithRetry(endpoint, payload, resolvedKey)
+            // Never auto-retry HTTP 500 on /verify-otp because the server may invalidate single-use OTPs on attempt 1
+            val responseText = executeJsonPostWithRetry(
+                endpoint = endpoint,
+                payload = payload,
+                apiKey = resolvedKey,
+                retryOn500 = false
+            )
             parseVerifyResponse(responseText, normalizedPhone, fallbackDisplayName).also { verified ->
-                // Preserve verified OTP result in case the subsequent Firebase sign-in fails transiently
-                verifiedOtpCache[cacheKey] = verified
+                if (looksLikeJwt(verified.firebaseCustomToken)) {
+                    // Only cache valid JWT responses so transient Firebase network issues can retry cleanly
+                    verifiedOtpCache[cacheKey] = verified
+                }
             }
         }
 
@@ -307,17 +319,54 @@ object WhatsAppOtpClient {
         // Authenticate with Firebase strictly using the minted custom token
         val customToken = parsed.firebaseCustomToken
         if (customToken.isNullOrBlank()) {
-            val err = IllegalStateException("verify-otp response did not contain a valid firebaseToken")
-            android.util.Log.e("WhatsAppOtpClient", "Sign-in failed: missing firebaseToken", err)
-            throw WhatsAppOtpException("Sign-in failed, please retry.", cause = err, isRetryable = false)
+            verifiedOtpCache.remove(cacheKey)
+            val err = IllegalStateException("verify-otp response did not contain firebaseToken")
+            android.util.Log.e(
+                "WhatsAppOtpClient",
+                "verify-otp succeeded (HTTP 200) from $resolvedBase but returned no firebaseToken. Ensure OTP server calls POST /mint-token.",
+                err
+            )
+            throw WhatsAppOtpException(
+                "OTP verified, but the auth server did not return a Firebase token.",
+                cause = err,
+                isRetryable = false
+            )
+        }
+
+        if (!looksLikeJwt(customToken)) {
+            verifiedOtpCache.remove(cacheKey)
+            val err = IllegalStateException("verify-otp firebaseToken is not a valid 3-part JWT")
+            android.util.Log.e(
+                "WhatsAppOtpClient",
+                "verify-otp returned a malformed firebaseToken (not a 3-part JWT).",
+                err
+            )
+            throw WhatsAppOtpException(
+                "Auth server returned an invalid Firebase token format.",
+                cause = err,
+                isRetryable = false
+            )
         }
 
         val firebaseUser = try {
             auth.signInWithCustomToken(customToken).await().user
+        } catch (e: FirebaseNetworkException) {
+            android.util.Log.e("WhatsAppOtpClient", "Network error during Firebase signInWithCustomToken: ${e.message}", e)
+            throw WhatsAppOtpException("Can't reach the server.", cause = e, isRetryable = true)
+        } catch (e: FirebaseAuthException) {
+            verifiedOtpCache.remove(cacheKey)
+            android.util.Log.e(
+                "WhatsAppOtpClient",
+                "Firebase signInWithCustomToken failed [${e.errorCode}] (appProject=${firebaseApp.options.projectId}): ${e.message}",
+                e
+            )
+            throw WhatsAppOtpException("Sign-in failed, please retry.", cause = e, isRetryable = false)
         } catch (e: Exception) {
+            verifiedOtpCache.remove(cacheKey)
             android.util.Log.e("WhatsAppOtpClient", "Sign-in failed with custom token: ${e.message}", e)
             throw WhatsAppOtpException("Sign-in failed, please retry.", cause = e, isRetryable = false)
         } ?: run {
+            verifiedOtpCache.remove(cacheKey)
             val err = IllegalStateException("signInWithCustomToken returned null user")
             android.util.Log.e("WhatsAppOtpClient", "Sign-in failed: null user returned", err)
             throw WhatsAppOtpException("Sign-in failed, please retry.", cause = err, isRetryable = false)
@@ -325,27 +374,25 @@ object WhatsAppOtpClient {
 
         verifiedOtpCache.remove(cacheKey)
 
-        if (firebaseUser != null) {
-            if (resolvedName != null && firebaseUser.displayName.isNullOrBlank()) {
-                runCatching {
-                    firebaseUser.updateProfile(
-                        userProfileChangeRequest {
-                            this.displayName = resolvedName
-                        }
-                    ).await()
-                }
-            }
-
-            // Provision Firestore profile immediately to eliminate race condition with presence
+        if (resolvedName != null && firebaseUser.displayName.isNullOrBlank()) {
             runCatching {
-                val db = FirebaseBootstrap.firestore(context)
-                val repo = MessagingRepository(db, auth)
-                repo.syncCurrentUserProfile(
-                    firebaseUser = firebaseUser,
-                    pendingName = resolvedName,
-                    pendingPhone = normalizedPhone
-                ).getOrThrow()
+                firebaseUser.updateProfile(
+                    userProfileChangeRequest {
+                        this.displayName = resolvedName
+                    }
+                ).await()
             }
+        }
+
+        // Provision Firestore profile immediately to eliminate race condition with presence
+        runCatching {
+            val db = FirebaseBootstrap.firestore(context)
+            val repo = MessagingRepository(db, auth)
+            repo.syncCurrentUserProfile(
+                firebaseUser = firebaseUser,
+                pendingName = resolvedName,
+                pendingPhone = normalizedPhone
+            ).getOrThrow()
         }
 
         FcmTokenManager.setSigningOut(false)
@@ -458,12 +505,13 @@ object WhatsAppOtpClient {
         endpoint: String,
         payload: JSONObject,
         apiKey: String,
-        maxAttempts: Int = 3
+        maxAttempts: Int = 3,
+        retryOn500: Boolean = true
     ): String {
         var lastError: WhatsAppOtpException? = null
         repeat(maxAttempts) { attempt ->
             try {
-                return executeJsonPost(endpoint, payload, apiKey)
+                return executeJsonPost(endpoint, payload, apiKey, retryOn500 = retryOn500)
             } catch (e: WhatsAppOtpException) {
                 lastError = e
                 if (!e.isRetryable || attempt >= maxAttempts - 1) {
@@ -478,7 +526,8 @@ object WhatsAppOtpClient {
     private suspend fun executeJsonPost(
         endpoint: String,
         payload: JSONObject,
-        apiKey: String
+        apiKey: String,
+        retryOn500: Boolean = true
     ): String = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(endpoint)
@@ -492,6 +541,12 @@ object WhatsAppOtpClient {
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val serverError = extractErrorMessage(rawBody)
+                    android.util.Log.e(
+                        "WhatsAppOtpClient",
+                        "POST $endpoint failed with HTTP ${response.code}: ${serverError ?: "no error message"}"
+                    )
+                    val isGatewayError = response.code in listOf(408, 502, 503, 504)
+                    val isRetryable = isGatewayError || (retryOn500 && response.code >= 500)
                     val friendlyMessage = when (response.code) {
                         400 -> when {
                             serverError?.contains("phone", ignoreCase = true) == true ->
@@ -501,19 +556,21 @@ object WhatsAppOtpClient {
                         401 -> "Unauthorized request to WhatsApp OTP server. Check API key."
                         410 -> "Incorrect code. Try again."
                         429 -> "Too many attempts. Please wait a minute before requesting another WhatsApp code."
+                        408, 502, 503, 504 -> "Can't reach the server."
                         in 500..599 -> {
-                            if (serverError?.contains("mint", ignoreCase = true) == true) {
-                                "Sign-in failed, please retry."
-                            } else {
-                                "Can't reach the server."
-                            }
+                            serverError?.take(140)
+                                ?: if (retryOn500) {
+                                    "Can't reach the server."
+                                } else {
+                                    "Auth server error (HTTP ${response.code}). Check OTP server & MINT_SECRET."
+                                }
                         }
                         else -> serverError ?: "Incorrect code. Try again."
                     }
                     throw WhatsAppOtpException(
                         message = friendlyMessage,
                         httpStatus = response.code,
-                        isRetryable = response.code >= 500 || response.code == 408
+                        isRetryable = isRetryable
                     )
                 }
                 rawBody
@@ -541,12 +598,28 @@ object WhatsAppOtpClient {
         }
     }
 
+    internal fun looksLikeJwt(token: String?): Boolean {
+        val trimmed = token?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        val parts = trimmed.split('.')
+        return parts.size == 3 && parts.all { it.isNotBlank() }
+    }
+
+    private fun optNonBlankString(json: JSONObject?, key: String): String? {
+        if (json == null || json.isNull(key)) return null
+        val raw = json.optString(key, "").trim()
+        if (raw.isEmpty() || raw.equals("null", ignoreCase = true) || raw.equals("undefined", ignoreCase = true)) {
+            return null
+        }
+        return raw
+    }
+
     internal fun parseRequestResponse(rawJson: String): WhatsAppOtpRequestResponse {
         val json = runCatching { JSONObject(rawJson) }.getOrElse { err ->
             throw WhatsAppOtpException("Can't reach the server.", cause = err)
         }
         val isSuccess = json.optBoolean("success", json.optBoolean("ok", true))
-        val errorMsg = json.optString("error").ifBlank { null }
+        val errorMsg = optNonBlankString(json, "error")
         if (!isSuccess || errorMsg != null) {
             val userFriendly = when {
                 errorMsg?.contains("phone", ignoreCase = true) == true ->
@@ -557,7 +630,7 @@ object WhatsAppOtpClient {
         }
 
         val expiresIn = json.optInt("expiresInSeconds", json.optInt("expiresIn", 300)).coerceIn(30, 1800)
-        val msg = json.optString("message").ifBlank { null }
+        val msg = optNonBlankString(json, "message")
 
         return WhatsAppOtpRequestResponse(
             ok = true,
@@ -574,13 +647,18 @@ object WhatsAppOtpClient {
         val json = runCatching { JSONObject(rawJson) }.getOrElse { err ->
             throw WhatsAppOtpException("Can't reach the server.", cause = err)
         }
+        val dataObj = json.optJSONObject("data")
 
         val isSuccess = json.optBoolean("success", json.optBoolean("ok", true))
-        val errorMsg = json.optString("error").ifBlank { null }
+        val errorMsg = optNonBlankString(json, "error") ?: optNonBlankString(dataObj, "error")
         if (!isSuccess || errorMsg != null) {
             val userFriendly = when {
-                errorMsg?.contains("mint", ignoreCase = true) == true ->
-                    "Sign-in failed, please retry."
+                errorMsg != null && (
+                    errorMsg.contains("mint", ignoreCase = true) ||
+                        errorMsg.contains("worker", ignoreCase = true) ||
+                        errorMsg.contains("secret", ignoreCase = true) ||
+                        errorMsg.contains("token", ignoreCase = true)
+                    ) -> errorMsg
                 errorMsg?.contains("phone", ignoreCase = true) == true ->
                     errorMsg
                 else -> "Incorrect code. Try again."
@@ -588,26 +666,40 @@ object WhatsAppOtpClient {
             throw WhatsAppOtpException(userFriendly, isRetryable = false)
         }
 
-        val sessionToken = json.optString("sessionToken")
-            .ifBlank { json.optString("token") }
-            .ifBlank { json.optString("sessionId") }
-            .trim()
-        val firebaseCustomToken = json.optString("firebaseToken")
-            .ifBlank { json.optString("firebaseCustomToken") }
-            .ifBlank { json.optString("token") }
-            .trim().ifBlank { null }
-        val uid = json.optString("uid").trim()
-        val userObj = json.optJSONObject("user")
-        val resolvedUid = uid.ifBlank { userObj?.optString("uid")?.trim().orEmpty() }
+        val sessionToken = (
+            optNonBlankString(json, "sessionToken")
+                ?: optNonBlankString(dataObj, "sessionToken")
+                ?: optNonBlankString(json, "sessionId")
+                ?: optNonBlankString(json, "token")
+            ).orEmpty()
+
+        val explicitFirebaseToken = optNonBlankString(json, "firebaseToken")
+            ?: optNonBlankString(json, "firebaseCustomToken")
+            ?: optNonBlankString(json, "customToken")
+            ?: optNonBlankString(dataObj, "firebaseToken")
+            ?: optNonBlankString(dataObj, "firebaseCustomToken")
+            ?: optNonBlankString(dataObj, "customToken")
+
+        val fallbackJwtToken = (
+            optNonBlankString(json, "firebase_token")
+                ?: optNonBlankString(json, "token")
+                ?: optNonBlankString(dataObj, "token")
+            )?.takeIf { looksLikeJwt(it) }
+
+        val firebaseCustomToken = explicitFirebaseToken ?: fallbackJwtToken
+
+        val uid = (optNonBlankString(json, "uid") ?: optNonBlankString(dataObj, "uid")).orEmpty()
+        val userObj = json.optJSONObject("user") ?: dataObj?.optJSONObject("user")
+        val resolvedUid = uid.ifBlank { optNonBlankString(userObj, "uid").orEmpty() }
 
         val user = if (userObj != null) {
-            val displayName = userObj.optString("displayName").trim()
-                .ifBlank { fallbackDisplayName.orEmpty() }
+            val displayName = optNonBlankString(userObj, "displayName")
+                ?: fallbackDisplayName.orEmpty()
             WhatsAppOtpUser(
                 uid = resolvedUid,
-                phoneNumber = userObj.optString("phoneNumber").trim().ifBlank { fallbackPhone },
+                phoneNumber = optNonBlankString(userObj, "phoneNumber") ?: fallbackPhone,
                 displayName = displayName,
-                photoUrl = userObj.optString("photoUrl").trim(),
+                photoUrl = optNonBlankString(userObj, "photoUrl").orEmpty(),
                 isNewUser = userObj.optBoolean("isNewUser", false)
             )
         } else {
@@ -632,7 +724,7 @@ object WhatsAppOtpClient {
         if (rawBody.isBlank()) return null
         return runCatching {
             val obj = JSONObject(rawBody)
-            obj.optString("message").ifBlank { obj.optString("error") }.trim().ifBlank { null }
+            optNonBlankString(obj, "message") ?: optNonBlankString(obj, "error")
         }.getOrNull()
     }
 }

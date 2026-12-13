@@ -13,13 +13,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -67,8 +71,10 @@ import com.example.notifications.FcmTokenManager
 import com.example.notifications.NotificationHelper
 import com.example.notifications.PushBackendHealthStatus
 import com.example.notifications.PushNotificationDispatcher
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.theme.LocalGlassTokens
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,6 +87,7 @@ fun NotificationHealthCheckScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val haptics = rememberIosHaptics()
+    val tokens = LocalGlassTokens.current
 
     var hasNotifPermission by remember {
         mutableStateOf(NotificationHelper.hasNotificationPermission(context))
@@ -138,41 +145,59 @@ fun NotificationHealthCheckScreen(
         modifier = modifier
             .fillMaxSize()
             .iosSwipeBack(onBack = onBack),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Notification Health Check",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("health_check_back_button")
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                GlassSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    blurRadius = 20.dp,
+                    shadowElevation = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back"
+                        IconButton(
+                            onClick = {
+                                haptics.lightTap()
+                                onBack()
+                            },
+                            modifier = Modifier.testTag("health_check_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = tokens.textPrimary
+                            )
+                        }
+                        Text(
+                            text = "Notification Health Check",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.textPrimary
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
+                }
+            }
         }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Spacer(modifier = Modifier.height(6.dp))
                 // Overall Status Banner
                 HealthStatusBanner(allOptimal = allOptimal)
             }
@@ -181,7 +206,7 @@ fun NotificationHealthCheckScreen(
                 Text(
                     text = "Delivery Diagnostics",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = tokens.accentCyan,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -313,34 +338,42 @@ fun NotificationHealthCheckScreen(
                 Text(
                     text = "Live Push Testing Suite",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = tokens.accentCyan,
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
             // Live Test Message
             item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    ),
-                    shape = RoundedCornerShape(16.dp),
+                GlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    shadowElevation = 8.dp,
+                    contentPadding = PaddingValues(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "Test Message Push",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.textPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "Fires a real heads-up notification with high priority, sound, vibration, and Inline Reply action.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = tokens.textSecondary
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Button(
+                        GlassSurface(
+                            shape = RoundedCornerShape(18.dp),
+                            tintColor = tokens.accentBlue,
+                            tintAlpha = if (tokens.isDark) 0.45f else 0.88f,
+                            highlighted = true,
+                            highlightColor = tokens.accentCyan,
+                            enableBlur = false,
+                            pressScale = 0.96f,
+                            contentAlignment = Alignment.Center,
                             onClick = {
                                 haptics.lightTap()
                                 val testConv = Conversation(
@@ -358,13 +391,29 @@ fun NotificationHealthCheckScreen(
                                 )
                                 testFeedback = "Test message notification dispatched."
                             },
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("btn_test_message_notification")
                         ) {
-                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Send Test Message Notification")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "Send Test Message Notification",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
                 }
@@ -372,27 +421,32 @@ fun NotificationHealthCheckScreen(
 
             // Live Test Call
             item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    ),
-                    shape = RoundedCornerShape(16.dp),
+                GlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    shadowElevation = 8.dp,
+                    contentPadding = PaddingValues(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "Test Incoming Call Alert",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.textPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "Triggers an incoming call heads-up notification with ringtone, vibration, and full-screen intent.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = tokens.textSecondary
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(
+                        GlassSurface(
+                            shape = RoundedCornerShape(18.dp),
+                            tintAlpha = if (tokens.isDark) 0.14f else 0.55f,
+                            enableBlur = false,
+                            pressScale = 0.96f,
+                            contentAlignment = Alignment.Center,
                             onClick = {
                                 haptics.lightTap()
                                 NotificationHelper.showIncomingCallNotification(
@@ -405,13 +459,29 @@ fun NotificationHealthCheckScreen(
                                 )
                                 testFeedback = "Test call alert triggered. Tap Decline or swipe away to dismiss."
                             },
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("btn_test_call_notification")
                         ) {
-                            Icon(Icons.Rounded.PhoneInTalk, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Simulate Incoming Call")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.PhoneInTalk,
+                                    contentDescription = null,
+                                    tint = tokens.accentCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "Simulate Incoming Call",
+                                    color = tokens.textPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
                 }
@@ -422,7 +492,7 @@ fun NotificationHealthCheckScreen(
                     Text(
                         text = testFeedback.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = tokens.accentCyan,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
                     )
                 }
@@ -443,8 +513,8 @@ enum class HealthStatus {
 
 @Composable
 private fun HealthStatusBanner(allOptimal: Boolean) {
-    val bgColor = if (allOptimal) Color(0xFF14532D) else Color(0xFF78350F)
-    val textColor = if (allOptimal) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+    val tokens = LocalGlassTokens.current
+    val accent = if (allOptimal) tokens.successGreen else Color(0xFFF59E0B)
     val icon = if (allOptimal) Icons.Rounded.CheckCircle else Icons.Rounded.Warning
     val title = if (allOptimal) "Delivery Status: Optimal" else "Delivery Status: Needs Attention"
     val subtitle = if (allOptimal) {
@@ -453,19 +523,24 @@ private fun HealthStatusBanner(allOptimal: Boolean) {
         "One or more settings may delay or prevent incoming alerts when the app is in the background."
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = bgColor,
+    GlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        tintColor = accent,
+        tintAlpha = if (tokens.isDark) 0.16f else 0.22f,
+        highlighted = true,
+        highlightColor = accent,
+        shadowElevation = 10.dp,
+        contentPadding = PaddingValues(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = textColor,
+                tint = accent,
                 modifier = Modifier.size(32.dp)
             )
             Spacer(modifier = Modifier.width(14.dp))
@@ -474,13 +549,13 @@ private fun HealthStatusBanner(allOptimal: Boolean) {
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = textColor
+                    color = tokens.textPrimary
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = textColor.copy(alpha = 0.9f)
+                    color = tokens.textSecondary
                 )
             }
         }
@@ -496,25 +571,25 @@ private fun HealthCheckCard(
     actionText: String?,
     onAction: () -> Unit
 ) {
+    val tokens = LocalGlassTokens.current
     val statusColor = when (status) {
-        HealthStatus.PASS -> Color(0xFF22C55E)
+        HealthStatus.PASS -> tokens.successGreen
         HealthStatus.WARNING -> Color(0xFFF59E0B)
-        HealthStatus.FAIL -> Color(0xFFEF4444)
+        HealthStatus.FAIL -> tokens.errorRed
     }
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        shape = RoundedCornerShape(16.dp),
+    GlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        shadowElevation = 8.dp,
+        contentPadding = PaddingValues(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(38.dp)
-                        .background(statusColor.copy(alpha = 0.15f), CircleShape),
+                        .background(statusColor.copy(alpha = 0.18f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -531,7 +606,8 @@ private fun HealthCheckCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
                     )
                     Text(
                         text = when (status) {
@@ -551,20 +627,27 @@ private fun HealthCheckCard(
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = tokens.textSecondary
             )
 
             if (actionText != null) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Button(
+                GlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    tintAlpha = if (tokens.isDark) 0.14f else 0.52f,
+                    enableBlur = false,
+                    pressScale = 0.96f,
+                    contentAlignment = Alignment.Center,
                     onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(actionText, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        actionText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.accentCyan
+                    )
                 }
             }
         }

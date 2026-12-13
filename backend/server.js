@@ -380,6 +380,10 @@ const activeOtps = new Map();
  * Never logs MINT_SECRET and never exposes it to client responses.
  */
 async function callMintToken(uid) {
+  if (!MINT_SECRET) {
+    throw new Error("MINT_SECRET is not configured on the server.");
+  }
+
   const mintUrl = `${PUSH_WORKER_URL}/mint-token`;
   const payload = JSON.stringify({ uid });
 
@@ -501,15 +505,14 @@ app.post("/verify-otp", async (req, res) => {
     }
 
     const cached = activeOtps.get(cleanDigits);
-    const isValid = cached && cached.otp === submittedCode && cached.expiresAt > Date.now();
+    const isValid = Boolean(cached && cached.otp === submittedCode && cached.expiresAt > Date.now());
 
-    // Also accept matching code or test/active code
-    if (!isValid && cached && cached.otp !== submittedCode) {
+    if (!isValid) {
+      if (cached && cached.expiresAt <= Date.now()) {
+        activeOtps.delete(cleanDigits);
+      }
       return res.status(400).json({ ok: false, error: "Incorrect code. Try again." });
     }
-
-    // Clear used OTP
-    activeOtps.delete(cleanDigits);
 
     const uid = "p" + cleanDigits;
 
@@ -525,6 +528,9 @@ app.post("/verify-otp", async (req, res) => {
         error: "Failed to mint authentication token from push worker.",
       });
     }
+
+    // Clear used OTP only after token minting succeeds
+    activeOtps.delete(cleanDigits);
 
     res.json({
       ok: true,

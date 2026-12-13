@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -54,6 +55,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -70,6 +72,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,9 +87,13 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.PrivateUser
 import com.example.data.model.UserProfile
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.ImageUtils
+import com.example.ui.components.Motion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.verticalFadingEdge
+import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -192,69 +199,75 @@ fun ProfileScreen(
         )
     }
 
+    val tokens = LocalGlassTokens.current
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding()
+                    .padding(top = 6.dp)
             ) {
-                Row(
+                GlassSurface(
+                    shape = RoundedCornerShape(28.dp),
+                    blurRadius = 20.dp,
+                    shadowElevation = 12.dp,
+                    contentPadding = PaddingValues(
+                        start = if (showBackButton) 6.dp else 18.dp,
+                        end = 10.dp,
+                        top = 10.dp,
+                        bottom = 10.dp
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(
-                            start = if (showBackButton) 6.dp else 18.dp,
-                            end = 10.dp,
-                            top = 10.dp,
-                            bottom = 8.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 14.dp)
                 ) {
-                    if (showBackButton) {
-                        IconButton(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (showBackButton) {
+                            IconButton(
+                                onClick = {
+                                    haptics.lightTap()
+                                    onBack()
+                                },
+                                modifier = Modifier.testTag("settings_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = tokens.textPrimary
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.my_profile_title),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
                             onClick = {
                                 haptics.lightTap()
-                                onBack()
+                                isEditProfileExpanded = !isEditProfileExpanded
                             },
-                            modifier = Modifier.testTag("settings_back_button")
+                            modifier = Modifier.testTag("toggle_edit_profile_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onBackground
+                            Text(
+                                text = if (isEditProfileExpanded) "Done" else "Edit",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.accentCyan
                             )
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.my_profile_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        onClick = {
-                            haptics.lightTap()
-                            isEditProfileExpanded = !isEditProfileExpanded
-                        },
-                        modifier = Modifier.testTag("toggle_edit_profile_button")
-                    ) {
-                        Text(
-                            text = if (isEditProfileExpanded) "Done" else "Edit",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
                 }
-                HorizontalDivider(
-                    thickness = 0.6.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
             }
         }
     ) { innerPadding ->
@@ -263,17 +276,27 @@ fun ProfileScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding()
+                .verticalFadingEdge(topFadeHeight = 10.dp, bottomFadeHeight = 28.dp)
                 .verticalScroll(rememberScrollState())
+                .padding(top = 12.dp, bottom = 114.dp)
         ) {
-            // Native horizontal profile header row
-            Row(
+            // Floating Liquid Glass Profile Hero Card
+            GlassSurface(
+                shape = RoundedCornerShape(28.dp),
+                blurRadius = 18.dp,
+                shadowElevation = 10.dp,
+                pressScale = 0.98f,
+                onClick = {
+                    haptics.lightTap()
+                    isEditProfileExpanded = !isEditProfileExpanded
+                },
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        haptics.lightTap()
-                        isEditProfileExpanded = !isEditProfileExpanded
-                    }
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                    .padding(horizontal = 14.dp)
+            ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -299,7 +322,8 @@ fun ProfileScreen(
                             photoUrl = currentPhotoUrl,
                             size = 66.dp,
                             showPresence = false,
-                            isOnline = isOnline
+                            isOnline = isOnline,
+                            showGlassRing = true
                         )
                         if (photoBusy) {
                             Box(
@@ -331,13 +355,13 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .size(26.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onBackground)
-                                .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                .background(tokens.accentBlue)
+                                .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CameraAlt,
                                 contentDescription = stringResource(R.string.upload_profile_photo),
-                                tint = MaterialTheme.colorScheme.background,
+                                tint = Color.White,
                                 modifier = Modifier.size(13.dp)
                             )
                         }
@@ -351,7 +375,7 @@ fun ProfileScreen(
                         text = displayName.ifBlank { "Member" },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -359,7 +383,7 @@ fun ProfileScreen(
                         Text(
                             text = "@$handle",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = tokens.accentCyan,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -369,7 +393,7 @@ fun ProfileScreen(
                         Text(
                             text = bio.trim(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = tokens.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -379,133 +403,182 @@ fun ProfileScreen(
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    tint = tokens.textSecondary,
                     modifier = Modifier.size(20.dp)
                 )
             }
+            }
 
-            // Collapsible Edit Profile Form
+            // Collapsible Edit Profile Form inside a GlassSurface card
             AnimatedVisibility(
                 visible = isEditProfileExpanded,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                enter = fadeIn(Motion.fastTween()) + expandVertically(animationSpec = Motion.defaultSpring()),
+                exit = fadeOut(Motion.fastTween()) + shrinkVertically(animationSpec = Motion.fastTween())
             ) {
-                Column(
+                val canSave = !isBusy && displayName.trim().isNotEmpty() && handle.trim().length >= 2
+                val fieldColors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = tokens.accentBlue,
+                    unfocusedBorderColor = tokens.borderMid.copy(alpha = 0.55f),
+                    errorBorderColor = tokens.errorRed,
+                    focusedLabelColor = tokens.accentCyan,
+                    unfocusedLabelColor = tokens.textSecondary,
+                    focusedTextColor = tokens.textPrimary,
+                    unfocusedTextColor = tokens.textPrimary,
+                    cursorColor = tokens.accentBlue
+                )
+                GlassSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        TextButton(
-                            onClick = { if (!photoBusy) launchAvatarPicker() },
-                            modifier = Modifier.testTag("profile_set_photo_button")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (currentPhotoUrl.isBlank()) "Add photo" else "Change photo",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
-                        if (currentPhotoUrl.isNotBlank()) {
                             TextButton(
-                                onClick = {
-                                    if (!photoBusy) {
-                                        haptics.impactMedium()
-                                        onRemoveProfilePhoto()
-                                    }
-                                },
-                                modifier = Modifier.testTag("remove_profile_photo_button")
+                                onClick = { if (!photoBusy) launchAvatarPicker() },
+                                modifier = Modifier.testTag("profile_set_photo_button")
                             ) {
                                 Text(
-                                    text = "Remove photo",
+                                    text = if (currentPhotoUrl.isBlank()) "Add photo" else "Change photo",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.error
+                                    color = tokens.accentCyan,
+                                    fontWeight = FontWeight.SemiBold
                                 )
+                            }
+                            if (currentPhotoUrl.isNotBlank()) {
+                                TextButton(
+                                    onClick = {
+                                        if (!photoBusy) {
+                                            haptics.impactMedium()
+                                            onRemoveProfilePhoto()
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("remove_profile_photo_button")
+                                ) {
+                                    Text(
+                                        text = "Remove photo",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = tokens.errorRed
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = { displayName = it.take(60) },
+                            label = { Text("Name") },
+                            placeholder = { Text("Your name") },
+                            isError = displayName.trim().isEmpty(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_display_name_input")
+                        )
+
+                        OutlinedTextField(
+                            value = handle,
+                            onValueChange = { handle = it.lowercase().replace(Regex("[^a-z0-9_]"), "").take(32) },
+                            label = { Text("Username") },
+                            prefix = { Text("@", color = tokens.textSecondary) },
+                            isError = handle.trim().length < 2,
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_handle_input")
+                        )
+
+                        OutlinedTextField(
+                            value = bio,
+                            onValueChange = { bio = it.take(160) },
+                            label = { Text("Bio") },
+                            placeholder = { Text(stringResource(R.string.profile_bio_placeholder)) },
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_bio_input")
+                        )
+
+                        GlassSurface(
+                            shape = RoundedCornerShape(18.dp),
+                            tintColor = tokens.accentBlue,
+                            tintAlpha = if (canSave) {
+                                if (tokens.isDark) 0.56f else 0.88f
+                            } else {
+                                if (tokens.isDark) 0.16f else 0.25f
+                            },
+                            highlighted = canSave,
+                            highlightColor = tokens.accentCyan,
+                            enableBlur = false,
+                            shadowElevation = if (canSave) 8.dp else 0.dp,
+                            pressScale = if (canSave) 0.97f else null,
+                            enabled = canSave,
+                            onClick = {
+                                haptics.success()
+                                onSaveProfile(displayName, handle, bio, statusText, isOnline, isDiscoverable)
+                                isEditProfileExpanded = false
+                            },
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .alpha(if (canSave) 1f else 0.55f)
+                                .testTag("save_profile_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Saving…",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Save",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }
-
-                    OutlinedTextField(
-                        value = displayName,
-                        onValueChange = { displayName = it.take(60) },
-                        label = { Text("Name") },
-                        placeholder = { Text("Your name") },
-                        isError = displayName.trim().isEmpty(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_display_name_input")
-                    )
-
-                    OutlinedTextField(
-                        value = handle,
-                        onValueChange = { handle = it.lowercase().replace(Regex("[^a-z0-9_]"), "").take(32) },
-                        label = { Text("Username") },
-                        prefix = { Text("@") },
-                        isError = handle.trim().length < 2,
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_handle_input")
-                    )
-
-                    OutlinedTextField(
-                        value = bio,
-                        onValueChange = { bio = it.take(160) },
-                        label = { Text("Bio") },
-                        placeholder = { Text(stringResource(R.string.profile_bio_placeholder)) },
-                        minLines = 2,
-                        maxLines = 4,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_bio_input")
-                    )
-
-                    Button(
-                        onClick = {
-                            haptics.success()
-                            onSaveProfile(displayName, handle, bio, statusText, isOnline, isDiscoverable)
-                            isEditProfileExpanded = false
-                        },
-                        enabled = !isBusy && displayName.trim().isNotEmpty() && handle.trim().length >= 2,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.onBackground,
-                            contentColor = MaterialTheme.colorScheme.background
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("save_profile_button")
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.background,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("Saving…", fontWeight = FontWeight.SemiBold)
-                        } else {
-                            Text("Save", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
 
-            HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
-
             // General
             SettingsSectionLabel("General")
+
+            GlassSurface(
+                shape = RoundedCornerShape(26.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
 
             SettingsSwitchRow(
                 icon = Icons.Outlined.DarkMode,
@@ -555,12 +628,12 @@ fun ProfileScreen(
 
             if (notifications && !hasPhoneNotificationPermission) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable(onClick = onRequestNotificationPermission)
                         .testTag("enable_notifications_banner")
                 ) {
@@ -573,11 +646,20 @@ fun ProfileScreen(
                     )
                 }
             }
-
-            HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
 
             // Privacy
             SettingsSectionLabel("Privacy & Contacts")
+
+            GlassSurface(
+                shape = RoundedCornerShape(26.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
 
             SettingsSwitchRow(
                 icon = Icons.Outlined.DoneAll,
@@ -645,37 +727,46 @@ fun ProfileScreen(
                 },
                 modifier = Modifier.testTag("manage_blocked_users_row")
             )
+                }
+            }
 
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            GlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                enableBlur = false,
+                contentPadding = PaddingValues(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.Top
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Info,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = tokens.accentCyan,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = "Phone numbers are anonymized with SHA-256 hashes on-device. Univers Chat never shares your phone number or lists your profile to strangers.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = tokens.textSecondary
                     )
                 }
             }
 
-            HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
-
             // Account
             SettingsSectionLabel("Account")
+
+            GlassSurface(
+                shape = RoundedCornerShape(26.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
 
             SettingsNavigationRow(
                 icon = Icons.Outlined.AlternateEmail,
@@ -718,7 +809,7 @@ fun ProfileScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Logout,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
+                    tint = tokens.errorRed,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(16.dp))
@@ -726,11 +817,13 @@ fun ProfileScreen(
                     text = "Log out",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.error
+                    color = tokens.errorRed
                 )
             }
+                }
+            }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 
@@ -756,20 +849,22 @@ fun ProfileScreen(
 
 @Composable
 private fun SettingsSectionLabel(title: String) {
+    val tokens = LocalGlassTokens.current
     Text(
         text = title,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+        color = tokens.textSecondary,
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)
     )
 }
 
 @Composable
 private fun SettingsRowDivider() {
+    val tokens = LocalGlassTokens.current
     HorizontalDivider(
         thickness = 0.55.dp,
-        color = MaterialTheme.colorScheme.outlineVariant,
+        color = tokens.borderMid.copy(alpha = 0.35f),
         modifier = Modifier.padding(start = 54.dp, end = 16.dp)
     )
 }
@@ -784,6 +879,7 @@ private fun SettingsNavigationRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalGlassTokens.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -795,7 +891,7 @@ private fun SettingsNavigationRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = tokens.textSecondary,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(16.dp))
@@ -804,14 +900,14 @@ private fun SettingsNavigationRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -819,13 +915,13 @@ private fun SettingsNavigationRow(
         if (!trailingBadge.isNullOrBlank()) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant
+                color = tokens.accentBlue.copy(alpha = 0.28f)
             ) {
                 Text(
                     text = trailingBadge,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = tokens.textPrimary,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
@@ -835,7 +931,7 @@ private fun SettingsNavigationRow(
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                tint = tokens.textSecondary,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -852,6 +948,7 @@ private fun SettingsSwitchRow(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
+    val tokens = LocalGlassTokens.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -866,7 +963,7 @@ private fun SettingsSwitchRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = tokens.textSecondary,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(16.dp))
@@ -879,12 +976,12 @@ private fun SettingsSwitchRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = tokens.textPrimary
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = tokens.textSecondary
             )
         }
         Switch(
@@ -894,9 +991,9 @@ private fun SettingsSwitchRow(
                 onCheckedChange(it)
             },
             colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.background,
-                checkedTrackColor = MaterialTheme.colorScheme.onBackground,
-                checkedBorderColor = MaterialTheme.colorScheme.onBackground
+                checkedThumbColor = Color.White,
+                checkedTrackColor = tokens.accentBlue,
+                checkedBorderColor = tokens.accentCyan
             )
         )
     }

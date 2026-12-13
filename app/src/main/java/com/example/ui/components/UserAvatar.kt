@@ -61,6 +61,7 @@ fun UserAvatar(
     isSavedMessages: Boolean = false,
     showPresence: Boolean = false,
     isOnline: Boolean = false,
+    showGlassRing: Boolean = false,
     @Suppress("UNUSED_PARAMETER") showStoryRing: Boolean = false
 ) {
     val context = LocalContext.current
@@ -113,12 +114,48 @@ fun UserAvatar(
         }
     }
 
+    val glassRingBrush = remember(showGlassRing) {
+        if (showGlassRing) {
+            androidx.compose.ui.graphics.Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.72f),
+                    Color.White.copy(alpha = 0.24f),
+                    Color.White.copy(alpha = 0.08f)
+                )
+            )
+        } else {
+            null
+        }
+    }
+
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        if (glassRingBrush != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(width = 1.25.dp, brush = glassRingBrush, shape = CircleShape)
+            )
+        }
+
+        val innerScale = if (showGlassRing) 0.87f else 1f
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .size(size * innerScale)
                 .clip(CircleShape)
-                .background(fallbackTone),
+                .background(fallbackTone)
+                .then(
+                    if (showGlassRing) {
+                        Modifier.border(
+                            width = 0.8.dp,
+                            color = Color.White.copy(alpha = 0.22f),
+                            shape = CircleShape
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
             contentAlignment = Alignment.Center
         ) {
             when {
@@ -127,7 +164,7 @@ fun UserAvatar(
                         imageVector = Icons.Rounded.Bookmark,
                         contentDescription = "Saved Messages",
                         tint = Color.White,
-                        modifier = Modifier.size(size * 0.46f)
+                        modifier = Modifier.size(size * 0.44f)
                     )
                 }
                 isGroup -> {
@@ -135,7 +172,7 @@ fun UserAvatar(
                         imageVector = Icons.Rounded.Groups,
                         contentDescription = "$name group avatar",
                         tint = Color.White,
-                        modifier = Modifier.size(size * 0.48f)
+                        modifier = Modifier.size(size * 0.46f)
                     )
                 }
                 decodedDataUriBitmap != null -> {
@@ -178,7 +215,7 @@ fun UserAvatar(
                     .size(dotSize)
                     .clip(CircleShape)
                     .background(OnlinePresenceGreen)
-                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                    .border(2.dp, Color.Black, CircleShape)
             )
         }
     }

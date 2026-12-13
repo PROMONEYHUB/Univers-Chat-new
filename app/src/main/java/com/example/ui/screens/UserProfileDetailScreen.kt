@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -72,11 +74,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.model.UserProfile
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.ImageUtils
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.verticalFadingEdge
+import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.TelegramGreen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,43 +99,55 @@ fun UserProfileDetailScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val haptics = rememberIosHaptics()
+    val tokens = LocalGlassTokens.current
     var showFullPhoto by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .iosSwipeBack(onBack = onBack),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground
-                ),
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            haptics.lightTap()
-                            onBack()
-                        },
-                        modifier = Modifier.testTag("user_profile_back_button")
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                GlassSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    blurRadius = 20.dp,
+                    shadowElevation = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back"
+                        IconButton(
+                            onClick = {
+                                haptics.lightTap()
+                                onBack()
+                            },
+                            modifier = Modifier.testTag("user_profile_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = tokens.textPrimary
+                            )
+                        }
+                        Text(
+                            text = "Contact Info",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary
                         )
                     }
-                },
-                title = {
-                    Text(
-                        text = "Contact Info",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
                 }
-            )
+            }
         }
     ) { innerPadding ->
         if (profile == null) {
@@ -156,6 +173,7 @@ fun UserProfileDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding()
+                .verticalFadingEdge(topFadeHeight = 10.dp, bottomFadeHeight = 24.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -181,7 +199,8 @@ fun UserProfileDetailScreen(
                         photoUrl = profile.photoUrl,
                         size = 96.dp,
                         showPresence = !isBlocked,
-                        isOnline = profile.isOnline
+                        isOnline = profile.isOnline,
+                        showGlassRing = true
                     )
                 }
 
@@ -191,7 +210,7 @@ fun UserProfileDetailScreen(
                     text = profile.displayName.ifBlank { "Member" },
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = tokens.textPrimary,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -207,7 +226,7 @@ fun UserProfileDetailScreen(
                 Text(
                     text = presenceText,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (isOnline && !isBlocked) TelegramGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isOnline && !isBlocked) tokens.successGreen else tokens.textSecondary,
                     fontWeight = if (isOnline && !isBlocked) FontWeight.Medium else FontWeight.Normal
                 )
             }
@@ -256,12 +275,10 @@ fun UserProfileDetailScreen(
             }
 
             // Info Card
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            GlassSurface(
+                shape = RoundedCornerShape(26.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     UserProfileInfoRow(
@@ -274,7 +291,7 @@ fun UserProfileDetailScreen(
                     if (profile.handle.isNotBlank()) {
                         HorizontalDivider(
                             thickness = 0.6.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
+                            color = tokens.borderMid.copy(alpha = 0.35f),
                             modifier = Modifier.padding(start = 54.dp, end = 16.dp)
                         )
                         UserProfileInfoRow(
@@ -293,30 +310,27 @@ fun UserProfileDetailScreen(
             }
 
             // Block Action
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
+            GlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                pressScale = 0.97f,
+                onClick = {
+                    haptics.impactMedium()
+                    onToggleBlock(profile)
+                },
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-                    .clickable {
-                        haptics.impactMedium()
-                        onToggleBlock(profile)
-                    }
+                    .defaultMinSize(minHeight = 52.dp)
                     .testTag("user_profile_block_button")
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 52.dp)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Block,
                         contentDescription = null,
-                        tint = if (isBlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        tint = if (isBlocked) tokens.accentCyan else tokens.errorRed,
                         modifier = Modifier.size(21.dp)
                     )
                     Spacer(modifier = Modifier.width(16.dp))
@@ -324,7 +338,7 @@ fun UserProfileDetailScreen(
                         text = if (isBlocked) "Unblock ${profile.displayName}" else "Block ${profile.displayName}",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
-                        color = if (isBlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        color = if (isBlocked) tokens.accentCyan else tokens.errorRed
                     )
                 }
             }
@@ -348,24 +362,24 @@ private fun ProfileQuickActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = modifier
-            .defaultMinSize(minHeight = 64.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+    val tokens = LocalGlassTokens.current
+    GlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        pressScale = if (enabled) 0.95f else null,
+        enabled = enabled,
+        onClick = onClick,
+        contentAlignment = Alignment.Center,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+        modifier = modifier.defaultMinSize(minHeight = 64.dp)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                tint = if (enabled) tokens.accentCyan else tokens.textSecondary.copy(alpha = 0.45f),
                 modifier = Modifier.size(21.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -373,7 +387,7 @@ private fun ProfileQuickActionTile(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                color = if (enabled) tokens.textPrimary else tokens.textSecondary.copy(alpha = 0.45f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -389,6 +403,7 @@ private fun UserProfileInfoRow(
     isPlaceholder: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
+    val tokens = LocalGlassTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -400,7 +415,7 @@ private fun UserProfileInfoRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = tokens.textSecondary,
             modifier = Modifier
                 .padding(top = 2.dp)
                 .size(21.dp)
@@ -411,13 +426,13 @@ private fun UserProfileInfoRow(
                 text = value,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (isPlaceholder) FontWeight.Normal else FontWeight.Medium,
-                color = if (isPlaceholder) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                color = if (isPlaceholder) tokens.textSecondary else tokens.textPrimary
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = tokens.textSecondary
             )
         }
     }

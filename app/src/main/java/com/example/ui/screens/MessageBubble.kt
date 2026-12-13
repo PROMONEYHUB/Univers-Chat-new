@@ -70,6 +70,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -101,6 +102,7 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.audio.VoicePlaybackState
@@ -109,6 +111,8 @@ import com.example.data.model.Message
 import com.example.data.model.ReactionSummary
 import com.example.data.model.UserProfile
 import com.example.ui.components.ImageUtils
+import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.Motion
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
@@ -138,10 +142,57 @@ fun MessageBubble(
     onOpenImageUrl: ((String) -> Unit)? = null,
     voicePlaybackState: VoicePlaybackState = IdleVoicePlaybackState,
     onToggleVoicePlayback: ((Message) -> Unit)? = null,
+    animateEntrance: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsTelegramDark.current
+    val tokens = LocalGlassTokens.current
+    val reduceMotion = LocalReduceMotion.current
     val haptics = rememberIosHaptics()
+
+    val enterScale = remember(message.id) {
+        Animatable(if (animateEntrance && !reduceMotion) 0.86f else 1f)
+    }
+    val enterAlpha = remember(message.id) {
+        Animatable(if (animateEntrance && !reduceMotion) 0f else 1f)
+    }
+    val enterTranslationY = remember(message.id) {
+        Animatable(if (animateEntrance && !reduceMotion) 22f else 0f)
+    }
+    val enterTranslationX = remember(message.id) {
+        Animatable(if (animateEntrance && !reduceMotion) (if (isOwnMessage) 14f else -14f) else 0f)
+    }
+
+    LaunchedEffect(message.id) {
+        if (animateEntrance && !reduceMotion && enterAlpha.value < 0.99f) {
+            launch { enterAlpha.animateTo(1f, tween(160, easing = UniversMotion.FluidOutEasing)) }
+            launch { enterScale.animateTo(1f, Motion.bouncySpring()) }
+            launch { enterTranslationY.animateTo(0f, Motion.defaultSpring()) }
+            launch { enterTranslationX.animateTo(0f, Motion.defaultSpring()) }
+        }
+    }
+
+    var heartBurstTrigger by remember { mutableIntStateOf(0) }
+    val heartScale = remember { Animatable(0f) }
+    val heartAlpha = remember { Animatable(0f) }
+    val heartOffsetY = remember { Animatable(0f) }
+
+    LaunchedEffect(heartBurstTrigger) {
+        if (heartBurstTrigger > 0 && !reduceMotion) {
+            heartScale.snapTo(0.25f)
+            heartAlpha.snapTo(1f)
+            heartOffsetY.snapTo(4f)
+            launch {
+                heartScale.animateTo(1.36f, Motion.bouncySpring())
+                heartScale.animateTo(1.0f, tween(180))
+            }
+            launch {
+                heartOffsetY.animateTo(-28f, tween(580, easing = UniversMotion.FluidOutEasing))
+            }
+            delay(300L)
+            heartAlpha.animateTo(0f, tween(260))
+        }
+    }
 
     val remoteAudioUrl = remember(message.audioUrl, message.text, message.type) {
         resolveVoiceAudioUrl(message)
@@ -163,45 +214,59 @@ fun MessageBubble(
 
     val bubbleShape = remember(isVoiceMsg, isOwnMessage, isFirstInCluster, isLastInCluster) {
         when {
-            isVoiceMsg -> RoundedCornerShape(20.dp)
+            isVoiceMsg -> RoundedCornerShape(22.dp)
             isFirstInCluster && isLastInCluster -> {
-                if (isOwnMessage) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp)
-                else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 18.dp)
+                if (isOwnMessage) RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+                else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
             }
             isOwnMessage -> RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = if (isFirstInCluster) 18.dp else 12.dp,
-                bottomStart = 18.dp,
-                bottomEnd = if (isLastInCluster) 4.dp else 12.dp
+                topStart = 20.dp,
+                topEnd = if (isFirstInCluster) 20.dp else 13.dp,
+                bottomStart = 20.dp,
+                bottomEnd = if (isLastInCluster) 6.dp else 13.dp
             )
             else -> RoundedCornerShape(
-                topStart = if (isFirstInCluster) 18.dp else 12.dp,
-                topEnd = 18.dp,
-                bottomStart = if (isLastInCluster) 4.dp else 12.dp,
-                bottomEnd = 18.dp
+                topStart = if (isFirstInCluster) 20.dp else 13.dp,
+                topEnd = 20.dp,
+                bottomStart = if (isLastInCluster) 6.dp else 13.dp,
+                bottomEnd = 20.dp
             )
         }
     }
 
-    val bubbleSurfaceColor = when {
-        isOwnMessage -> if (isDark) TelegramOutgoingBubbleDark else TelegramOutgoingBubbleLight
-        else -> if (isDark) TelegramIncomingBubbleDark else TelegramIncomingBubbleLight
+    val bubbleBrush = remember(isOwnMessage, isDark, tokens) {
+        if (isOwnMessage) {
+            Brush.linearGradient(
+                colors = listOf(
+                    tokens.accentBlue.copy(alpha = 0.88f),
+                    Color(0xFF1D4ED8).copy(alpha = 0.84f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = if (isDark) {
+                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f))
+                } else {
+                    listOf(Color.White.copy(alpha = 0.82f), Color.White.copy(alpha = 0.64f))
+                }
+            )
+        }
     }
     val textColor = when {
-        isOwnMessage -> TelegramOutgoingTextDark
-        else -> if (isDark) TelegramIncomingTextDark else TelegramIncomingTextLight
+        isOwnMessage -> Color.White
+        else -> tokens.textPrimary
     }
     val subtleColor = when {
-        isOwnMessage -> TelegramOutgoingSubtleDark
-        else -> if (isDark) TelegramIncomingSubtleDark else TelegramIncomingSubtleLight
+        isOwnMessage -> Color.White.copy(alpha = 0.82f)
+        else -> tokens.textSecondary
     }
     val tickColor = when {
         isOwnMessage -> Color(0xFFE0E7FF)
-        else -> if (isDark) TelegramDarkBlue else TelegramBlue
+        else -> tokens.accentCyan
     }
     val accentBarColor = when {
         isOwnMessage -> Color.White.copy(alpha = 0.90f)
-        else -> if (isDark) TelegramDarkBlue else TelegramBlue
+        else -> tokens.accentCyan
     }
 
     val reactionSummaries = remember(message.reactions, currentUserId) {
@@ -211,17 +276,36 @@ fun MessageBubble(
         formatMessageClock(message.createdAt)
     }
 
-    val bubbleBorderModifier = remember(isOwnMessage, isDark, bubbleShape) {
-        if (!isOwnMessage && isDark) {
-            Modifier.border(0.75.dp, Color(0xFF232A36), bubbleShape)
-        } else {
-            Modifier
-        }
+    val bubbleBorderModifier = remember(isOwnMessage, isDark, bubbleShape, tokens) {
+        val rimBrush = Brush.linearGradient(
+            colors = if (isOwnMessage) {
+                listOf(
+                    Color.White.copy(alpha = 0.45f),
+                    Color.White.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.04f)
+                )
+            } else {
+                listOf(
+                    tokens.borderBrightTopLeft,
+                    tokens.borderMid,
+                    tokens.borderFadeBottomRight
+                )
+            }
+        )
+        Modifier.border(0.9.dp, rimBrush, bubbleShape)
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = enterAlpha.value
+                scaleX = enterScale.value
+                scaleY = enterScale.value
+                translationX = enterTranslationX.value
+                translationY = enterTranslationY.value
+                transformOrigin = TransformOrigin(if (isOwnMessage) 1f else 0f, 1f)
+            }
             .padding(
                 start = 12.dp,
                 end = 12.dp,
@@ -277,6 +361,7 @@ fun MessageBubble(
                         },
                         onDoubleClick = {
                             haptics.selectionTick()
+                            heartBurstTrigger += 1
                             onToggleReaction("❤️")
                         },
                         onLongClick = {
@@ -288,7 +373,7 @@ fun MessageBubble(
                     Box(
                         modifier = Modifier
                             .clip(bubbleShape)
-                            .background(bubbleSurfaceColor)
+                            .background(bubbleBrush)
                             .then(bubbleBorderModifier)
                             .combinedClickable(
                                 onClick = {
@@ -297,6 +382,7 @@ fun MessageBubble(
                                 },
                                 onDoubleClick = {
                                     haptics.selectionTick()
+                                    heartBurstTrigger += 1
                                     onToggleReaction("❤️")
                                 },
                                 onLongClick = {
@@ -391,7 +477,7 @@ fun MessageBubble(
                                         .fillMaxWidth()
                                         .height(184.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color(0xFF141821))
+                                        .background(Color(0xFF101012))
                                         .combinedClickable(
                                             onClick = {
                                                 val bmp = ImageUtils.decodeBase64ToBitmap(b64)
@@ -446,7 +532,7 @@ fun MessageBubble(
                                         .fillMaxWidth()
                                         .height(184.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color(0xFF141821))
+                                        .background(Color(0xFF101012))
                                         .combinedClickable(
                                             onClick = {
                                                 if (onOpenImageUrl != null) onOpenImageUrl(remoteImageUrl)
@@ -536,7 +622,7 @@ fun MessageBubble(
                                         )
                                         isRead -> Triple(
                                             Icons.Rounded.DoneAll,
-                                            if (isDark) Color(0xFF38BDF8) else Color(0xFF2563EB),
+                                            if (isDark) Color.White else Color(0xFF2563EB),
                                             "Read"
                                         )
                                         isDelivered -> Triple(
@@ -562,6 +648,21 @@ fun MessageBubble(
                             }
                         }
                     }
+                }
+
+                if (heartAlpha.value > 0.01f) {
+                    Text(
+                        text = "❤️",
+                        fontSize = 34.sp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .graphicsLayer {
+                                alpha = heartAlpha.value
+                                scaleX = heartScale.value
+                                scaleY = heartScale.value
+                                translationY = heartOffsetY.value
+                            }
+                    )
                 }
             }
 
@@ -637,8 +738,8 @@ private fun ModernMediaPhotoCard(
             .padding(vertical = 2.dp)
             .size(width = 240.dp, height = 180.dp)
             .clip(cardShape)
-            .background(Color(0xFF131720))
-            .border(0.75.dp, Color(0xFF232A36), cardShape)
+            .background(Color(0xFF101012))
+            .border(0.75.dp, Color(0xFF242428), cardShape)
             .combinedClickable(
                 onClick = onClick,
                 onDoubleClick = onDoubleClick,
@@ -690,7 +791,7 @@ private fun ModernMediaPhotoCard(
                     val (photoTickIcon, photoTickTint, photoTickDesc) = when {
                         syncStatus == com.example.data.model.Message.SYNC_SENDING -> Triple(Icons.Rounded.Schedule, Color.White.copy(alpha = 0.70f), "Sending…")
                         syncStatus == com.example.data.model.Message.SYNC_FAILED -> Triple(Icons.Rounded.ErrorOutline, Color(0xFFFF453A), "Failed")
-                        isRead -> Triple(Icons.Rounded.DoneAll, Color(0xFF38BDF8), "Read")
+                        isRead -> Triple(Icons.Rounded.DoneAll, Color.White, "Read")
                         isDelivered -> Triple(Icons.Rounded.DoneAll, Color.White.copy(alpha = 0.70f), "Delivered")
                         else -> Triple(Icons.Rounded.Done, Color.White.copy(alpha = 0.70f), "Sent")
                     }
@@ -769,7 +870,7 @@ private fun TapbackEmojiPill(
 
     val containerColor = when {
         summary.reactedByCurrentUser -> MaterialTheme.colorScheme.primary
-        isDark -> Color(0xFF182230)
+        isDark -> Color(0xFF18181B)
         else -> Color.White
     }
     val borderColor = when {
@@ -984,13 +1085,13 @@ private fun VoiceMessageBubbleContent(
     }
     val activeWaveBrush = remember {
         Brush.horizontalGradient(
-            colors = listOf(Color(0xFF725CE8), Color(0xFF4A89F2), Color(0xFF45C3EE))
+            colors = listOf(Color(0xFFE4E4E7), Color(0xFFFFFFFF))
         )
     }
-    val inactiveWaveColor = Color(0xFF4D535F)
+    val inactiveWaveColor = Color(0xFF52525B)
     val playButtonBrush = remember {
         Brush.linearGradient(
-            colors = listOf(Color(0xFF725CE8), Color(0xFF4A89F2), Color(0xFF38BDF8))
+            colors = listOf(Color(0xFF2563EB), Color(0xFF1D4ED8))
         )
     }
 

@@ -59,6 +59,16 @@ class WhatsAppOtpTest {
         )
         assertFalse(notExists)
     }
+
+    @Test
+    fun looksLikeJwt_validatesThreePartJwtFormat() {
+        assertTrue(WhatsAppOtpClient.looksLikeJwt("header.payload.signature"))
+        assertTrue(WhatsAppOtpClient.looksLikeJwt(" eyJ.eyJ.sig "))
+        assertFalse(WhatsAppOtpClient.looksLikeJwt(null))
+        assertFalse(WhatsAppOtpClient.looksLikeJwt(""))
+        assertFalse(WhatsAppOtpClient.looksLikeJwt("null"))
+        assertFalse(WhatsAppOtpClient.looksLikeJwt("opaque_session_token_123"))
+        assertFalse(WhatsAppOtpClient.looksLikeJwt("a.b."))
+        assertFalse(WhatsAppOtpClient.looksLikeJwt("a..c"))
+    }
 }
-
-

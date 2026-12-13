@@ -51,9 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LocalGlassTokens
 
 /**
- * Apple Spotlight-inspired frosted glass capsule search field with animated iOS Cancel button.
+ * Apple Liquid Glass capsule search field with animated iOS Cancel button.
  */
 @Composable
 fun IosSearchField(
@@ -68,61 +69,36 @@ fun IosSearchField(
 ) {
     val focusManager = LocalFocusManager.current
     val haptics = rememberIosHaptics()
-    val isDark = isSystemInDarkTheme()
+    val tokens = LocalGlassTokens.current
     var isFocused by remember { mutableStateOf(false) }
     val isActive = isFocused || query.isNotEmpty()
-    val rimBrush = rememberGlassRimBrush(highlighted = isFocused)
-    val frostBrush = remember(isDark, isFocused) {
-        val topAlpha = when {
-            isFocused && isDark -> 0.16f
-            isFocused -> 0.58f
-            isDark -> 0.10f
-            else -> 0.44f
-        }
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = topAlpha),
-                Color.White.copy(alpha = topAlpha * 0.6f)
-            )
-        )
-    }
 
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
+        GlassSurface(
             modifier = Modifier
                 .weight(1f)
-                .height(46.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.Transparent)
-                .border(
-                    width = if (isFocused) 1.2.dp else 0.9.dp,
-                    brush = rimBrush,
-                    shape = RoundedCornerShape(16.dp)
-                ),
+                .height(48.dp),
+            shape = CircleShape,
+            blurRadius = 16.dp,
+            highlighted = isFocused,
+            highlightColor = tokens.accentCyan,
+            borderWidth = if (isFocused) 1.3.dp else 1.dp,
+            shadowElevation = 6.dp,
             contentAlignment = Alignment.CenterStart
         ) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .blur(
-                        radius = 16.dp,
-                        edgeTreatment = BlurredEdgeTreatment.Rectangle
-                    )
-                    .background(frostBrush)
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Search",
-                    tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isFocused) tokens.accentCyan else tokens.textSecondary,
                     modifier = Modifier.size(19.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -131,77 +107,77 @@ fun IosSearchField(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { isFocused = it.isFocused }
-                            .then(if (inputTestTag != null) Modifier.testTag(inputTestTag) else Modifier)
-                    )
-                }
-
-                if (matchCount != null && query.isNotBlank()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = "$matchCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = query.isNotEmpty(),
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
-                                .clickable {
-                                    haptics.lightTap()
-                                    onQueryChange("")
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear search",
-                                tint = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.size(13.dp)
+                        if (query.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = tokens.textPrimary
+                            ),
+                            cursorBrush = SolidColor(tokens.accentCyan),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { isFocused = it.isFocused }
+                                .then(if (inputTestTag != null) Modifier.testTag(inputTestTag) else Modifier)
+                        )
+                    }
+
+                    if (matchCount != null && query.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = tokens.accentBlue.copy(alpha = 0.25f)
+                        ) {
+                            Text(
+                                text = "$matchCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = query.isNotEmpty(),
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.textSecondary.copy(alpha = 0.25f))
+                                    .clickable {
+                                        haptics.lightTap()
+                                        onQueryChange("")
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = tokens.textPrimary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
         AnimatedVisibility(
             visible = showCancelWhenActive && isActive,

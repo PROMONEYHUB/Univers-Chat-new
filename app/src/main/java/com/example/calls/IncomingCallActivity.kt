@@ -19,16 +19,19 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,20 +45,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,8 +72,16 @@ import com.example.MainActivity
 import com.example.data.model.CallSession
 import com.example.data.repository.CallSignalingRepository
 import com.example.notifications.NotificationHelper
+import com.example.ui.components.GlassSurface
+import com.example.ui.components.LiquidGlassMeshBackground
+import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.bouncyPressScale
+import com.example.ui.components.cinematicBreathing
+import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.AppTheme
+import com.example.ui.theme.IosGreen
+import com.example.ui.theme.IosRed
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -256,141 +268,266 @@ fun IncomingCallContent(
     onAccept: () -> Unit,
     onDecline: () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "ripple")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
+    val haptics = rememberIosHaptics()
+    val reduceMotion = LocalReduceMotion.current
+
+    val waveProgress = if (reduceMotion) {
+        0f
+    } else {
+        val rippleTransition = rememberInfiniteTransition(label = "incoming_ripple")
+        rippleTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2700, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "waveProgress"
+        ).value
+    }
+
+    val acceptHaloProgress = if (reduceMotion) {
+        0f
+    } else {
+        val haloTransition = rememberInfiniteTransition(label = "incoming_accept_halo")
+        haloTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "acceptHaloProgress"
+        ).value
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF0F172A),
-                        Color(0xFF020617)
-                    )
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(24.dp)
             .testTag("incoming_call_full_screen")
     ) {
+        LiquidGlassMeshBackground(modifier = Modifier.fillMaxSize())
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0x66000000),
+                            Color(0xB3000000)
+                        )
+                    )
+                )
+        )
+
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Pulsing Avatar Ring
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(170.dp)
-            ) {
-                Surface(
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (isVideoCall) "Incoming Video Call" else "Incoming Voice Call",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.88f)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                GlassSurface(
                     shape = CircleShape,
-                    color = Color(0x3338BDF8),
-                    modifier = Modifier
-                        .size(160.dp)
-                        .scale(pulseScale)
-                ) {}
-
-                UserAvatar(
-                    name = callerName,
-                    photoUrl = callerPhotoUrl,
-                    size = 120.dp,
-                    showPresence = false
-                )
+                    tintColor = Color(0xFF141418),
+                    tintAlpha = 0.56f,
+                    enableBlur = false,
+                    shadowElevation = 4.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "End-to-end encrypted",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f)
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
-
-            Text(
-                text = callerName,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp
-                ),
-                color = Color.White,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = if (isVideoCall) "Incoming Video Call..." else "Incoming Voice Call...",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color(0xFF94A3B8)
-            )
-        }
-
-        // Action Buttons Row (Decline & Accept)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 32.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Decline Button
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FilledIconButton(
-                    onClick = onDecline,
-                    modifier = Modifier
-                        .size(68.dp)
-                        .testTag("call_action_decline_incoming"),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Color(0xFFEF4444),
-                        contentColor = Color.White
-                    )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(220.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CallEnd,
-                        contentDescription = "Decline Call",
-                        modifier = Modifier.size(32.dp)
+                    if (!reduceMotion) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val baseRadius = 62.dp.toPx()
+                            val strokeWidthPx = 1.1.dp.toPx()
+                            for (i in 0..2) {
+                                val progress = (waveProgress + i / 3f) % 1f
+                                val ringRadius = baseRadius * (1f + progress * 0.72f)
+                                val ringAlpha = (1f - progress) * (1f - progress) * 0.26f
+                                drawCircle(
+                                    color = Color.White.copy(alpha = ringAlpha),
+                                    radius = ringRadius,
+                                    center = center,
+                                    style = Stroke(width = strokeWidthPx)
+                                )
+                            }
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.08f),
+                                        Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = baseRadius * 1.38f
+                                ),
+                                radius = baseRadius * 1.38f,
+                                center = center
+                            )
+                        }
+                    }
+
+                    UserAvatar(
+                        name = callerName,
+                        photoUrl = callerPhotoUrl,
+                        size = 120.dp,
+                        showPresence = false,
+                        showGlassRing = true,
+                        modifier = Modifier.cinematicBreathing(
+                            enabled = !reduceMotion,
+                            minScale = 0.985f,
+                            maxScale = 1.03f,
+                            durationMs = 2400
+                        )
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Decline",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF94A3B8)
-                )
-            }
 
-            // Accept Button
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FilledIconButton(
-                    onClick = onAccept,
-                    modifier = Modifier
-                        .size(68.dp)
-                        .testTag("call_action_accept_incoming"),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Color(0xFF22C55E),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (isVideoCall) Icons.Rounded.Videocam else Icons.Rounded.Call,
-                        contentDescription = "Accept Call",
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
                 Text(
-                    text = "Accept",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = callerName,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp
+                    ),
                     color = Color.White,
-                    fontWeight = FontWeight.SemiBold
+                    textAlign = TextAlign.Center
                 )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = "Ringing…",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White.copy(alpha = 0.72f)
+                )
+            }
+
+            // Action Buttons Row (Decline & Accept)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Decline Button
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier.size(84.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FilledIconButton(
+                            onClick = {
+                                haptics.impactMedium()
+                                onDecline()
+                            },
+                            modifier = Modifier
+                                .bouncyPressScale(0.92f)
+                                .size(68.dp)
+                                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                .testTag("call_action_decline_incoming"),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = IosRed,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CallEnd,
+                                contentDescription = "Decline Call",
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Decline",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                }
+
+                // Accept Button with pulsing halo
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier.size(84.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!reduceMotion) {
+                            Box(
+                                modifier = Modifier
+                                    .size(68.dp)
+                                    .graphicsLayer {
+                                        val s = 1f + acceptHaloProgress * 0.36f
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = (1f - acceptHaloProgress) * 0.55f
+                                    }
+                                    .border(2.dp, IosGreen, CircleShape)
+                            )
+                        }
+                        FilledIconButton(
+                            onClick = {
+                                haptics.success()
+                                onAccept()
+                            },
+                            modifier = Modifier
+                                .bouncyPressScale(0.92f)
+                                .size(68.dp)
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                .testTag("call_action_accept_incoming"),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = IosGreen,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(
+                                imageVector = if (isVideoCall) Icons.Rounded.Videocam else Icons.Rounded.Call,
+                                contentDescription = "Accept Call",
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Accept",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.94f),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

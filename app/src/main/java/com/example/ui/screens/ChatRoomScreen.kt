@@ -12,6 +12,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -113,6 +115,7 @@ import com.example.data.model.Conversation
 import com.example.data.model.Message
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.ImageUtils
 import com.example.ui.components.Motion
 import com.example.ui.components.UniversChatRoomSkeletonLoading
@@ -126,6 +129,8 @@ import com.example.ui.components.isSameCalendarDay
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.components.sharedChatAvatar
 import com.example.ui.components.sharedChatTitle
+import com.example.ui.components.verticalFadingEdge
+import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
 import com.example.ui.theme.LocalUniversAccent
 import com.example.ui.theme.TelegramGreen
@@ -356,6 +361,12 @@ fun ChatRoomScreen(
         }
     }
     var hasCompletedInitialScroll by remember(viewModel.conversationId) { mutableStateOf(false) }
+    val initialMessageKeys = remember(viewModel.conversationId) { mutableSetOf<String>() }
+    var hasCapturedInitialKeys by remember(viewModel.conversationId) { mutableStateOf(false) }
+    if (!hasCapturedInitialKeys && messagesState is UiState.Success) {
+        preparedRows.forEach { initialMessageKeys.add(it.key) }
+        hasCapturedInitialKeys = true
+    }
     val shouldLoadMore by remember(preparedRows.size, hasMoreMessages) {
         derivedStateOf {
             val firstVisible = listState.firstVisibleItemIndex
@@ -600,51 +611,47 @@ fun ChatRoomScreen(
         }
     }
 
-    val chatRoomBgColor = if (isDark) Color(0xFF0B0D12) else Color(0xFFF6F7F9)
-    val topBarSurfaceColor = if (isDark) Color(0xFF131720) else Color.White
-    val topBarBorderColor = if (isDark) Color(0xFF232A36) else Color(0xFFE5E7EB)
-    val headerTextColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
-    val headerActionBg = if (isDark) Color(0xFF1A202C) else Color(0xFFF1F5F9)
-    val headerActionTint = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
+    val tokens = LocalGlassTokens.current
+    val headerTextColor = tokens.textPrimary
+    val headerActionTint = tokens.textPrimary
 
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .iosSwipeBack(enabled = showBackButton, onBack = onBack),
-        containerColor = chatRoomBgColor,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(chatRoomBgColor)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             ) {
-                // Clean elevated top app bar
-                Surface(
-                    color = topBarSurfaceColor,
+                // Floating Liquid Glass top bar
+                GlassSurface(
+                    shape = RoundedCornerShape(28.dp),
+                    blurRadius = 20.dp,
+                    shadowElevation = 12.dp,
+                    contentPadding = PaddingValues(
+                        start = if (showBackButton) 4.dp else 14.dp,
+                        end = 8.dp,
+                        top = 6.dp,
+                        bottom = 6.dp
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding(),
-                    shadowElevation = if (isDark) 0.dp else 1.dp
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = if (showBackButton) 4.dp else 16.dp,
-                                    end = 8.dp,
-                                    top = 6.dp,
-                                    bottom = 6.dp
-                                ),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         if (showBackButton) {
                             IconButton(
                                 onClick = {
@@ -686,7 +693,8 @@ fun ChatRoomScreen(
                                     isGroup = isGroup,
                                     isSavedMessages = isSelfChat,
                                     showPresence = !isGroup && !isSelfChat && otherProfile != null,
-                                    isOnline = isOtherOnline
+                                    isOnline = isOtherOnline,
+                                    showGlassRing = true
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
@@ -710,9 +718,9 @@ fun ChatRoomScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = when {
                                         isConnectingColdStart -> Color(0xFFF59E0B)
-                                        typingHeaderSubtitle != null -> Color(0xFF5B7FFF)
-                                        isOtherOnline -> Color(0xFF22C55E)
-                                        else -> if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                                        typingHeaderSubtitle != null -> tokens.accentCyan
+                                        isOtherOnline -> tokens.successGreen
+                                        else -> tokens.textSecondary
                                     },
                                     fontWeight = if (isConnectingColdStart || typingHeaderSubtitle != null || isOtherOnline) FontWeight.Medium else FontWeight.Normal,
                                     maxLines = 1,
@@ -722,63 +730,49 @@ fun ChatRoomScreen(
                         }
 
                         if (canCallInThread) {
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Box(
+                            Spacer(modifier = Modifier.width(4.dp))
+                            GlassSurface(
+                                shape = CircleShape,
+                                enableBlur = false,
+                                pressScale = 0.90f,
+                                onClick = {
+                                    haptics.lightTap()
+                                    triggerCall(true)
+                                },
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .bouncyPressScale(0.90f)
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        haptics.lightTap()
-                                        triggerCall(true)
-                                    }
+                                    .size(40.dp)
                                     .testTag("video_call_button")
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(headerActionBg)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Videocam,
-                                        contentDescription = "Video call",
-                                        tint = headerActionTint,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Videocam,
+                                    contentDescription = "Video call",
+                                    tint = headerActionTint,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
 
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
 
-                            Box(
+                            GlassSurface(
+                                shape = CircleShape,
+                                enableBlur = false,
+                                pressScale = 0.90f,
+                                onClick = {
+                                    haptics.lightTap()
+                                    triggerCall(false)
+                                },
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .bouncyPressScale(0.90f)
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        haptics.lightTap()
-                                        triggerCall(false)
-                                    }
+                                    .size(40.dp)
                                     .testTag("voice_call_button")
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(headerActionBg)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AddIcCall,
-                                        contentDescription = "Voice call",
-                                        tint = headerActionTint,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.AddIcCall,
+                                    contentDescription = "Voice call",
+                                    tint = headerActionTint,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
 
@@ -863,12 +857,7 @@ fun ChatRoomScreen(
                             }
                         }
                     }
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = topBarBorderColor
-                    )
                 }
-            }
                 AnimatedVisibility(visible = showSearchBar) {
                     ChatRoomSearchBar(
                         query = inChatSearchQuery,
@@ -881,22 +870,30 @@ fun ChatRoomScreen(
                     )
                 }
 
-                if (conversation != null && !conversation.pinnedMessageId.isNullOrBlank()) {
-                    PinnedMessageBanner(
-                        senderName = conversation.pinnedMessageSenderName.orEmpty(),
-                        preview = conversation.pinnedMessagePreview.orEmpty(),
-                        onJumpToPinned = {
-                            val idx = filteredMessages.indexOfFirst { it.id == conversation.pinnedMessageId }
-                            if (idx >= 0) {
-                                scope.launch { listState.animateScrollToItem(idx) }
-                            } else {
-                                Toast.makeText(context, "Pinned message is not in current view.", Toast.LENGTH_SHORT).show()
+                AnimatedVisibility(
+                    visible = conversation != null && !conversation.pinnedMessageId.isNullOrBlank(),
+                    enter = fadeIn(tween(180, easing = UniversMotion.FluidOutEasing)) +
+                        expandVertically(tween(220, easing = UniversMotion.FluidOutEasing)),
+                    exit = fadeOut(tween(140)) +
+                        shrinkVertically(tween(180, easing = UniversMotion.FluidOutEasing))
+                ) {
+                    if (conversation != null && !conversation.pinnedMessageId.isNullOrBlank()) {
+                        PinnedMessageBanner(
+                            senderName = conversation.pinnedMessageSenderName.orEmpty(),
+                            preview = conversation.pinnedMessagePreview.orEmpty(),
+                            onJumpToPinned = {
+                                val idx = filteredMessages.indexOfFirst { it.id == conversation.pinnedMessageId }
+                                if (idx >= 0) {
+                                    scope.launch { listState.animateScrollToItem(idx) }
+                                } else {
+                                    Toast.makeText(context, "Pinned message is not in current view.", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onUnpin = {
+                                viewModel.pinOrUnpinMessage(conversation, null)
                             }
-                        },
-                        onUnpin = {
-                            viewModel.pinOrUnpinMessage(conversation, null)
-                        }
-                    )
+                        )
+                    }
                 }
 
                 AnimatedVisibility(visible = errorBanner != null) {
@@ -982,6 +979,8 @@ fun ChatRoomScreen(
                                     isGroup = isGroup,
                                     currentUserId = viewModel.currentUserId,
                                     voicePlaybackState = voicePlaybackState,
+                                    initialMessageKeys = initialMessageKeys,
+                                    hasCapturedInitialKeys = hasCapturedInitialKeys,
                                     onSelectMessageForActions = { selectedMessageForActions = it },
                                     onToggleReaction = { msg, emoji -> viewModel.toggleReaction(msg, emoji) },
                                     onInspectReactions = { reactionDetailsMessageId = it },
@@ -1005,8 +1004,10 @@ fun ChatRoomScreen(
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = floatingDateLabel != null,
-                        enter = fadeIn(tween(150, easing = UniversMotion.FluidOutEasing)),
-                        exit = fadeOut(tween(180, easing = UniversMotion.SoftInOutEasing)),
+                        enter = fadeIn(tween(150, easing = UniversMotion.FluidOutEasing)) +
+                            scaleIn(initialScale = 0.88f, animationSpec = Motion.SnappyFloat),
+                        exit = fadeOut(tween(180, easing = UniversMotion.SoftInOutEasing)) +
+                            scaleOut(targetScale = 0.90f, animationSpec = tween(160)),
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 6.dp)
@@ -1058,23 +1059,16 @@ fun ChatRoomScreen(
                     exit = fadeOut(tween(120)) +
                         shrinkVertically(tween(160, easing = UniversMotion.FluidOutEasing))
                 ) {
-                    val replyShape = RoundedCornerShape(20.dp)
-                    Surface(
-                        shape = replyShape,
-                        color = Color(0xFF151923),
+                    GlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        blurRadius = 18.dp,
+                        contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .border(
-                                width = 0.7.dp,
-                                color = Color.White.copy(alpha = 0.06f),
-                                shape = replyShape
-                            )
                     ) {
                         Row(
-                            modifier = Modifier
-                                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
-                                .height(IntrinsicSize.Min),
+                            modifier = Modifier.height(IntrinsicSize.Min),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -1082,7 +1076,7 @@ fun ChatRoomScreen(
                                     .width(3.dp)
                                     .fillMaxHeight()
                                     .clip(CircleShape)
-                                    .background(Color(0xFF4B8BF5))
+                                    .background(tokens.accentCyan)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -1094,12 +1088,12 @@ fun ChatRoomScreen(
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF5D7BE8)
+                                    color = tokens.accentCyan
                                 )
                                 Text(
                                     text = bannerTarget?.text?.ifBlank { "Photo / Voice / Poll" }.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF9EA7B8),
+                                    color = tokens.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1115,7 +1109,7 @@ fun ChatRoomScreen(
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = "Cancel reply or edit",
-                                    tint = Color(0xFF8C95A6)
+                                    tint = tokens.textSecondary
                                 )
                             }
                         }
@@ -1567,6 +1561,8 @@ private fun ChatRoomMessageList(
     isGroup: Boolean,
     currentUserId: String,
     voicePlaybackState: VoicePlaybackState,
+    initialMessageKeys: Set<String>,
+    hasCapturedInitialKeys: Boolean,
     onSelectMessageForActions: (Message) -> Unit,
     onToggleReaction: (Message, String) -> Unit,
     onInspectReactions: (String) -> Unit,
@@ -1577,8 +1573,10 @@ private fun ChatRoomMessageList(
 ) {
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(vertical = 10.dp),
-        modifier = modifier.fillMaxSize()
+        contentPadding = PaddingValues(top = 12.dp, bottom = 14.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .verticalFadingEdge(topFadeHeight = 14.dp, bottomFadeHeight = 14.dp)
     ) {
         items(
             items = preparedRows,
@@ -1586,11 +1584,12 @@ private fun ChatRoomMessageList(
             contentType = { row -> row.contentType }
         ) { row ->
             val msg = row.originalMessage
+            val shouldAnimateEntrance = hasCapturedInitialKeys && row.key !in initialMessageKeys
             Column(
                 modifier = Modifier.animateItem(
                     fadeInSpec = Motion.fastTween(),
                     fadeOutSpec = Motion.fastTween(),
-                    placementSpec = null
+                    placementSpec = Motion.defaultSpring()
                 )
             ) {
                 if (row.showDayHeader) {
@@ -1618,7 +1617,8 @@ private fun ChatRoomMessageList(
                     onVotePoll = { optionIdx -> onVotePoll(msg, optionIdx) },
                     onOpenImage = { bmp -> onOpenImage(bmp, msg.senderName, msg.text) },
                     voicePlaybackState = bubblePlaybackState,
-                    onToggleVoicePlayback = onToggleVoicePlayback
+                    onToggleVoicePlayback = onToggleVoicePlayback,
+                    animateEntrance = shouldAnimateEntrance
                 )
             }
         }

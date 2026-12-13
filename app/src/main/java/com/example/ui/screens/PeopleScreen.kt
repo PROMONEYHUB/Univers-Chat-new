@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,27 +20,24 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.Videocam
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,16 +45,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.IosSearchField
 import com.example.ui.components.Motion
-import com.example.ui.components.UniversMotion
 import com.example.ui.components.UniversPeopleSkeletonLoading
 import com.example.ui.components.UserAvatar
-import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.components.staggeredEntrance
-import com.example.ui.theme.LocalIsTelegramDark
-import com.example.ui.theme.TelegramGreen
+import com.example.ui.components.verticalFadingEdge
+import com.example.ui.theme.LocalGlassTokens
 
 @Composable
 fun PeopleScreen(
@@ -83,7 +76,7 @@ fun PeopleScreen(
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val isDark = LocalIsTelegramDark.current
+    val tokens = LocalGlassTokens.current
     val allPeople = (peopleState as? UiState.Success)?.data.orEmpty()
     val visibleContactIds = remember(connectedUserIds, matchedContactUserIds) {
         connectedUserIds + matchedContactUserIds
@@ -110,58 +103,62 @@ fun PeopleScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding()
+                    .padding(top = 6.dp)
             ) {
-                Row(
+                GlassSurface(
+                    shape = RoundedCornerShape(28.dp),
+                    blurRadius = 20.dp,
+                    shadowElevation = 12.dp,
+                    contentPadding = PaddingValues(
+                        start = if (showBackButton) 6.dp else 18.dp,
+                        end = 16.dp,
+                        top = 10.dp,
+                        bottom = 10.dp
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(
-                            start = if (showBackButton) 6.dp else 18.dp,
-                            end = 16.dp,
-                            top = 10.dp,
-                            bottom = 8.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 14.dp)
                 ) {
-                    if (showBackButton) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("contacts_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onBackground
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (showBackButton) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag("contacts_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = tokens.textPrimary
+                                )
+                            }
                         }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Contacts",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        if (contactCount > 0) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "$contactCount contact${if (contactCount == 1) "" else "s"}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Contacts",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary
                             )
+                            if (contactCount > 0) {
+                                Text(
+                                    text = "$contactCount contact${if (contactCount == 1) "" else "s"}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.textSecondary
+                                )
+                            }
                         }
                     }
                 }
-                HorizontalDivider(
-                    thickness = 0.6.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.5f else 0.7f)
-                )
             }
         }
     ) { innerPadding ->
@@ -175,7 +172,7 @@ fun PeopleScreen(
                 onQueryChange = onSearchQueryChange,
                 placeholder = "Search by @username or name",
                 inputTestTag = "people_search_input",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
 
             when (peopleState) {
@@ -247,8 +244,10 @@ fun PeopleScreen(
                     val listState = rememberLazyListState()
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 32.dp),
-                        modifier = Modifier.fillMaxSize()
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 122.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalFadingEdge(topFadeHeight = 10.dp, bottomFadeHeight = 28.dp)
                     ) {
                         // Show subtle inline sync strip ONLY when contacts exist (avoids duplicating with empty state)
                         if (!hasContactsPermission && trimmedQuery.isEmpty() && hasAnyContacts) {
@@ -435,40 +434,48 @@ fun PeopleScreen(
 
                             if (connectedMatches.isEmpty() && directoryMatches.isEmpty()) {
                                 item(key = "empty_search_people", contentType = "empty_state") {
-                                    Column(
+                                    GlassSurface(
+                                        shape = RoundedCornerShape(28.dp),
+                                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 28.dp, vertical = 48.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
+                                            .padding(horizontal = 18.dp, vertical = 24.dp)
                                     ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            modifier = Modifier.size(56.dp)
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
+                                            GlassSurface(
+                                                shape = CircleShape,
+                                                enableBlur = false,
+                                                highlighted = true,
+                                                highlightColor = tokens.accentCyan,
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.size(58.dp)
+                                            ) {
                                                 Icon(
                                                     imageVector = Icons.Outlined.PersonSearch,
                                                     contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    tint = tokens.accentCyan,
                                                     modifier = Modifier.size(26.dp)
                                                 )
                                             }
+                                            Spacer(modifier = Modifier.height(14.dp))
+                                            Text(
+                                                text = "No results for \"$trimmedQuery\"",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = tokens.textPrimary,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = "Check the spelling or search by exact @username.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = tokens.textSecondary,
+                                                textAlign = TextAlign.Center
+                                            )
                                         }
-                                        Spacer(modifier = Modifier.height(14.dp))
-                                        Text(
-                                            text = "No results for \"$trimmedQuery\"",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = "Check the spelling or search by exact @username.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center
-                                        )
                                     }
                                 }
                             }
@@ -482,12 +489,13 @@ fun PeopleScreen(
 
 @Composable
 private fun ContactsSectionLabel(text: String) {
+    val tokens = LocalGlassTokens.current
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
+        color = tokens.textSecondary,
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
     )
 }
 
@@ -496,19 +504,27 @@ private fun SyncContactsInlineRow(
     isSyncing: Boolean,
     onSyncClick: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val tokens = LocalGlassTokens.current
+    GlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        highlighted = true,
+        highlightColor = tokens.accentCyan,
+        pressScale = 0.97f,
+        onClick = if (!isSyncing) onSyncClick else null,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .testTag("sync_contacts_cta_button")
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = !isSyncing, onClick = onSyncClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .testTag("sync_contacts_cta_button"),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Outlined.Contacts,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = tokens.accentCyan,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(14.dp))
@@ -517,16 +533,17 @@ private fun SyncContactsInlineRow(
                     text = "Sync phone contacts",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = tokens.textPrimary
                 )
                 Text(
                     text = "See who you know on Univers Chat",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = tokens.textSecondary
                 )
             }
             if (isSyncing) {
                 CircularProgressIndicator(
+                    color = tokens.accentCyan,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(18.dp)
                 )
@@ -535,15 +552,11 @@ private fun SyncContactsInlineRow(
                     Text(
                         text = "Sync",
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = tokens.accentCyan
                     )
                 }
             }
         }
-        HorizontalDivider(
-            thickness = 0.6.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
     }
 }
 
@@ -553,66 +566,83 @@ private fun PrivateContactsEmptyState(
     isSyncing: Boolean = false,
     onRequestContactsSync: () -> Unit = {}
 ) {
-    Column(
+    val tokens = LocalGlassTokens.current
+    GlassSurface(
+        shape = RoundedCornerShape(28.dp),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 28.dp, vertical = 56.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 18.dp, vertical = 24.dp)
     ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.size(60.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            GlassSurface(
+                shape = CircleShape,
+                enableBlur = false,
+                highlighted = true,
+                highlightColor = tokens.accentCyan,
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(62.dp)
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Contacts,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = tokens.accentCyan,
                     modifier = Modifier.size(26.dp)
                 )
             }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = if (hasContactsPermission) "No contacts on Univers Chat yet" else "Find your contacts",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = if (hasContactsPermission) {
-                "Contacts are synced. Search by @username above to message anyone directly."
-            } else {
-                "Sync your phone contacts to see who is already here, or search by @username above."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        if (!hasContactsPermission) {
-            Spacer(modifier = Modifier.height(20.dp))
-            Button(
-                onClick = onRequestContactsSync,
-                enabled = !isSyncing,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.onBackground,
-                    contentColor = MaterialTheme.colorScheme.background
-                ),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("sync_contacts_cta_button")
-            ) {
-                if (isSyncing) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.background,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = if (hasContactsPermission) "No contacts on Univers Chat yet" else "Find your contacts",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (hasContactsPermission) {
+                    "Contacts are synced. Search by @username above to message anyone directly."
                 } else {
-                    Text("Sync contacts", fontWeight = FontWeight.SemiBold)
+                    "Sync your phone contacts to see who is already here, or search by @username above."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary,
+                textAlign = TextAlign.Center
+            )
+            if (!hasContactsPermission) {
+                Spacer(modifier = Modifier.height(20.dp))
+                GlassSurface(
+                    shape = CircleShape,
+                    tintColor = tokens.accentBlue,
+                    tintAlpha = if (tokens.isDark) 0.34f else 0.78f,
+                    highlighted = true,
+                    highlightColor = tokens.accentCyan,
+                    enableBlur = false,
+                    pressScale = 0.96f,
+                    enabled = !isSyncing,
+                    onClick = onRequestContactsSync,
+                    contentAlignment = Alignment.Center,
+                    contentPadding = PaddingValues(horizontal = 24.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("sync_contacts_cta_button")
+                ) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "Sync contacts",
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
                 }
             }
         }
@@ -631,7 +661,7 @@ private fun ContactListRow(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
-    val isDark = LocalIsTelegramDark.current
+    val tokens = LocalGlassTokens.current
     val isOnline = profile.isCurrentlyOnline()
     val subtitleLine = remember(isOnline, profile.lastSeenAt, profile.handle, phonebookLabel, profile.displayName) {
         val statusText = profile.formatLastSeenText()
@@ -648,19 +678,23 @@ private fun ContactListRow(
         }
     }
 
-    Column(
+    GlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        blurRadius = 14.dp,
+        shadowElevation = 6.dp,
+        pressScale = 0.97f,
+        onClick = {
+            haptics.lightTap()
+            onRowClick()
+        },
+        contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clickable {
-                haptics.lightTap()
-                onRowClick()
-            }
+            .padding(horizontal = 14.dp, vertical = 4.dp)
             .testTag("contact_profile_${profile.userId}")
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(
@@ -669,24 +703,25 @@ private fun ContactListRow(
                 size = 46.dp,
                 showPresence = true,
                 isOnline = isOnline,
-                showStoryRing = false
+                showStoryRing = false,
+                showGlassRing = true
             )
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = profile.displayName,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitleLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isOnline) TelegramGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isOnline) tokens.successGreen else tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -706,7 +741,7 @@ private fun ContactListRow(
                     Icon(
                         imageVector = Icons.Outlined.Call,
                         contentDescription = "Voice call ${profile.displayName}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = tokens.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -721,7 +756,7 @@ private fun ContactListRow(
                     Icon(
                         imageVector = Icons.Outlined.Videocam,
                         contentDescription = "Video call ${profile.displayName}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = tokens.textSecondary,
                         modifier = Modifier.size(21.dp)
                     )
                 }
@@ -736,19 +771,11 @@ private fun ContactListRow(
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.Chat,
                         contentDescription = "Message ${profile.displayName}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = tokens.accentCyan,
                         modifier = Modifier.size(20.dp)
                     )
                 }
             }
-        }
-
-        if (showDivider) {
-            HorizontalDivider(
-                thickness = 0.55.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.72f),
-                modifier = Modifier.padding(start = 76.dp, end = 16.dp)
-            )
         }
     }
 }

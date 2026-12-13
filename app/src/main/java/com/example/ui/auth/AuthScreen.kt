@@ -68,11 +68,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.CheckCircle
 import com.example.BuildConfig
 import com.example.FirebaseBootstrap
 import com.example.data.repository.MessagingRepository
 import com.example.notifications.FcmTokenManager
-import com.google.firebase.auth.FirebaseAuthException
+import com.example.ui.components.GlassSurface
+import com.example.ui.components.LiquidGlassScreenHost
+import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.Motion
+import com.example.ui.components.rememberMotionHaptics
+import com.example.ui.theme.LocalGlassTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -233,8 +242,9 @@ fun AuthScreen(
                     err is java.net.SocketTimeoutException ->
                         "Can't reach the server."
 
-                    msg.contains("Sign-in failed", ignoreCase = true) ||
-                    err is com.google.firebase.auth.FirebaseAuthException -> {
+                    msg.equals("Sign-in failed, please retry.", ignoreCase = true) ||
+                    err is com.google.firebase.auth.FirebaseAuthException ||
+                    err.cause is com.google.firebase.auth.FirebaseAuthException -> {
                         android.util.Log.e("AuthScreen", "Firebase failure during verification: ${err.message}", err)
                         "Sign-in failed, please retry."
                     }
@@ -288,22 +298,25 @@ fun AuthScreen(
     val isPhoneValid = isValidE164PhoneNumber(formattedCandidate)
     val isSignUpValid = nameInput.trim().isNotBlank() && isPhoneValid
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(ModernAuthTokens.Background)
+    LiquidGlassScreenHost(
+        modifier = modifier.fillMaxSize()
     ) {
+        val reduceMotion = LocalReduceMotion.current
         AnimatedContent(
             targetState = stage,
             transitionSpec = {
-                val forward = targetState.ordinal > initialState.ordinal
-                (slideInHorizontally(
-                    animationSpec = tween(280, easing = FastOutSlowInEasing),
-                    initialOffsetX = { if (forward) (it * 0.25f).toInt() else -(it * 0.25f).toInt() }
-                ) + fadeIn(tween(220))) togetherWith (slideOutHorizontally(
-                    animationSpec = tween(240, easing = FastOutSlowInEasing),
-                    targetOffsetX = { if (forward) -(it * 0.20f).toInt() else (it * 0.20f).toInt() }
-                ) + fadeOut(tween(180)))
+                if (reduceMotion) {
+                    fadeIn(Motion.fastTween()) togetherWith fadeOut(Motion.fastTween())
+                } else {
+                    val forward = targetState.ordinal > initialState.ordinal
+                    (slideInHorizontally(
+                        animationSpec = tween(280, easing = FastOutSlowInEasing),
+                        initialOffsetX = { if (forward) (it * 0.22f).toInt() else -(it * 0.22f).toInt() }
+                    ) + fadeIn(tween(220))) togetherWith (slideOutHorizontally(
+                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                        targetOffsetX = { if (forward) -(it * 0.18f).toInt() else (it * 0.18f).toInt() }
+                    ) + fadeOut(tween(180)))
+                }
             },
             label = "auth_screen_stage_transition"
         ) { activeStage ->
@@ -406,9 +419,7 @@ fun AuthScreen(
 }
 
 /**
- * 1. Sign In Screen
- * Title "Welcome back", one-line subtitle, rounded phone field with country chip,
- * 56dp blue gradient button, footer "New here? Create account".
+ * 1. Sign In Screen — Centered floating Liquid Glass card over animated mesh gradient.
  */
 @Composable
 fun ModernSignInScreen(
@@ -424,10 +435,10 @@ fun ModernSignInScreen(
     onNavigateSignUp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val reducedMotion = remember { isSystemReducedMotion(context) }
+    val tokens = LocalGlassTokens.current
+    val haptics = rememberMotionHaptics()
+    val reducedMotion = LocalReduceMotion.current
 
-    // Staggered entrance animation
     val animProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (!reducedMotion) {
@@ -438,137 +449,128 @@ fun ModernSignInScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ModernAuthTokens.HorizontalPadding),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // Logo Header (Title & Subtitle with soft ambient blue glow)
-            UniversLogoHeader(
-                title = "Welcome back",
-                subtitle = "Enter your phone number to sign in to your account.",
-                modifier = Modifier.graphicsLayer {
-                    val p = animProgress.value
-                    alpha = p
-                    translationY = (1f - p) * 16.dp.toPx()
-                }
-            )
-
-            Spacer(modifier = Modifier.height(36.dp))
-
-            // Phone Field with Country Chip
-            UniversPhoneField(
-                phoneInput = phoneInput,
-                onPhoneInputChange = onPhoneInputChange,
-                selectedCountry = selectedCountry,
-                onCountryClick = onCountryClick,
-                enabled = !isPhoneLoading,
-                modifier = Modifier.graphicsLayer {
-                    val p = (animProgress.value * 1.15f).coerceIn(0f, 1f)
-                    alpha = p
-                    translationY = (1f - p) * 16.dp.toPx()
-                }
-            )
-
-            // Reserved space for inline error so layout does not shift
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 26.dp)
-                    .padding(top = 6.dp, start = 4.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage,
-                        color = ModernAuthTokens.Error,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            // Slow server hint (>3 seconds)
-            if (isServerWakingUp) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp, start = 4.dp)
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        color = ModernAuthTokens.PrimaryBlue,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Waking up the server, this can take up to a minute...",
-                        color = ModernAuthTokens.TextSecondary,
-                        fontSize = 14.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Primary 56dp Blue Gradient Button
-            UniversPrimaryButton(
-                text = "Continue",
-                onClick = onContinue,
-                enabled = isPhoneValid && !isPhoneLoading,
-                isLoading = isPhoneLoading,
-                testTag = "sign_in_continue_button",
-                modifier = Modifier.graphicsLayer {
-                    val p = (animProgress.value * 1.25f).coerceIn(0f, 1f)
-                    alpha = p
-                    translationY = (1f - p) * 16.dp.toPx()
-                }
-            )
-        }
-
-        // Footer: "New here? Create account"
-        Row(
+        GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 24.dp, top = 20.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+                .widthIn(max = 460.dp)
+                .graphicsLayer {
+                    val p = animProgress.value
+                    alpha = p
+                    translationY = (1f - p) * 20.dp.toPx()
+                },
+            shape = RoundedCornerShape(30.dp),
+            blurRadius = 20.dp,
+            shadowElevation = 20.dp,
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 28.dp)
         ) {
-            Text(
-                text = "New here? ",
-                color = ModernAuthTokens.TextSecondary,
-                fontSize = 15.sp
-            )
-            Text(
-                text = "Create account",
-                color = ModernAuthTokens.PrimaryBlue,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(onClick = onNavigateSignUp)
-                    .padding(vertical = 4.dp)
-                    .testTag("nav_to_sign_up_button")
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                UniversLogoHeader(
+                    title = "Welcome back",
+                    subtitle = "Enter your phone number to sign in to your account."
+                )
+
+                Spacer(modifier = Modifier.height(28.dp))
+
+                UniversPhoneField(
+                    phoneInput = phoneInput,
+                    onPhoneInputChange = onPhoneInputChange,
+                    selectedCountry = selectedCountry,
+                    onCountryClick = onCountryClick,
+                    enabled = !isPhoneLoading
+                )
+
+                // Reserved space for inline error so layout does not shift
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 26.dp)
+                        .padding(top = 6.dp, start = 6.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage,
+                            color = tokens.errorRed,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                if (isServerWakingUp) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp, start = 4.dp)
+                    ) {
+                        GlassLoadingRing(size = 15.dp, ringColor = tokens.accentCyan, strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Waking up the server, this can take up to a minute...",
+                            color = tokens.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                UniversPrimaryButton(
+                    text = "Continue",
+                    onClick = onContinue,
+                    enabled = isPhoneValid && !isPhoneLoading,
+                    isLoading = isPhoneLoading,
+                    testTag = "sign_in_continue_button"
+                )
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "New here? ",
+                        color = tokens.textSecondary,
+                        fontSize = 14.5.sp
+                    )
+                    Text(
+                        text = "Create account",
+                        color = tokens.accentCyan,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.light()
+                                onNavigateSignUp()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("nav_to_sign_up_button")
+                    )
+                }
+            }
         }
     }
 }
 
 /**
- * 2. Sign Up Screen
- * Title "Create your account", one-line subtitle, name field, rounded phone field with country chip,
- * 56dp blue gradient button, footer "Already have an account? Sign in".
+ * 2. Sign Up Screen — Centered floating Liquid Glass card with name & phone glass pills.
  */
 @Composable
 fun ModernSignUpScreen(
@@ -586,10 +588,10 @@ fun ModernSignUpScreen(
     onNavigateSignIn: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val reducedMotion = remember { isSystemReducedMotion(context) }
+    val tokens = LocalGlassTokens.current
+    val haptics = rememberMotionHaptics()
+    val reducedMotion = LocalReduceMotion.current
 
-    // Staggered entrance animation
     val animProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (!reducedMotion) {
@@ -600,169 +602,151 @@ fun ModernSignUpScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ModernAuthTokens.HorizontalPadding),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // Logo Header
-            UniversLogoHeader(
-                title = "Create your account",
-                subtitle = "Enter your name and phone number to get started.",
-                modifier = Modifier.graphicsLayer {
-                    val p = animProgress.value
-                    alpha = p
-                    translationY = (1f - p) * 16.dp.toPx()
-                }
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // Name Field
-            UniversInputField(
-                value = nameInput,
-                onValueChange = onNameInputChange,
-                placeholder = "Full name",
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = ModernAuthTokens.TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Words,
-                    imeAction = ImeAction.Next
-                ),
-                enabled = !isPhoneLoading,
-                testTag = "sign_up_name_input",
-                modifier = Modifier.graphicsLayer {
-                    val p = (animProgress.value * 1.10f).coerceIn(0f, 1f)
-                    alpha = p
-                    translationY = (1f - p) * 16.dp.toPx()
-                }
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Phone Field
-            UniversPhoneField(
-                phoneInput = phoneInput,
-                onPhoneInputChange = onPhoneInputChange,
-                selectedCountry = selectedCountry,
-                onCountryClick = onCountryClick,
-                enabled = !isPhoneLoading,
-                testTag = "sign_up_phone_input",
-                modifier = Modifier.graphicsLayer {
-                    val p = (animProgress.value * 1.20f).coerceIn(0f, 1f)
-                    alpha = p
-                    translationY = (1f - p) * 16.dp.toPx()
-                }
-            )
-
-            // Reserved space for inline error so layout does not shift
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 26.dp)
-                    .padding(top = 6.dp, start = 4.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage,
-                        color = ModernAuthTokens.Error,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            // Slow server hint (>3 seconds)
-            if (isServerWakingUp) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp, start = 4.dp)
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        color = ModernAuthTokens.PrimaryBlue,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Waking up the server, this can take up to a minute...",
-                        color = ModernAuthTokens.TextSecondary,
-                        fontSize = 14.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Primary 56dp Blue Gradient Button
-            UniversPrimaryButton(
-                text = "Continue",
-                onClick = onContinue,
-                enabled = isSignUpValid && !isPhoneLoading,
-                isLoading = isPhoneLoading,
-                testTag = "sign_up_continue_button",
-                modifier = Modifier.graphicsLayer {
-                    val p = (animProgress.value * 1.30f).coerceIn(0f, 1f)
-                    alpha = p
-                    translationY = (1f - p) * 16.dp.toPx()
-                }
-            )
-        }
-
-        // Footer: "Already have an account? Sign in"
-        Row(
+        GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 24.dp, top = 20.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+                .widthIn(max = 460.dp)
+                .graphicsLayer {
+                    val p = animProgress.value
+                    alpha = p
+                    translationY = (1f - p) * 20.dp.toPx()
+                },
+            shape = RoundedCornerShape(30.dp),
+            blurRadius = 20.dp,
+            shadowElevation = 20.dp,
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 28.dp)
         ) {
-            Text(
-                text = "Already have an account? ",
-                color = ModernAuthTokens.TextSecondary,
-                fontSize = 15.sp
-            )
-            Text(
-                text = "Sign in",
-                color = ModernAuthTokens.PrimaryBlue,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(onClick = onNavigateSignIn)
-                    .padding(vertical = 4.dp)
-                    .testTag("nav_to_sign_in_button")
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                UniversLogoHeader(
+                    title = "Create your account",
+                    subtitle = "Enter your name and phone number to get started."
+                )
+
+                Spacer(modifier = Modifier.height(26.dp))
+
+                UniversInputField(
+                    value = nameInput,
+                    onValueChange = onNameInputChange,
+                    placeholder = "Full name",
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = tokens.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Next
+                    ),
+                    enabled = !isPhoneLoading,
+                    testTag = "sign_up_name_input"
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                UniversPhoneField(
+                    phoneInput = phoneInput,
+                    onPhoneInputChange = onPhoneInputChange,
+                    selectedCountry = selectedCountry,
+                    onCountryClick = onCountryClick,
+                    enabled = !isPhoneLoading,
+                    testTag = "sign_up_phone_input"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 26.dp)
+                        .padding(top = 6.dp, start = 6.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage,
+                            color = tokens.errorRed,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                if (isServerWakingUp) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp, start = 4.dp)
+                    ) {
+                        GlassLoadingRing(size = 15.dp, ringColor = tokens.accentCyan, strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Waking up the server, this can take up to a minute...",
+                            color = tokens.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                UniversPrimaryButton(
+                    text = "Continue",
+                    onClick = onContinue,
+                    enabled = isSignUpValid && !isPhoneLoading,
+                    isLoading = isPhoneLoading,
+                    testTag = "sign_up_continue_button"
+                )
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Already have an account? ",
+                        color = tokens.textSecondary,
+                        fontSize = 14.5.sp
+                    )
+                    Text(
+                        text = "Sign in",
+                        color = tokens.accentCyan,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.light()
+                                onNavigateSignIn()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("nav_to_sign_in_button")
+                    )
+                }
+            }
         }
     }
 }
 
 /**
- * 3. Verify OTP Screen
- * Title "Enter the code". Subtitle with formatted phone number and inline "Change number".
- * Six 48x56dp boxes with pop on typing, active blue border glow and cursor, paste support,
- * auto-submit on 6th digit, shimmer/spinner during verification, inline "Incorrect code. Try again."
- * (space reserved so no layout shift), countdown "Resend code in 0:39" -> "Resend code",
- * and Toss success sequence.
+ * 3. Verify OTP Screen — Centered Liquid Glass card, 6 glass boxes with wave ripple,
+ * small glass loading ring, red shake glow, sequential green success wave & cross-fade.
  */
 @Composable
 fun ModernVerifyOtpScreen(
@@ -779,10 +763,10 @@ fun ModernVerifyOtpScreen(
     onDemoLogin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val reducedMotion = remember { isSystemReducedMotion(context) }
+    val tokens = LocalGlassTokens.current
+    val haptics = rememberMotionHaptics()
+    val reducedMotion = LocalReduceMotion.current
 
-    // Staggered entrance animation
     val animProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (!reducedMotion) {
@@ -793,28 +777,36 @@ fun ModernVerifyOtpScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                alpha = otpAnimationController.crossFadeOutAlpha.value
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ModernAuthTokens.HorizontalPadding),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Top Header: Back navigation & Title/Subtitle
-            Column(
-                modifier = Modifier.graphicsLayer {
+        GlassSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .graphicsLayer {
                     val p = animProgress.value
-                    alpha = p * otpAnimationController.surroundingUiAlpha.value
-                    translationY = (1f - p) * 16.dp.toPx()
-                }
+                    alpha = p
+                    translationY = (1f - p) * 20.dp.toPx()
+                },
+            shape = RoundedCornerShape(30.dp),
+            blurRadius = 20.dp,
+            shadowElevation = 20.dp,
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 26.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 UniversLogoHeader(
                     title = "Enter the code",
@@ -824,164 +816,179 @@ fun ModernVerifyOtpScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Inline "Change number" action
                 Text(
                     text = "Change number",
-                    color = ModernAuthTokens.PrimaryBlue,
+                    color = tokens.accentCyan,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(CircleShape)
                         .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
+                            haptics.light()
                             onChangeNumber()
                         }
-                        .padding(vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                         .testTag("change_number_button")
                 )
-            }
 
-            Spacer(modifier = Modifier.height(36.dp))
+                Spacer(modifier = Modifier.height(28.dp))
 
-            // Six 48x56dp OTP boxes with pop animation, active glow & blinking cursor
-            UniversOtpBoxes(
-                code = otpCode,
-                onCodeChange = onOtpCodeChange,
-                controller = otpAnimationController,
-                isPhoneLoading = isPhoneLoading,
-                errorMessage = errorMessage,
-                modifier = Modifier.graphicsLayer {
-                    val p = (animProgress.value * 1.15f).coerceIn(0f, 1f)
-                    alpha = p
-                    translationY = (1f - p) * 16.dp.toPx()
-                }
-            )
+                // Six glass boxes with active pulse, spring digit pop, ripple wave, red shake & sequential green success
+                UniversOtpBoxes(
+                    code = otpCode,
+                    onCodeChange = onOtpCodeChange,
+                    controller = otpAnimationController,
+                    isPhoneLoading = isPhoneLoading,
+                    errorMessage = errorMessage
+                )
 
-            // Reserved space for inline error so layout NEVER shifts
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 28.dp)
-                    .padding(top = 6.dp)
-                    .graphicsLayer {
-                        alpha = otpAnimationController.surroundingUiAlpha.value
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage,
-                        color = ModernAuthTokens.Error,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Resend Countdown or "Resend code" button (surrounding elements fade during success)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = otpAnimationController.surroundingUiAlpha.value
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                if (isPhoneLoading) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = ModernAuthTokens.PrimaryBlue,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Verifying code...",
-                            color = ModernAuthTokens.TextSecondary,
-                            fontSize = 15.sp
-                        )
-                    }
-                } else if (resendSecondsRemaining > 0) {
-                    Text(
-                        text = "Resend code in ${formatCountdown(resendSecondsRemaining)}",
-                        color = ModernAuthTokens.TextSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                } else {
-                    Text(
-                        text = "Resend code",
-                        color = ModernAuthTokens.PrimaryBlue,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
-                                onResend()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .testTag("resend_otp_button")
-                    )
-                }
-            }
-
-            // Slow server hint (>3 seconds)
-            if (isServerWakingUp) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                // Reserved space for inline error
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer {
-                            alpha = otpAnimationController.surroundingUiAlpha.value
-                        }
+                        .heightIn(min = 28.dp)
+                        .padding(top = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        color = ModernAuthTokens.PrimaryBlue,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage,
+                            color = tokens.errorRed,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Small glass loading ring during verification OR verified pill OR resend countdown
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        otpAnimationController.state == OtpVerificationState.Done ||
+                            otpAnimationController.state == OtpVerificationState.Checkmark -> {
+                            GlassSurface(
+                                shape = CircleShape,
+                                tintColor = tokens.successGreen,
+                                tintAlpha = 0.22f,
+                                highlighted = true,
+                                highlightColor = tokens.successGreen,
+                                enableBlur = false,
+                                shadowElevation = 6.dp,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = otpAnimationController.successLabelAlpha.value.coerceAtLeast(0.4f)
+                                }
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Verified",
+                                        tint = tokens.successGreen,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Verified",
+                                        color = tokens.textPrimary,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        isPhoneLoading || otpAnimationController.state == OtpVerificationState.Verifying -> {
+                            GlassSurface(
+                                shape = CircleShape,
+                                enableBlur = false,
+                                shadowElevation = 4.dp,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    GlassLoadingRing(
+                                        size = 18.dp,
+                                        ringColor = tokens.accentCyan,
+                                        strokeWidth = 2.2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Verifying code...",
+                                        color = tokens.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+
+                        resendSecondsRemaining > 0 -> {
+                            Text(
+                                text = "Resend code in ${formatCountdown(resendSecondsRemaining)}",
+                                color = tokens.textSecondary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+
+                        else -> {
+                            Text(
+                                text = "Resend code",
+                                color = tokens.accentCyan,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
+                                        haptics.light()
+                                        onResend()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag("resend_otp_button")
+                            )
+                        }
+                    }
+                }
+
+                if (isServerWakingUp) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        GlassLoadingRing(size = 14.dp, ringColor = tokens.accentCyan, strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Waking up the server, this can take up to a minute...",
+                            color = tokens.textSecondary,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                if (BuildConfig.DEBUG) {
+                    Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Waking up the server, this can take up to a minute...",
-                        color = ModernAuthTokens.TextSecondary,
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center
+                        text = "⚡ Debug: Skip OTP (Demo Login)",
+                        color = tokens.textSecondary.copy(alpha = 0.72f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
+                                onDemoLogin()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("debug_demo_login_button")
                     )
                 }
             }
-        }
-
-        // Show Instant Demo Login ONLY when BuildConfig.DEBUG is true
-        if (BuildConfig.DEBUG) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-                    .graphicsLayer {
-                        alpha = otpAnimationController.surroundingUiAlpha.value
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "⚡ Debug: Skip OTP (Demo Login)",
-                    color = ModernAuthTokens.TextSecondary.copy(alpha = 0.7f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
-                            onDemoLogin()
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .testTag("debug_demo_login_button")
-                )
-            }
-        } else {
-            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
@@ -990,7 +997,7 @@ fun ModernVerifyOtpScreen(
 // PREVIEWS FOR SIGN IN, SIGN UP & VERIFY OTP
 // ==========================================
 
-@Preview(name = "Sign In - Normal", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Sign In - Normal", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewSignInNormal() {
     MaterialTheme {
@@ -1009,7 +1016,7 @@ fun PreviewSignInNormal() {
     }
 }
 
-@Preview(name = "Sign In - Loading & Slow Server", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Sign In - Loading & Slow Server", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewSignInLoading() {
     MaterialTheme {
@@ -1028,7 +1035,7 @@ fun PreviewSignInLoading() {
     }
 }
 
-@Preview(name = "Sign In - Error", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Sign In - Error", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewSignInError() {
     MaterialTheme {
@@ -1047,7 +1054,7 @@ fun PreviewSignInError() {
     }
 }
 
-@Preview(name = "Sign Up - Normal", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Sign Up - Normal", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewSignUpNormal() {
     MaterialTheme {
@@ -1068,7 +1075,7 @@ fun PreviewSignUpNormal() {
     }
 }
 
-@Preview(name = "Verify OTP - Entering", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Verify OTP - Entering", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewVerifyOtpEntering() {
     MaterialTheme {
@@ -1089,7 +1096,7 @@ fun PreviewVerifyOtpEntering() {
     }
 }
 
-@Preview(name = "Verify OTP - Wrong Code Error", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Verify OTP - Wrong Code Error", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewVerifyOtpError() {
     MaterialTheme {
@@ -1110,7 +1117,7 @@ fun PreviewVerifyOtpError() {
     }
 }
 
-@Preview(name = "Verify OTP - Success Sequence", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Verify OTP - Success Sequence", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewVerifyOtpSuccess() {
     MaterialTheme {

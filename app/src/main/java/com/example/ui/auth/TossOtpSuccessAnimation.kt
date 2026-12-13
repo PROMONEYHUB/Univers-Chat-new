@@ -134,6 +134,12 @@ class TossOtpAnimationController(
     val successLabelAlpha = Animatable(0f)
     val successLabelOffsetY = Animatable(16f)
 
+    // Per-box sequential green turn-on progress (0f -> 1f left-to-right on success)
+    val boxSuccessProgress = List(6) { Animatable(0f) }
+
+    // Screen cross-fade out alpha when transitioning cleanly into Chats
+    val crossFadeOutAlpha = Animatable(1f)
+
     // Wrong code shake & error flash
     val shakeOffset = Animatable(0f)
     val errorFlash = Animatable(0f)
@@ -160,14 +166,10 @@ class TossOtpAnimationController(
     }
 
     /**
-     * Triggers the full Toss-style verification success animation sequence:
-     * 1. (0-250ms) Hide keyboard & fade surrounding screen elements
-     * 2. (150-450ms) Boxes lose borders and background
-     * 3. (300-700ms) Digits slide together and scale up 1.0 -> 1.6
-     * 4. (700-1000ms) Digits scale down to 0 and fade while circle blooms
-     * 5. (900-1400ms) White checkmark draws with PathMeasure, circle spring overshoots, haptic pops
-     * 6. (1200-1600ms) "Successfully verified!" fades in & slides up 16dp
-     * 7. (+800ms) Navigates to next screen
+     * Liquid Glass OTP success sequence:
+     * 1. Boxes turn emerald green sequentially left-to-right (0..5) with tactile confirm haptic
+     * 2. "Verified" glass pill glides in
+     * 3. Smooth cross-fade into the next screen
      */
     fun onVerificationSuccess(onNavigateNext: () -> Unit) {
         if (state == OtpVerificationState.Merging || state == OtpVerificationState.Checkmark || state == OtpVerificationState.Done) {
@@ -177,133 +179,82 @@ class TossOtpAnimationController(
         coroutineScope.launch {
             if (isReducedMotion()) {
                 state = OtpVerificationState.Done
-                surroundingUiAlpha.snapTo(0f)
-                boxBorderBgAlpha.snapTo(0f)
-                digitMergeProgress.snapTo(1f)
-                digitDissolve.snapTo(1f)
-                circleScale.snapTo(1f)
-                checkmarkProgress.snapTo(1f)
+                boxSuccessProgress.forEach { it.snapTo(1f) }
                 successLabelAlpha.snapTo(1f)
                 successLabelOffsetY.snapTo(0f)
-                delay(300L)
+                delay(220L)
                 onNavigateNext()
                 return@launch
             }
 
-            state = OtpVerificationState.Merging
-
-            // 1. (0-250ms) Fade out surrounding UI
-            launch {
-                surroundingUiAlpha.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(TossOtpTiming.PHASE_1_FADE_OUT_MS.toInt(), easing = FastOutSlowInEasing)
-                )
-            }
-
-            // 2. (150-450ms) Box borders & background fade out
-            launch {
-                delay(150L)
-                boxBorderBgAlpha.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(TossOtpTiming.PHASE_2_BOX_FADE_MS.toInt(), easing = LinearEasing)
-                )
-            }
-
-            // 3. (300-700ms) Digits slide together into centered text & scale 1.0 -> 1.6
-            launch {
-                delay(300L)
-                launch {
-                    digitMergeProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(TossOtpTiming.PHASE_3_DIGIT_MERGE_MS.toInt(), easing = FastOutSlowInEasing)
-                    )
-                }
-                launch {
-                    digitScale.animateTo(
-                        targetValue = 1.6f,
-                        animationSpec = tween(TossOtpTiming.PHASE_3_DIGIT_MERGE_MS.toInt(), easing = FastOutSlowInEasing)
-                    )
-                }
-            }
-
-            // 4. (700-1000ms) Digits morph down to 0 and fade
-            delay(700L)
             state = OtpVerificationState.Checkmark
-            launch {
-                digitDissolve.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(TossOtpTiming.PHASE_4_TEXT_MORPH_MS.toInt(), easing = FastOutSlowInEasing)
-                )
-            }
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
 
-            // 5. (900-1400ms) Circle spring 0 -> 1 with 0.55 damping ratio, checkmark PathMeasure 0 -> 1
-            launch {
-                delay(200L) // 900ms mark
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            // Turn boxes green one after the other (left-to-right sequential wave)
+            for (i in 0 until 6) {
                 launch {
-                    circleScale.animateTo(
+                    boxSuccessProgress[i].animateTo(
                         targetValue = 1f,
                         animationSpec = spring(
-                            dampingRatio = 0.55f,
-                            stiffness = Spring.StiffnessMediumLow
+                            dampingRatio = 0.65f,
+                            stiffness = Spring.StiffnessMedium
                         )
                     )
                 }
-                launch {
-                    checkmarkProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(TossOtpTiming.PHASE_5_CHECKMARK_MS.toInt(), easing = FastOutSlowInEasing)
-                    )
-                }
+                delay(70L)
             }
 
-            // 6. (1200-1600ms) "Successfully verified!" fades in & slides up 16dp
-            delay(500L) // 1200ms mark
+            // Show verified indicator cleanly
             state = OtpVerificationState.Done
             launch {
-                launch {
-                    successLabelAlpha.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(TossOtpTiming.PHASE_6_LABEL_FADE_MS.toInt(), easing = FastOutSlowInEasing)
-                    )
-                }
-                launch {
-                    successLabelOffsetY.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(TossOtpTiming.PHASE_6_LABEL_FADE_MS.toInt(), easing = FastOutSlowInEasing)
-                    )
-                }
+                successLabelAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(260, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                successLabelOffsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(260, easing = FastOutSlowInEasing)
+                )
             }
 
-            // 7. Pause 800ms more then navigate
-            delay(TossOtpTiming.PHASE_6_LABEL_FADE_MS + TossOtpTiming.PHASE_7_SETTLE_DELAY_MS)
+            delay(360L)
+
+            // Smooth cross-fade into the authenticated app
+            crossFadeOutAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(240, easing = FastOutSlowInEasing)
+            )
             onNavigateNext()
         }
     }
 
     /**
-     * Wrong code path: shake the boxes horizontally 3 times, flash red, clear input, and refocus.
-     * Does NOT run the success sequence.
+     * Wrong code path: shake the boxes horizontally with haptic buzz and soft red glow, then clear & refocus.
      */
     fun onVerificationFailed(onClearCode: () -> Unit) {
         state = OtpVerificationState.Entering
         coroutineScope.launch {
             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
 
-            // Flash red
+            // Soft red glow flash
             launch {
                 errorFlash.snapTo(1f)
-                errorFlash.animateTo(0f, tween(450, easing = LinearEasing))
+                delay(260L)
+                errorFlash.animateTo(0f, tween(380, easing = LinearEasing))
             }
 
-            // 3 horizontal shakes
-            shakeOffset.animateTo(16f, tween(40, easing = LinearEasing))
-            shakeOffset.animateTo(-16f, tween(50, easing = LinearEasing))
-            shakeOffset.animateTo(12f, tween(50, easing = LinearEasing))
-            shakeOffset.animateTo(-12f, tween(50, easing = LinearEasing))
-            shakeOffset.animateTo(8f, tween(45, easing = LinearEasing))
-            shakeOffset.animateTo(-8f, tween(45, easing = LinearEasing))
-            shakeOffset.animateTo(0f, tween(40, easing = LinearEasing))
+            // Horizontal shake (3 cycles)
+            if (!isReducedMotion()) {
+                shakeOffset.animateTo(16f, tween(38, easing = LinearEasing))
+                shakeOffset.animateTo(-16f, tween(46, easing = LinearEasing))
+                shakeOffset.animateTo(12f, tween(46, easing = LinearEasing))
+                shakeOffset.animateTo(-12f, tween(46, easing = LinearEasing))
+                shakeOffset.animateTo(7f, tween(40, easing = LinearEasing))
+                shakeOffset.animateTo(-7f, tween(40, easing = LinearEasing))
+                shakeOffset.animateTo(0f, tween(36, easing = LinearEasing))
+            }
 
             onClearCode()
             runCatching { focusRequester.requestFocus() }
@@ -322,6 +273,8 @@ class TossOtpAnimationController(
             checkmarkProgress.snapTo(0f)
             successLabelAlpha.snapTo(0f)
             successLabelOffsetY.snapTo(16f)
+            boxSuccessProgress.forEach { it.snapTo(0f) }
+            crossFadeOutAlpha.snapTo(1f)
             shakeOffset.snapTo(0f)
             errorFlash.snapTo(0f)
         }

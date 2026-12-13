@@ -69,11 +69,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -90,18 +94,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.audio.VoiceNoteRecorder
 import com.example.audio.formatDurationSec
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.IosSearchField
+import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.Motion
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
+import com.example.ui.components.cinematicBreathing
 import com.example.ui.components.rememberIosHaptics
-import com.example.ui.viewmodel.VoiceUploadState
-import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.IosIndigo
 import com.example.ui.theme.IosRed
+import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
 import com.example.ui.theme.LocalUniversAccent
 import com.example.ui.theme.TelegramBlue
+import com.example.ui.viewmodel.VoiceUploadState
+import kotlinx.coroutines.launch
 
 
 
@@ -113,23 +122,17 @@ fun ChatRoomSearchBar(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = Color(0xFF0B1018),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column {
-            IosSearchField(
-                query = query,
-                onQueryChange = onQueryChange,
-                placeholder = "Search messages…",
-                inputTestTag = "chat_room_search_input",
-                matchCount = matchCount,
-                showCancelWhenActive = true,
-                onCancelClick = onClose,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            )
-            HorizontalDivider(thickness = 0.6.dp, color = Color.White.copy(alpha = 0.06f))
-        }
+    Box(modifier = modifier.fillMaxWidth()) {
+        IosSearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            placeholder = "Search messages…",
+            inputTestTag = "chat_room_search_input",
+            matchCount = matchCount,
+            showCancelWhenActive = true,
+            onCancelClick = onClose,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
     }
 }
 
@@ -142,32 +145,27 @@ fun PinnedMessageBanner(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
-    val accentPrimary = Color(0xFF4B8BF5)
-    val pillShape = RoundedCornerShape(20.dp)
+    val tokens = LocalGlassTokens.current
+    val accentPrimary = tokens.accentCyan
 
-    Surface(
-        shape = pillShape,
-        color = Color(0xFF151923),
+    GlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        blurRadius = 16.dp,
+        pressScale = 0.98f,
+        onClick = {
+            haptics.lightTap()
+            onJumpToPinned()
+        },
+        contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .clip(pillShape)
-            .border(
-                width = 0.7.dp,
-                color = Color.White.copy(alpha = 0.06f),
-                shape = pillShape
-            )
-            .clickable {
-                haptics.lightTap()
-                onJumpToPinned()
-            }
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .testTag("pinned_message_banner")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+                .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -195,7 +193,7 @@ fun PinnedMessageBanner(
                 Text(
                     text = preview.ifBlank { "Media attachment" },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF9EA7B8),
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -212,7 +210,7 @@ fun PinnedMessageBanner(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Unpin message",
-                    tint = Color(0xFF8C95A6),
+                    tint = tokens.textSecondary,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -230,8 +228,8 @@ fun IosQuickInsertTray(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
-    val iconColor = Color(0xFFD9DFEB)
-    val trayShape = RoundedCornerShape(24.dp)
+    val tokens = LocalGlassTokens.current
+    val iconColor = tokens.textPrimary
 
     AnimatedVisibility(
         visible = visible,
@@ -241,17 +239,12 @@ fun IosQuickInsertTray(
             shrinkVertically(tween(180, easing = UniversMotion.FluidOutEasing)),
         modifier = modifier
     ) {
-        Surface(
-            shape = trayShape,
-            color = Color(0xFF131720),
+        GlassSurface(
+            shape = RoundedCornerShape(24.dp),
+            blurRadius = 18.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp)
-                .border(
-                    width = 0.7.dp,
-                    color = Color.White.copy(alpha = 0.06f),
-                    shape = trayShape
-                )
         ) {
             Row(
                 modifier = Modifier
@@ -260,22 +253,19 @@ fun IosQuickInsertTray(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
+                GlassSurface(
                     shape = CircleShape,
-                    color = Color(0xFF1F2430),
-                    modifier = Modifier
-                        .bouncyPressScale(0.95f)
-                        .clip(CircleShape)
-                        .clickable {
-                            haptics.lightTap()
-                            onPickPhoto()
-                        }
-                        .testTag("attach_photo_button")
+                    enableBlur = false,
+                    tintAlpha = if (tokens.isDark) 0.14f else 0.65f,
+                    pressScale = 0.94f,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                    onClick = {
+                        haptics.lightTap()
+                        onPickPhoto()
+                    },
+                    modifier = Modifier.testTag("attach_photo_button")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.AddPhotoAlternate,
                             contentDescription = "Attach photo",
@@ -286,27 +276,24 @@ fun IosQuickInsertTray(
                         Text(
                             text = "Photo",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFFE9EDF5),
+                            color = tokens.textPrimary,
                             fontWeight = FontWeight.Medium
                         )
                     }
                 }
 
-                Surface(
+                GlassSurface(
                     shape = CircleShape,
-                    color = Color(0xFF1F2430),
-                    modifier = Modifier
-                        .bouncyPressScale(0.95f)
-                        .clip(CircleShape)
-                        .clickable {
-                            haptics.lightTap()
-                            onRecordVoice()
-                        }
+                    enableBlur = false,
+                    tintAlpha = if (tokens.isDark) 0.14f else 0.65f,
+                    pressScale = 0.94f,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                    onClick = {
+                        haptics.lightTap()
+                        onRecordVoice()
+                    }
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.Mic,
                             contentDescription = null,
@@ -317,28 +304,25 @@ fun IosQuickInsertTray(
                         Text(
                             text = "Voice",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFFE9EDF5),
+                            color = tokens.textPrimary,
                             fontWeight = FontWeight.Medium
                         )
                     }
                 }
 
-                Surface(
+                GlassSurface(
                     shape = CircleShape,
-                    color = Color(0xFF1F2430),
-                    modifier = Modifier
-                        .bouncyPressScale(0.95f)
-                        .clip(CircleShape)
-                        .clickable {
-                            haptics.lightTap()
-                            onCreatePoll()
-                        }
-                        .testTag("create_poll_button")
+                    enableBlur = false,
+                    tintAlpha = if (tokens.isDark) 0.14f else 0.65f,
+                    pressScale = 0.94f,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                    onClick = {
+                        haptics.lightTap()
+                        onCreatePoll()
+                    },
+                    modifier = Modifier.testTag("create_poll_button")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.Poll,
                             contentDescription = "Create poll",
@@ -349,7 +333,7 @@ fun IosQuickInsertTray(
                         Text(
                             text = "Poll",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFFE9EDF5),
+                            color = tokens.textPrimary,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -385,7 +369,7 @@ fun IosMessageComposerBar(
 ) {
     val isDark = LocalIsTelegramDark.current
     val haptics = rememberIosHaptics()
-    val plusColor = if (isDark) Color(0xFF5B7FFF) else Color(0xFF2563EB)
+    val plusColor = if (isDark) Color.White else Color(0xFF2563EB)
     val sendActiveColor = if (isDark) Color(0xFF2563EB) else Color(0xFF2563EB)
     val hasDraftText = draftText.trim().isNotEmpty()
     val canSendText = canInteract && hasDraftText && !isSending
@@ -409,26 +393,28 @@ fun IosMessageComposerBar(
         floatArrayOf(0.42f, 0.72f, 0.56f, 0.94f, 0.65f, 1.0f, 0.78f, 0.48f, 0.86f, 0.62f, 0.90f, 0.50f)
     }
 
-    val dockShape = RoundedCornerShape(28.dp)
-    val dockContainerColor = if (isDark) Color(0xFF131720) else Color.White
-    val dockBorderColor = if (isDark) Color(0xFF232A36) else Color(0xFFE2E8F0)
-    val innerFieldColor = if (isDark) Color(0xFF1A202C) else Color(0xFFF1F5F9)
-    val circleButtonColor = if (isDark) Color(0xFF232A36) else Color(0xFFE2E8F0)
-    val inputTextColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
-    val placeholderColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val tokens = LocalGlassTokens.current
+    val reduceMotion = LocalReduceMotion.current
+    val scope = rememberCoroutineScope()
+    val circleButtonColor = Color.White.copy(alpha = if (tokens.isDark) 0.10f else 0.35f)
+    val inputTextColor = tokens.textPrimary
+    val placeholderColor = tokens.textSecondary
+    var isInputFocused by remember { mutableStateOf(false) }
+    val sendLaunchProgress = remember { androidx.compose.animation.core.Animatable(0f) }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(dockShape)
-                .background(dockContainerColor)
-                .border(width = 0.75.dp, color = dockBorderColor, shape = dockShape)
-                .padding(horizontal = 6.dp, vertical = 5.dp)
+        GlassSurface(
+            shape = RoundedCornerShape(28.dp),
+            blurRadius = 20.dp,
+            highlighted = isInputFocused || isRecordingAudio,
+            highlightColor = if (isRecordingAudio) IosRed else tokens.accentCyan,
+            shadowElevation = 12.dp,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
             AnimatedContent(
                 targetState = isRecordingAudio,
@@ -582,14 +568,26 @@ fun IosMessageComposerBar(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        // Center recessed input pill
+                        // Center frosted glass input pill
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 40.dp, max = 120.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(innerFieldColor)
-                                .border(0.5.dp, if (isDark) Color(0xFF232A36) else Color(0xFFE2E8F0), RoundedCornerShape(20.dp))
+                                .background(
+                                    Color.White.copy(
+                                        alpha = if (tokens.isDark) {
+                                            if (isInputFocused) 0.11f else 0.08f
+                                        } else {
+                                            if (isInputFocused) 0.56f else 0.38f
+                                        }
+                                    )
+                                )
+                                .border(
+                                    width = if (isInputFocused) 1.1.dp else 0.8.dp,
+                                    color = if (isInputFocused) tokens.accentCyan.copy(alpha = 0.55f) else tokens.borderMid,
+                                    shape = RoundedCornerShape(20.dp)
+                                )
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
@@ -612,18 +610,19 @@ fun IosMessageComposerBar(
                                 cursorBrush = SolidColor(plusColor),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .onFocusChanged { isInputFocused = it.isFocused }
                                     .testTag("message_composer_input")
                             )
                         }
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        // Morphing Mic / Send Action Button (WhatsApp/Telegram style)
+                        // Morphing Mic / Send Action Button with expressive launch kick
                         AnimatedContent(
                             targetState = canSendText,
                             transitionSpec = {
-                                (fadeIn(tween(140)) + scaleIn(initialScale = 0.85f)) togetherWith
-                                    (fadeOut(tween(100)) + scaleOut(targetScale = 0.85f))
+                                (fadeIn(tween(150)) + scaleIn(initialScale = 0.78f, animationSpec = UniversMotion.SnappyFloatSpring)) togetherWith
+                                    (fadeOut(tween(110)) + scaleOut(targetScale = 0.78f))
                             },
                             label = "send_mic_morph"
                         ) { showSend ->
@@ -631,11 +630,20 @@ fun IosMessageComposerBar(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .bouncyPressScale(0.90f)
+                                        .bouncyPressScale(0.88f)
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .background(sendActiveColor)
-                                        .clickable(enabled = canSendText && !isSending, onClick = onSend)
+                                        .clickable(enabled = canSendText && !isSending) {
+                                            if (!reduceMotion) {
+                                                scope.launch {
+                                                    sendLaunchProgress.snapTo(0f)
+                                                    sendLaunchProgress.animateTo(1f, tween(160, easing = UniversMotion.FluidOutEasing))
+                                                    sendLaunchProgress.animateTo(0f, Motion.defaultSpring())
+                                                }
+                                            }
+                                            onSend()
+                                        }
                                         .testTag("send_message_button")
                                 ) {
                                     if (isSending) {
@@ -645,11 +653,20 @@ fun IosMessageComposerBar(
                                             modifier = Modifier.size(18.dp)
                                         )
                                     } else {
+                                        val kick = sendLaunchProgress.value
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Rounded.Send,
                                             contentDescription = "Send message",
                                             tint = Color.White,
-                                            modifier = Modifier.size(19.dp)
+                                            modifier = Modifier
+                                                .size(19.dp)
+                                                .graphicsLayer {
+                                                    translationX = kick * 6.dp.toPx()
+                                                    translationY = -kick * 4.dp.toPx()
+                                                    rotationZ = -kick * 18f
+                                                    scaleX = 1f + kick * 0.14f
+                                                    scaleY = 1f + kick * 0.14f
+                                                }
                                         )
                                     }
                                 }
@@ -670,7 +687,7 @@ fun IosMessageComposerBar(
                                     Icon(
                                         imageVector = Icons.Outlined.Mic,
                                         contentDescription = "Record voice message",
-                                        tint = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569),
+                                        tint = tokens.textPrimary.copy(alpha = 0.85f),
                                         modifier = Modifier.size(21.dp)
                                     )
                                 }
@@ -690,38 +707,36 @@ fun JumpToLatestButton(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
+    val tokens = LocalGlassTokens.current
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(160, easing = UniversMotion.FluidOutEasing)) +
-            scaleIn(initialScale = 0.80f, animationSpec = UniversMotion.SnappyFloatSpring),
+        enter = fadeIn(tween(180, easing = UniversMotion.FluidOutEasing)) +
+            scaleIn(initialScale = 0.72f, animationSpec = Motion.bouncySpring()),
         exit = fadeOut(tween(130)) +
-            scaleOut(targetScale = 0.82f, animationSpec = tween(130)),
+            scaleOut(targetScale = 0.76f, animationSpec = tween(130)),
         modifier = modifier
     ) {
-        Surface(
+        GlassSurface(
+            shape = CircleShape,
+            blurRadius = 18.dp,
+            highlighted = true,
+            highlightColor = tokens.accentCyan,
+            shadowElevation = 10.dp,
+            pressScale = 0.90f,
+            contentAlignment = Alignment.Center,
             onClick = {
                 haptics.lightTap()
                 onClick()
             },
-            shape = CircleShape,
-            color = Color(0xFF1A1F2B),
             modifier = Modifier
-                .bouncyPressScale(0.92f)
                 .size(48.dp)
-                .border(
-                    width = 0.7.dp,
-                    color = Color.White.copy(alpha = 0.08f),
-                    shape = CircleShape
-                )
                 .testTag("jump_to_latest_button")
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Jump to latest messages",
-                    tint = Color(0xFFE5EAF3)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Jump to latest messages",
+                tint = tokens.textPrimary
+            )
         }
     }
 }
@@ -732,40 +747,45 @@ fun ChatRoomEmptyState(
     searchQuery: String,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalGlassTokens.current
     Box(
         modifier = modifier
             .fillMaxSize()
             .padding(28.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = Color(0xFF151923)
+        GlassSurface(
+            shape = RoundedCornerShape(28.dp),
+            blurRadius = 20.dp,
+            shadowElevation = 12.dp,
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 26.dp)
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Surface(
+                GlassSurface(
                     shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.08f),
-                    modifier = Modifier.size(54.dp)
+                    enableBlur = false,
+                    highlighted = true,
+                    highlightColor = tokens.accentCyan,
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(62.dp)
+                        .cinematicBreathing(minScale = 0.96f, maxScale = 1.04f)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isSearchFiltered) Icons.Rounded.Search else Icons.Rounded.WavingHand,
-                            contentDescription = null,
-                            tint = Color(0xFFE6EAF2),
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (isSearchFiltered) Icons.Rounded.Search else Icons.Rounded.WavingHand,
+                        contentDescription = null,
+                        tint = tokens.textPrimary,
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = if (isSearchFiltered) "No messages found" else "No messages yet",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFF2F4F8)
+                    color = tokens.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -775,7 +795,7 @@ fun ChatRoomEmptyState(
                         "Send a message, photo, or voice note below."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF838E9E),
+                    color = tokens.textSecondary,
                     textAlign = TextAlign.Center
                 )
             }
@@ -785,22 +805,25 @@ fun ChatRoomEmptyState(
 
 @Composable
 fun DayDividerPill(label: String) {
+    val tokens = LocalGlassTokens.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        GlassSurface(
             shape = CircleShape,
-            color = Color(0xFF151923).copy(alpha = 0.85f)
+            enableBlur = false,
+            tintAlpha = if (tokens.isDark) 0.14f else 0.70f,
+            shadowElevation = 4.dp,
+            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 5.dp)
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFF8E97A8),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textSecondary
             )
         }
     }
@@ -857,6 +880,7 @@ fun TypingIndicatorBubble(
     isGroup: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalGlassTokens.current
     val label = when {
         typerNames.isEmpty() -> "typing..."
         !isGroup -> "typing..."
@@ -882,25 +906,26 @@ fun TypingIndicatorBubble(
             size = 44.dp
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .clip(bubbleShape)
-                .background(Color(0xFF1F232C))
+        GlassSurface(
+            shape = bubbleShape,
+            enableBlur = false,
+            tintAlpha = if (tokens.isDark) 0.14f else 0.72f,
+            shadowElevation = 4.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TypingWaveDots(
-                    dotColor = Color(0xFF6B8FE8),
+                    dotColor = tokens.accentCyan,
                     dotSize = 5.5.dp
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xFF9EA7B8),
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

@@ -1,47 +1,58 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LocalGlassTokens
 
 /**
- * Clean native card defaults without frosted glass blooms or specular gradients.
+ * Liquid glass surface defaults shared across cards and legacy GlassmorphismCard callers.
  */
 object GlassmorphismDefaults {
-    val DefaultShape: Shape = RoundedCornerShape(16.dp)
-    val DefaultBlurRadius: Dp = 0.dp
-    val DefaultBorderWidth: Dp = 0.75.dp
-    val HighlightedBorderWidth: Dp = 1.dp
+    val DefaultShape: Shape = RoundedCornerShape(26.dp)
+    val DefaultBlurRadius: Dp = 18.dp
+    val DefaultBorderWidth: Dp = 1.dp
+    val HighlightedBorderWidth: Dp = 1.25.dp
 
     @Composable
     fun rememberBorderBrush(
         highlighted: Boolean = false,
         accentColor: Color = MaterialTheme.colorScheme.primary
     ): Brush {
-        val color = if (highlighted) {
-            accentColor.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
+        val tokens = LocalGlassTokens.current
+        return remember(highlighted, accentColor, tokens) {
+            if (highlighted) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.85f),
+                        Color.White.copy(alpha = 0.45f),
+                        accentColor.copy(alpha = 0.16f)
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(600f, 600f)
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = listOf(
+                        tokens.borderBrightTopLeft,
+                        tokens.borderMid,
+                        tokens.borderFadeBottomRight
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(600f, 600f)
+                )
+            }
         }
-        return SolidColor(color)
     }
 
     @Composable
@@ -50,75 +61,61 @@ object GlassmorphismDefaults {
         containerColor: Color? = null,
         tintAlpha: Float? = null
     ): Brush {
-        val baseColor = containerColor ?: MaterialTheme.colorScheme.surface
-        val resolved = if (tintAlpha != null) {
-            baseColor.copy(alpha = tintAlpha.coerceIn(0f, 1f))
-        } else {
-            baseColor
+        val tokens = LocalGlassTokens.current
+        return remember(highlighted, containerColor, tintAlpha, tokens) {
+            val base = containerColor ?: Color.White
+            val topAlpha = tintAlpha ?: if (tokens.isDark) {
+                if (highlighted) 0.14f else 0.11f
+            } else {
+                if (highlighted) 0.56f else 0.44f
+            }
+            Brush.verticalGradient(
+                colors = listOf(
+                    base.copy(alpha = topAlpha.coerceIn(0.05f, 0.85f)),
+                    base.copy(alpha = (topAlpha * 0.72f).coerceIn(0.04f, 0.75f))
+                )
+            )
         }
-        return SolidColor(resolved)
     }
 }
 
 /**
- * Clean flat Material surface container keeping signature compatibility across screens.
+ * Delegates to the new pure Liquid Glass GlassSurface while keeping full API compatibility.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlassmorphismCard(
     modifier: Modifier = Modifier,
     shape: Shape = GlassmorphismDefaults.DefaultShape,
-    @Suppress("UNUSED_PARAMETER") blurRadius: Dp = GlassmorphismDefaults.DefaultBlurRadius,
+    blurRadius: Dp = GlassmorphismDefaults.DefaultBlurRadius,
     borderWidth: Dp? = null,
-    borderBrush: Brush? = null,
+    @Suppress("UNUSED_PARAMETER") borderBrush: Brush? = null,
     borderColor: Color? = null,
     containerColor: Color? = null,
     highlighted: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") tintAlpha: Float? = null,
+    tintAlpha: Float? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val resolvedContainer = containerColor ?: MaterialTheme.colorScheme.surface
-    val resolvedBorderBrush = when {
-        borderColor != null -> SolidColor(borderColor)
-        borderBrush != null -> borderBrush
-        highlighted -> SolidColor(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-        else -> SolidColor(MaterialTheme.colorScheme.outlineVariant)
-    }
-    val resolvedBorderWidth = borderWidth ?: if (highlighted) {
-        GlassmorphismDefaults.HighlightedBorderWidth
-    } else {
-        GlassmorphismDefaults.DefaultBorderWidth
-    }
-
-    val interactiveModifier = when {
-        onLongClick != null || onClick != null -> {
-            Modifier
-                .minimumInteractiveComponentSize()
-                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .combinedClickable(
-                    enabled = enabled,
-                    onClick = { onClick?.invoke() },
-                    onLongClick = onLongClick
-                )
-        }
-        else -> Modifier
-    }
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .then(interactiveModifier)
-            .background(resolvedContainer)
-            .border(
-                width = resolvedBorderWidth,
-                brush = resolvedBorderBrush,
-                shape = shape
-            )
-            .padding(contentPadding),
+    GlassSurface(
+        modifier = modifier,
+        shape = shape,
+        blurRadius = blurRadius.coerceIn(12.dp, 24.dp),
+        tintAlpha = tintAlpha,
+        tintColor = containerColor,
+        highlighted = highlighted,
+        highlightColor = borderColor,
+        borderWidth = borderWidth ?: if (highlighted) {
+            GlassmorphismDefaults.HighlightedBorderWidth
+        } else {
+            GlassmorphismDefaults.DefaultBorderWidth
+        },
+        contentPadding = contentPadding,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        enabled = enabled,
         content = content
     )
 }

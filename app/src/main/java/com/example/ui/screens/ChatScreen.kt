@@ -1090,7 +1090,7 @@ private fun ChatDayDividerPill(
         Surface(
             shape = CircleShape,
             color = if (isDark) {
-                Color(0xB30D1B2E)
+                Color(0xB3121214)
             } else {
                 Color(0xCCFFFFFF)
             }

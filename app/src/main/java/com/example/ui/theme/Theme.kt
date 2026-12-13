@@ -42,12 +42,12 @@ private val LightIosSurfaces = IosSurfaceColors(
 )
 
 private val DarkIosSurfaces = IosSurfaceColors(
-    groupedBackground = Color(0xFF090B0E),
-    elevatedCard = Color(0xFF14161B),
-    secondaryCard = Color(0xFF1E2128),
-    frostedGlass = Color(0xF0121419),
-    separatorHairline = Color(0xFF232730),
-    inputUnderline = Color(0xFF303540)
+    groupedBackground = Color(0xFF000000),
+    elevatedCard = Color(0xFF101012),
+    secondaryCard = Color(0xFF18181B),
+    frostedGlass = Color(0xF00C0C0E),
+    separatorHairline = Color(0xFF222226),
+    inputUnderline = Color(0xFF2E2E33)
 )
 
 val LocalIsTelegramDark = compositionLocalOf { true }
@@ -59,10 +59,10 @@ private val DarkColorScheme: ColorScheme = darkColorScheme(
     onPrimary = Color.White,
     primaryContainer = IosBlueContainerDark,
     onPrimaryContainer = IosOnBlueContainerDark,
-    secondary = Color(0xFF8A909E),
+    secondary = Color(0xFFA1A1AA),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFF1E2128),
-    onSecondaryContainer = Color(0xFFD8DCE3),
+    secondaryContainer = Color(0xFF18181B),
+    onSecondaryContainer = Color(0xFFE4E4E7),
     tertiary = TelegramGreen,
     onTertiary = Color.White,
     tertiaryContainer = IosGreenContainerDark,
@@ -73,14 +73,14 @@ private val DarkColorScheme: ColorScheme = darkColorScheme(
     onSurface = TelegramDarkLabel,
     surfaceVariant = TelegramDarkFill,
     onSurfaceVariant = TelegramDarkSecondaryLabel,
-    surfaceDim = Color(0xFF090B0E),
-    surfaceBright = Color(0xFF22262E),
-    surfaceContainerLowest = Color(0xFF090B0E),
-    surfaceContainerLow = Color(0xFF0F1116),
-    surfaceContainer = Color(0xFF14161B),
-    surfaceContainerHigh = Color(0xFF1B1E24),
-    surfaceContainerHighest = Color(0xFF242830),
-    outline = Color(0xFF343945),
+    surfaceDim = Color(0xFF000000),
+    surfaceBright = Color(0xFF1E1E22),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0A0A0C),
+    surfaceContainer = Color(0xFF101012),
+    surfaceContainerHigh = Color(0xFF18181B),
+    surfaceContainerHighest = Color(0xFF222226),
+    outline = Color(0xFF2E2E33),
     outlineVariant = TelegramDarkDivider,
     error = IosDarkRed,
     onError = Color.White,
@@ -123,11 +123,11 @@ private val LightColorScheme: ColorScheme = lightColorScheme(
 )
 
 val PulseShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 @Composable
@@ -181,12 +181,14 @@ fun AppTheme(
         LocalUniversAccent provides accentTheme,
         LocalIosSurfaces provides iosSurfaces
     ) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = Typography,
-            shapes = PulseShapes,
-            content = content
-        )
+        GlassTheme(darkTheme = darkTheme) {
+            MaterialTheme(
+                colorScheme = colorScheme,
+                typography = Typography,
+                shapes = PulseShapes,
+                content = content
+            )
+        }
     }
 }
 

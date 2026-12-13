@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -74,6 +75,7 @@ import com.example.data.model.CallSession
 import com.example.data.model.CallTarget
 import com.example.data.model.Conversation
 import com.example.data.model.UserProfile
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.Motion
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
@@ -81,6 +83,8 @@ import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.verticalFadingEdge
+import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.TelegramGreen
 
 private enum class NotificationFeedFilter(val label: String) {
@@ -117,6 +121,7 @@ fun NotificationsScreen(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
+    val tokens = LocalGlassTokens.current
 
     var selectedFilterName by rememberSaveable { mutableStateOf(NotificationFeedFilter.ALL.name) }
     val selectedFilter = remember(selectedFilterName) { NotificationFeedFilter.valueOf(selectedFilterName) }
@@ -155,21 +160,26 @@ fun NotificationsScreen(
         modifier = modifier
             .fillMaxSize()
             .iosSwipeBack(onBack = onBack),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground,
-                        navigationIconContentColor = MaterialTheme.colorScheme.onBackground
-                    ),
-                    navigationIcon = {
+                GlassSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    blurRadius = 20.dp,
+                    shadowElevation = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         IconButton(
                             onClick = {
                                 haptics.lightTap()
@@ -179,46 +189,52 @@ fun NotificationsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back"
+                                contentDescription = "Back",
+                                tint = tokens.textPrimary
                             )
                         }
-                    },
-                    title = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = "Notifications",
                                 style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (totalUnreadMessages > 0L) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(tokens.accentBlue)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = if (totalUnreadMessages > 99L) "99+" else totalUnreadMessages.toString(),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        color = Color.White
                                     )
                                 }
                             }
                         }
-                    },
-                    actions = {
                         if (onOpenHealthCheck != null) {
                             IconButton(
-                                onClick = onOpenHealthCheck,
+                                onClick = {
+                                    haptics.lightTap()
+                                    onOpenHealthCheck()
+                                },
                                 modifier = Modifier.testTag("action_notification_health_check")
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.NotificationsActive,
                                     contentDescription = "Notification Health Check",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = tokens.accentCyan
                                 )
                             }
                         }
@@ -233,24 +249,20 @@ fun NotificationsScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.DoneAll,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = tokens.accentCyan,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Mark all read",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = tokens.accentCyan,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
                     }
-                )
-                HorizontalDivider(
-                    thickness = 0.6.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
+                }
             }
         }
     ) { innerPadding ->
@@ -260,30 +272,32 @@ fun NotificationsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .verticalFadingEdge(topFadeHeight = 12.dp, bottomFadeHeight = 22.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Only show a clean notice when system permission or alerts are actually disabled
             if (needsAttentionBanner) {
                 item(key = "notification_permission_notice", contentType = "notice_card") {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                    GlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        tintColor = tokens.errorRed,
+                        tintAlpha = if (tokens.isDark) 0.14f else 0.16f,
+                        highlighted = true,
+                        highlightColor = tokens.errorRed,
+                        shadowElevation = 10.dp,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.NotificationsOff,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = tokens.errorRed,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -292,7 +306,7 @@ fun NotificationsScreen(
                                     text = if (!hasPhoneNotificationPermission) "Notifications are off" else "Alerts are paused",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = tokens.textPrimary
                                 )
                                 Text(
                                     text = if (!hasPhoneNotificationPermission) {
@@ -301,11 +315,18 @@ fun NotificationsScreen(
                                         "Turn alerts back on to get notified."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = tokens.textSecondary
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
-                            Button(
+                            GlassSurface(
+                                shape = RoundedCornerShape(16.dp),
+                                tintColor = tokens.accentBlue,
+                                tintAlpha = if (tokens.isDark) 0.56f else 0.88f,
+                                highlighted = true,
+                                highlightColor = tokens.accentCyan,
+                                enableBlur = false,
+                                pressScale = 0.95f,
                                 onClick = {
                                     haptics.lightTap()
                                     if (!hasPhoneNotificationPermission) {
@@ -314,15 +335,15 @@ fun NotificationsScreen(
                                         onToggleNotificationsEnabled(true)
                                     }
                                 },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = Color.White
-                                ),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                 modifier = Modifier.testTag("notif_enable_cta_button")
                             ) {
-                                Text("Enable", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    "Enable",
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White
+                                )
                             }
                         }
                     }
@@ -343,44 +364,52 @@ fun NotificationsScreen(
                             NotificationFeedFilter.CALLS -> recentCalls.size
                             NotificationFeedFilter.MUTED -> mutedConversations.size
                         }
-                        val bgColor by animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceVariant,
-                            animationSpec = tween(160),
-                            label = "notif_filter_bg"
-                        )
-                        val contentColor by animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(160),
-                            label = "notif_filter_fg"
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        val contentColor = when {
+                            selected && tokens.isDark -> Color.White
+                            selected -> tokens.accentBlue
+                            else -> tokens.textSecondary
+                        }
+                        GlassSurface(
+                            shape = CircleShape,
+                            tintColor = if (selected) tokens.accentBlue else null,
+                            tintAlpha = if (selected) {
+                                if (tokens.isDark) 0.34f else 0.24f
+                            } else {
+                                if (tokens.isDark) 0.09f else 0.44f
+                            },
+                            highlighted = selected,
+                            highlightColor = if (selected) tokens.accentCyan else null,
+                            borderWidth = if (selected) 1.25.dp else 1.dp,
+                            shadowElevation = if (selected) 6.dp else 2.dp,
+                            enableBlur = false,
+                            pressScale = 0.95f,
+                            onClick = {
+                                haptics.selectionTick()
+                                selectedFilterName = filter.name
+                            },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
                             modifier = Modifier
-                                .bouncyPressScale(0.96f)
-                                .defaultMinSize(minHeight = 34.dp)
-                                .clip(CircleShape)
-                                .background(bgColor)
-                                .clickable {
-                                    haptics.selectionTick()
-                                    selectedFilterName = filter.name
-                                }
-                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                .defaultMinSize(minHeight = 36.dp)
                                 .testTag("notif_filter_${filter.name.lowercase()}")
                         ) {
-                            Text(
-                                text = filter.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = contentColor
-                            )
-                            if (count > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
-                                    text = count.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = contentColor.copy(alpha = 0.78f)
+                                    text = filter.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = contentColor
                                 )
+                                if (count > 0) {
+                                    Text(
+                                        text = count.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = contentColor.copy(alpha = 0.80f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -509,9 +538,10 @@ fun NotificationsScreen(
                         val otherId = conv.otherParticipantId(currentUserId)
                         val otherProfile = otherId?.let { peopleMap[it] }
                         val title = conv.displayTitleFor(currentUserId)
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
+                        GlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            shadowElevation = 6.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             modifier = Modifier
                                 .animateItem(
                                     fadeInSpec = Motion.fastTween(),
@@ -519,19 +549,17 @@ fun NotificationsScreen(
                                     placementSpec = Motion.defaultSpring()
                                 )
                                 .fillMaxWidth()
-                                .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 UserAvatar(
                                     name = title,
                                     photoUrl = otherProfile?.photoUrl,
                                     size = 42.dp,
-                                    isGroup = conv.type == Conversation.TYPE_GROUP
+                                    isGroup = conv.type == Conversation.TYPE_GROUP,
+                                    showGlassRing = true
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -539,13 +567,14 @@ fun NotificationsScreen(
                                         text = title,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
+                                        color = tokens.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "Muted",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = tokens.textSecondary
                                     )
                                 }
                                 TextButton(
@@ -554,7 +583,7 @@ fun NotificationsScreen(
                                         onToggleMuteConversation(conv)
                                     }
                                 ) {
-                                    Text("Unmute", fontWeight = FontWeight.SemiBold)
+                                    Text("Unmute", fontWeight = FontWeight.SemiBold, color = tokens.accentCyan)
                                 }
                             }
                         }
@@ -571,16 +600,15 @@ fun NotificationsScreen(
             }
             if (isFeedEmpty) {
                 item(key = "notif_empty_state", contentType = "empty_state") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    GlassSurface(
+                        shape = RoundedCornerShape(26.dp),
+                        shadowElevation = 8.dp,
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
                                 imageVector = if (selectedFilter == NotificationFeedFilter.MUTED) {
@@ -589,7 +617,7 @@ fun NotificationsScreen(
                                     Icons.Outlined.Notifications
                                 },
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = tokens.textSecondary,
                                 modifier = Modifier.size(28.dp)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
@@ -601,7 +629,7 @@ fun NotificationsScreen(
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = tokens.textPrimary
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -611,7 +639,7 @@ fun NotificationsScreen(
                                     else -> "New messages and missed calls appear here."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = tokens.textSecondary,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -626,12 +654,10 @@ fun NotificationsScreen(
             }
 
             item(key = "notif_preferences_card", contentType = "preferences_card") {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                GlassSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         NotificationPrefToggleRow(
@@ -649,7 +675,7 @@ fun NotificationsScreen(
                         )
                         HorizontalDivider(
                             thickness = 0.6.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
+                            color = tokens.borderMid.copy(alpha = 0.35f),
                             modifier = Modifier.padding(start = 54.dp, end = 16.dp)
                         )
                         NotificationPrefToggleRow(
@@ -662,7 +688,7 @@ fun NotificationsScreen(
                         )
                         HorizontalDivider(
                             thickness = 0.6.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
+                            color = tokens.borderMid.copy(alpha = 0.35f),
                             modifier = Modifier.padding(start = 54.dp, end = 16.dp)
                         )
                         NotificationPrefToggleRow(
@@ -675,7 +701,7 @@ fun NotificationsScreen(
                         )
                         HorizontalDivider(
                             thickness = 0.6.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
+                            color = tokens.borderMid.copy(alpha = 0.35f),
                             modifier = Modifier.padding(start = 54.dp, end = 16.dp)
                         )
                         NotificationPrefToggleRow(
@@ -699,11 +725,12 @@ fun NotificationsScreen(
 
 @Composable
 private fun NotificationSectionHeader(title: String) {
+    val tokens = LocalGlassTokens.current
     Text(
         text = title,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = tokens.textSecondary,
         modifier = Modifier.padding(start = 4.dp, top = 2.dp)
     )
 }
@@ -722,20 +749,19 @@ private fun NotificationActivityCard(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
+    val tokens = LocalGlassTokens.current
+    GlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        pressScale = 0.97f,
+        onClick = onClick,
+        shadowElevation = 6.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(
@@ -744,7 +770,8 @@ private fun NotificationActivityCard(
                 size = 46.dp,
                 isGroup = isGroup,
                 showPresence = !isGroup,
-                isOnline = isOnline
+                isOnline = isOnline,
+                showGlassRing = true
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -757,6 +784,7 @@ private fun NotificationActivityCard(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -765,14 +793,14 @@ private fun NotificationActivityCard(
                     Text(
                         text = timeLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = tokens.textSecondary
                     )
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -782,7 +810,7 @@ private fun NotificationActivityCard(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
+                    .background(tokens.accentBlue)
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -808,23 +836,22 @@ private fun CallNotificationCard(
     onCallBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = modifier
-            .fillMaxWidth()
-            .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+    val tokens = LocalGlassTokens.current
+    GlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        shadowElevation = 6.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(
                 name = peerName,
                 photoUrl = peerPhoto,
-                size = 44.dp
+                size = 44.dp,
+                showGlassRing = true
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -832,6 +859,7 @@ private fun CallNotificationCard(
                     text = peerName,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -843,13 +871,13 @@ private fun CallNotificationCard(
                     Icon(
                         imageVector = if (isMissed) Icons.AutoMirrored.Rounded.CallMissed else Icons.AutoMirrored.Rounded.CallReceived,
                         contentDescription = null,
-                        tint = if (isMissed) MaterialTheme.colorScheme.error else TelegramGreen,
+                        tint = if (isMissed) tokens.errorRed else TelegramGreen,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = "$statusText · $timeText",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (isMissed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isMissed) tokens.errorRed else tokens.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -862,7 +890,7 @@ private fun CallNotificationCard(
                 Icon(
                     imageVector = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.Call,
                     contentDescription = "Call back $peerName",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = tokens.accentCyan,
                     modifier = Modifier.size(21.dp)
                 )
             }
@@ -880,6 +908,7 @@ private fun NotificationPrefToggleRow(
     testTag: String
 ) {
     val haptics = rememberIosHaptics()
+    val tokens = LocalGlassTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -895,7 +924,7 @@ private fun NotificationPrefToggleRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = tokens.textSecondary,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(16.dp))
@@ -904,12 +933,12 @@ private fun NotificationPrefToggleRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = tokens.textPrimary
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = tokens.textSecondary
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
@@ -921,7 +950,7 @@ private fun NotificationPrefToggleRow(
             },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = MaterialTheme.colorScheme.primary
+                checkedTrackColor = tokens.accentBlue
             )
         )
     }

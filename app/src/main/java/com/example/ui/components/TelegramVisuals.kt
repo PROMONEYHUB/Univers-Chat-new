@@ -122,12 +122,7 @@ typealias TelegramPreferencesState = UniversPreferencesState
 fun UniversChatWallpaper(
     modifier: Modifier = Modifier
 ) {
-    val isDark = LocalIsTelegramDark.current
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(if (isDark) TelegramDarkChatCanvas else TelegramLightBackground)
-    )
+    LiquidGlassMeshBackground(modifier = modifier)
 }
 
 @Composable

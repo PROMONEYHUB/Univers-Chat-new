@@ -15,8 +15,12 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -328,21 +332,25 @@ fun Modifier.iosSwipeBack(
 
 /**
  * Staggered fade-and-slide-up entrance for list items on first load.
+ * Caps stagger delay to initial visible items (index <= 7) so fast scrolling stays razor-sharp.
  * Bypasses translation when accessibility Reduce Motion is active.
  */
 fun Modifier.staggeredEntrance(
     index: Int,
-    baseDelayMs: Int = 28
+    baseDelayMs: Int = 24
 ): Modifier = composed {
     val reduceMotion = LocalReduceMotion.current
     if (reduceMotion) return@composed this
 
-    val alpha = remember { Animatable(0f) }
-    val offsetY = remember { Animatable(22f) }
+    val isInitialViewport = index <= 7
+    val alpha = remember { Animatable(if (isInitialViewport) 0f else 0.72f) }
+    val offsetY = remember { Animatable(if (isInitialViewport) 20f else 8f) }
 
     LaunchedEffect(Unit) {
-        val delayTime = (index.coerceAtMost(8) * baseDelayMs).toLong()
-        kotlinx.coroutines.delay(delayTime)
+        if (isInitialViewport) {
+            val delayTime = (index * baseDelayMs).toLong()
+            if (delayTime > 0L) kotlinx.coroutines.delay(delayTime)
+        }
         launch {
             alpha.animateTo(1f, animationSpec = Motion.fastTween())
         }
@@ -354,6 +362,71 @@ fun Modifier.staggeredEntrance(
     this.graphicsLayer {
         this.alpha = alpha.value
         this.translationY = offsetY.value
+    }
+}
+
+/**
+ * Smooth vertical fading edges so scrolling content glides cleanly beneath floating glass headers and bottom bars.
+ */
+fun Modifier.verticalFadingEdge(
+    topFadeHeight: Dp = 14.dp,
+    bottomFadeHeight: Dp = 22.dp
+): Modifier = this
+    .graphicsLayer {
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+    }
+    .drawWithContent {
+        drawContent()
+        val topPx = topFadeHeight.toPx().coerceAtLeast(0f)
+        val bottomPx = bottomFadeHeight.toPx().coerceAtLeast(0f)
+        val h = size.height
+        if (h <= 0f) return@drawWithContent
+        if (topPx > 0f && topPx < h * 0.45f) {
+            drawRect(
+                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                    startY = 0f,
+                    endY = topPx
+                ),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+            )
+        }
+        if (bottomPx > 0f && bottomPx < h * 0.45f) {
+            drawRect(
+                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startY = h - bottomPx,
+                    endY = h
+                ),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+            )
+        }
+    }
+
+/**
+ * Gentle cinematic breathing scale animation for hero icons, call avatars, and empty states.
+ */
+fun Modifier.cinematicBreathing(
+    enabled: Boolean = true,
+    minScale: Float = 0.97f,
+    maxScale: Float = 1.03f,
+    durationMs: Int = 2600
+): Modifier = composed {
+    val reduceMotion = LocalReduceMotion.current
+    if (!enabled || reduceMotion) return@composed this
+    val transition = rememberInfiniteTransition(label = "cinematic_breathing")
+    val scale = transition.animateFloat(
+        initialValue = minScale,
+        targetValue = maxScale,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = durationMs, easing = Motion.SoftInOutEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "breathing_scale"
+    )
+    this.graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
     }
 }
 

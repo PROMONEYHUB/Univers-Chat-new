@@ -8,10 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -39,11 +37,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.notifications.InAppMessageBanner
-import com.example.ui.theme.LocalIsTelegramDark
+import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.OnlinePresenceGreen
 
 /**
- * Clean native heads-up banner for incoming messages while inside the app.
+ * Floating Liquid Glass heads-up banner for incoming messages while inside the app.
  */
 @Composable
 fun IosInAppNotificationBanner(
@@ -54,7 +52,7 @@ fun IosInAppNotificationBanner(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
-    val isDark = LocalIsTelegramDark.current
+    val tokens = LocalGlassTokens.current
 
     Box(
         modifier = modifier
@@ -75,30 +73,24 @@ fun IosInAppNotificationBanner(
             exit = slideOutVertically(targetOffsetY = { -it - 40 }) + fadeOut()
         ) {
             banner?.let { active ->
-                val capsuleShape = RoundedCornerShape(18.dp)
-                val capsuleColor = if (isDark) Color(0xFF1A1D24) else Color.White
-                Surface(
-                    shape = capsuleShape,
-                    color = capsuleColor,
-                    shadowElevation = 6.dp,
+                GlassSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    blurRadius = 22.dp,
+                    highlighted = true,
+                    highlightColor = tokens.accentCyan,
+                    shadowElevation = 16.dp,
+                    pressScale = 0.97f,
+                    contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    onClick = {
+                        haptics.lightTap()
+                        onOpenConversation(active.conversationId)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(capsuleShape)
-                        .border(
-                            width = 0.75.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = capsuleShape
-                        )
-                        .clickable {
-                            haptics.lightTap()
-                            onOpenConversation(active.conversationId)
-                        }
                         .testTag("in_app_notification_banner")
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         UserAvatar(
@@ -107,7 +99,8 @@ fun IosInAppNotificationBanner(
                             size = 42.dp,
                             isGroup = active.isGroup,
                             showPresence = true,
-                            isOnline = true
+                            isOnline = true,
+                            showGlassRing = true
                         )
                         Spacer(modifier = Modifier.width(11.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -116,7 +109,7 @@ fun IosInAppNotificationBanner(
                                     text = active.title,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = tokens.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
@@ -132,7 +125,7 @@ fun IosInAppNotificationBanner(
                                 Text(
                                     text = "now",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = tokens.textSecondary
                                 )
                             }
                             Spacer(modifier = Modifier.height(2.dp))
@@ -146,7 +139,7 @@ fun IosInAppNotificationBanner(
                             Text(
                                 text = displayBody,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = tokens.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -155,7 +148,7 @@ fun IosInAppNotificationBanner(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(tokens.accentBlue)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
@@ -175,7 +168,7 @@ fun IosInAppNotificationBanner(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Dismiss notification",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = tokens.textSecondary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
