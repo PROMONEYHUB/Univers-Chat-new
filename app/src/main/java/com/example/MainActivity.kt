@@ -219,6 +219,10 @@ class MainActivity : ComponentActivity() {
             AppTheme(
                 darkTheme = resolvedDark
             ) {
+                if (BuildConfig.DEBUG) {
+                    DebugCrashDialogHost()
+                }
+
                 var fatalError by remember { mutableStateOf<Throwable?>(null) }
                 if (fatalError != null) {
                     FatalCrashRecoveryScreen(

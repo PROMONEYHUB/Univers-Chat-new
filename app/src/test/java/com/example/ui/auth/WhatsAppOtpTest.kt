@@ -71,4 +71,13 @@ class WhatsAppOtpTest {
         assertFalse(WhatsAppOtpClient.looksLikeJwt("a.b."))
         assertFalse(WhatsAppOtpClient.looksLikeJwt("a..c"))
     }
+
+    @Test
+    fun parseRequestResponse_extractsOtpCode() {
+        val json = """{"ok":true,"code":"123456","expiresInSeconds":300}"""
+        val response = WhatsAppOtpClient.parseRequestResponse(json)
+        assertTrue(response.isSuccess)
+        assertEquals("123456", response.otpCode)
+        assertEquals("123456", WhatsAppOtpClient.lastDeliveredOtpCode)
+    }
 }

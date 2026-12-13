@@ -15,20 +15,8 @@ class UniversApp : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        // Configure robust default uncaught exception handler
-        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            Log.e("UniversApp", "Uncaught exception on thread ${thread.name}: ${throwable.message}", throwable)
-            runCatching {
-                val prefs = getSharedPreferences("univers_crash_diag", MODE_PRIVATE)
-                prefs.edit()
-                    .putString("last_fatal_error", throwable.message ?: throwable.javaClass.simpleName)
-                    .putString("last_fatal_stack", Log.getStackTraceString(throwable))
-                    .putLong("last_fatal_timestamp", System.currentTimeMillis())
-                    .apply()
-            }
-            previousHandler?.uncaughtException(thread, throwable)
-        }
+        // Install global crash catcher for debug builds
+        CrashCatcher.install(this)
 
         // Initialize FirebaseApp if not already initialized
         if (FirebaseApp.getApps(this).isEmpty()) {

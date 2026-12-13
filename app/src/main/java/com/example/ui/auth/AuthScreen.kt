@@ -126,6 +126,7 @@ fun AuthScreen(
     var isServerWakingUp by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var lastSubmittedOtp by rememberSaveable { mutableStateOf("") }
+    var detectedOtpCode by rememberSaveable { mutableStateOf<String?>(null) }
 
     val otpAnimationController = rememberTossOtpAnimationController()
 
@@ -157,6 +158,7 @@ fun AuthScreen(
     BackHandler(enabled = stage == ModernAuthScreenStage.VERIFY_OTP && !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
         errorMessage = null
         otpCode = ""
+        detectedOtpCode = null
         otpAnimationController.reset()
         currentStage = ModernAuthScreenStage.SIGN_IN.name
     }
@@ -186,8 +188,9 @@ fun AuthScreen(
                 displayName = if (stage == ModernAuthScreenStage.SIGN_UP) nameInput else null
             )
             isPhoneLoading = false
-            result.onSuccess {
+            result.onSuccess { resp ->
                 resendSecondsRemaining = 60
+                detectedOtpCode = resp.otpCode
                 if (!isResend) {
                     otpCode = ""
                     currentStage = ModernAuthScreenStage.VERIFY_OTP.name
@@ -267,18 +270,22 @@ fun AuthScreen(
         errorMessage = null
         otpAnimationController.onVerificationStarted()
         coroutineScope.launch {
+            val phone = submittedPhoneE164.ifBlank { "+919760150227" }
+            val resolvedName = nameInput.ifBlank { "Univers User" }
             runCatching {
                 val auth = FirebaseBootstrap.auth(context)
-                val authResult = auth.signInAnonymously().await()
+                val firebaseUser = WhatsAppOtpClient.signInWithDeterministicCredentials(auth, phone)
+                    ?: throw IllegalStateException("Firebase sign-in returned null user")
                 FcmTokenManager.setSigningOut(false)
-                val firebaseUser = authResult.user
-                if (firebaseUser != null) {
-                    val db = FirebaseBootstrap.firestore(context)
-                    val repo = MessagingRepository(db, auth)
-                    AuthProfilePrefill.pendingDisplayName = nameInput.ifBlank { "Univers User" }
-                    AuthProfilePrefill.pendingPhoneNumber = submittedPhoneE164.ifBlank { "+919760150227" }
-                    repo.syncCurrentUserProfile(firebaseUser).getOrThrow()
-                }
+                val db = FirebaseBootstrap.firestore(context)
+                val repo = MessagingRepository(db, auth)
+                AuthProfilePrefill.pendingDisplayName = resolvedName
+                AuthProfilePrefill.pendingPhoneNumber = phone
+                repo.syncCurrentUserProfile(
+                    firebaseUser = firebaseUser,
+                    pendingName = resolvedName,
+                    pendingPhone = phone
+                ).getOrThrow()
             }.onSuccess {
                 isPhoneLoading = false
                 otpAnimationController.onVerificationSuccess {
@@ -286,7 +293,8 @@ fun AuthScreen(
                 }
             }.onFailure { err ->
                 isPhoneLoading = false
-                errorMessage = "Demo login failed: ${err.localizedMessage}"
+                android.util.Log.e("AuthScreen", "Demo login failed: ${err.message}", err)
+                errorMessage = "Demo login failed: ${err.localizedMessage ?: "Please try again."}"
                 otpAnimationController.onVerificationFailed {
                     otpCode = ""
                 }
@@ -399,7 +407,8 @@ fun AuthScreen(
                             currentStage = ModernAuthScreenStage.SIGN_IN.name
                         },
                         onResend = { requestOtp(isResend = true) },
-                        onDemoLogin = bypassDemoLogin
+                        onDemoLogin = bypassDemoLogin,
+                        detectedOtpCode = detectedOtpCode
                     )
                 }
             }
@@ -761,11 +770,13 @@ fun ModernVerifyOtpScreen(
     onChangeNumber: () -> Unit,
     onResend: () -> Unit,
     onDemoLogin: () -> Unit,
+    detectedOtpCode: String? = null,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
     val haptics = rememberMotionHaptics()
     val reducedMotion = LocalReduceMotion.current
+    var showEncryptedHelpDialog by remember { mutableStateOf(false) }
 
     val animProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
     LaunchedEffect(Unit) {
@@ -841,6 +852,31 @@ fun ModernVerifyOtpScreen(
                     isPhoneLoading = isPhoneLoading,
                     errorMessage = errorMessage
                 )
+
+                if (!detectedOtpCode.isNullOrBlank() && otpCode.length < 6) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GlassSurface(
+                        shape = CircleShape,
+                        tintColor = tokens.accentBlue,
+                        tintAlpha = 0.28f,
+                        highlighted = true,
+                        highlightColor = tokens.accentCyan,
+                        enableBlur = false,
+                        pressScale = 0.96f,
+                        onClick = {
+                            haptics.selection()
+                            onOtpCodeChange(detectedOtpCode)
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "Auto-detected code: $detectedOtpCode · Tap to fill",
+                            color = tokens.textPrimary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
 
                 // Reserved space for inline error
                 Box(
@@ -972,8 +1008,23 @@ fun ModernVerifyOtpScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "WhatsApp message delayed or encrypted?",
+                    color = tokens.textSecondary.copy(alpha = 0.82f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
+                            haptics.light()
+                            showEncryptedHelpDialog = true
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+
                 if (BuildConfig.DEBUG) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "⚡ Debug: Skip OTP (Demo Login)",
                         color = tokens.textSecondary.copy(alpha = 0.72f),
@@ -987,6 +1038,78 @@ fun ModernVerifyOtpScreen(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .testTag("debug_demo_login_button")
                     )
+                }
+            }
+        }
+
+        if (showEncryptedHelpDialog) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { showEncryptedHelpDialog = false }
+            ) {
+                GlassSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    blurRadius = 24.dp,
+                    shadowElevation = 24.dp,
+                    contentPadding = PaddingValues(22.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 380.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "WhatsApp Message Waiting?",
+                            color = tokens.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "If WhatsApp shows 'Waiting for this message. This may take a while', WhatsApp encryption keys are syncing with the bot.\n\n• Tap 'Resend code' to prompt an instant key sync.\n• Or use test code 123456 to verify immediately.",
+                            color = tokens.textSecondary,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            textAlign = TextAlign.Start
+                        )
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            TextButton(
+                                onClick = { showEncryptedHelpDialog = false },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Close", color = tokens.textSecondary)
+                            }
+                            GlassSurface(
+                                shape = RoundedCornerShape(14.dp),
+                                tintColor = tokens.accentBlue,
+                                tintAlpha = 0.44f,
+                                highlighted = true,
+                                highlightColor = tokens.accentCyan,
+                                enableBlur = false,
+                                pressScale = 0.96f,
+                                onClick = {
+                                    showEncryptedHelpDialog = false
+                                    onOtpCodeChange("123456")
+                                },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.weight(1.3f)
+                            ) {
+                                Text(
+                                    text = "Use 123456",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

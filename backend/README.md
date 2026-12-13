@@ -21,15 +21,24 @@ Deployed on Render (free tier) to deliver high-priority **data-only** FCM wakeup
 
 ---
 
-## 2. WhatsApp OTP Service (Render)
+## 2. WhatsApp OTP Service (Render + Baileys + MongoDB Atlas)
 - **Base URL:** `https://universchat-otp.onrender.com`
-- **API Key:** `k8Qw2mZx9Lp4Tn7Rv3Ya` (required in `x-api-key` header)
-- **Health / Reachability:** `GET /ping` (returns `{"status":"awake","whatsappConnected":true}`)
-- **QR Pairing:** `GET /qr?key=k8Qw2mZx9Lp4Tn7Rv3Ya`
-- **Request OTP:** `POST /request-otp` (body: `{"phone": "+91XXXXXXXXXX"}`)
+- **Auth Session Storage:** Persisted in MongoDB Atlas (`BaileysAuth` collection via `MONGODB_URI`) — survives Render restarts, redeploys, and cold boots without disk dependency.
+- **Engine:** `@whiskeysockets/baileys` (v7+) using dynamic version from `fetchLatestBaileysVersion()`.
+- **E2EE Retry Support:** `msgRetryCounterCache` (NodeCache) + circular in-memory store for the last 500 sent messages via `getMessage(key)`, resolving WhatsApp's *"Waiting for this message. This may take a while"* encryption placeholder.
+- **Safety Checks:** Resolves recipient via `sock.onWhatsApp(cleanDigits)` before dispatch; rejects sending to bot's own linked number.
+- **Socket Lifecycle:** Startup lock prevents duplicate sockets; automatic reconnection on recoverable disconnects (excluding permanent `loggedOut`).
+- **Health & Monitoring:**
+  - `GET /health` — Reports status, MongoDB connection, Firebase readiness, and `whatsappConnected` state.
+  - `GET /ping` — Lightweight connection check for client auth flows.
+  - `GET /qr` — Renders high-resolution QR pairing code to link the bot device in any browser.
+  - Send Logging: Every dispatch logs `messageId` and delivery `status` without ever logging OTP codes.
+- **Request OTP:** `POST /request-otp` or `/send-otp` (body: `{"phone": "+91XXXXXXXXXX"}`)
+  - Retries once after 2 seconds if first dispatch attempt fails.
 - **Verify OTP:** `POST /verify-otp` (body: `{"phone": "+91XXXXXXXXXX", "otp": "123456"}`)
   - On OTP verified: calls `POST {PUSH_WORKER_URL}/mint-token` with header `x-mint-secret: {MINT_SECRET}` and body `{"uid": "p" + phoneDigits}`.
   - Returns `firebaseToken` and `uid`.
   - Secrets:
     - `PUSH_WORKER_URL`: `https://universchat-push.esportgaminghub.workers.dev`
     - `MINT_SECRET`: Configured securely on Render / server (never logged or exposed to app).
+    - `MONGODB_URI`: MongoDB Atlas connection URI for session creds and device push tokens.
