@@ -211,7 +211,7 @@ object PushNotificationDispatcher {
         pollQuestion: String? = null,
         isEncrypted: Boolean = false
     ) {
-        val recipients = conversation.participantIds
+        val recipients = conversation.members.orEmpty()
             .filter { it.isNotBlank() && it != senderId && !conversation.isMutedBy(it) }
             .distinct()
         if (recipients.isEmpty()) return
@@ -225,15 +225,17 @@ object PushNotificationDispatcher {
         }
 
         val resolvedTitle = if (conversation.type == Conversation.TYPE_GROUP) {
-            "${senderName.ifBlank { "Someone" }} in ${conversation.title.ifBlank { "Group Chat" }}"
+            "${senderName.ifBlank { "Someone" }} in ${conversation.title.orEmpty().ifBlank { "Group Chat" }}"
         } else {
             senderName.ifBlank { "Univers Chat" }
         }
 
+        val chatId = conversation.id.orEmpty()
+        if (chatId.isBlank()) return
         for (toUid in recipients) {
             dispatchMessage(
                 toUid = toUid,
-                chatId = conversation.id,
+                chatId = chatId,
                 title = resolvedTitle,
                 body = resolvedPreview,
                 messageId = messageId
@@ -299,12 +301,14 @@ object PushNotificationDispatcher {
      * Dispatches outgoing call notification using CallSession.
      */
     fun dispatchIncomingCallPushAsync(callSession: CallSession) {
-        if (callSession.id.isBlank() || callSession.calleeId.isBlank()) return
+        val callId = callSession.id.orEmpty()
+        val calleeId = callSession.calleeId.orEmpty()
+        if (callId.isBlank() || calleeId.isBlank()) return
         dispatchCall(
-            toUid = callSession.calleeId,
-            chatId = callSession.conversationId,
-            callId = callSession.id,
-            callerName = callSession.callerName.ifBlank { "Incoming Call" },
+            toUid = calleeId,
+            chatId = callSession.conversationId.orEmpty(),
+            callId = callId,
+            callerName = callSession.callerName.orEmpty().ifBlank { "Incoming Call" },
             callType = if (callSession.isVideoCall) "video" else "audio"
         )
     }

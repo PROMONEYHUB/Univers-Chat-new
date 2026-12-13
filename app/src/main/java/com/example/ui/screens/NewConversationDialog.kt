@@ -67,6 +67,14 @@ import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
 
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+
 @Composable
 fun NewConversationDialog(
     people: List<UserProfile>,
@@ -78,14 +86,19 @@ fun NewConversationDialog(
     initialGroupMode: Boolean = false,
     onDismiss: () -> Unit,
     onStartDirect: (UserProfile) -> Unit,
-    onCreateGroup: (title: String, topic: String, members: List<UserProfile>) -> Unit
+    onCreateGroup: (title: String, topic: String, members: List<UserProfile>) -> Unit,
+    onLookupPhone: ((String, (UserProfile?, String?) -> Unit) -> Unit)? = null
 ) {
     val haptics = rememberIosHaptics()
     var isGroupMode by remember { mutableStateOf(initialGroupMode) }
     var groupTitle by remember { mutableStateOf("") }
     var groupTopic by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
+    var phoneInput by remember { mutableStateOf("") }
+    var isLookingUpPhone by remember { mutableStateOf(false) }
+    var phoneError by remember { mutableStateOf<String?>(null) }
     val selectedIds = remember { mutableStateListOf<String>() }
+    val addedPhonePeople = remember { mutableStateListOf<UserProfile>() }
 
     val trimmedSearch = search.trim()
     val normalizedSearch = trimmedSearch.removePrefix("@")
@@ -94,11 +107,16 @@ fun NewConversationDialog(
         connectedUserIds + matchedContactUserIds
     }
 
-    val contactPeople = remember(people, currentUserId, knownContactIds) {
-        people.filter { it.userId != currentUserId && it.userId in knownContactIds }
+    val contactPeople = remember(people, addedPhonePeople.size, currentUserId, knownContactIds) {
+        (addedPhonePeople + people)
+            .filter {
+                val uid = it.userId.orEmpty()
+                uid.isNotBlank() && uid != currentUserId && (uid in knownContactIds || addedPhonePeople.any { a -> a.userId == uid })
+            }
+            .distinctBy { it.userId }
             .sortedWith(
-                compareByDescending<UserProfile> { it.isOnline }
-                    .thenBy { it.displayName.lowercase() }
+                compareByDescending<UserProfile> { it.isOnline == true }
+                    .thenBy { it.displayName.orEmpty().lowercase() }
             )
     }
 
@@ -109,33 +127,21 @@ fun NewConversationDialog(
             contactPeople
         } else {
             contactPeople.filter { person ->
-                val savedName = person.phoneHash.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
-                person.displayName.contains(normalizedSearch, ignoreCase = true) ||
-                    person.handle.contains(normalizedSearch, ignoreCase = true) ||
+                val savedName = person.phoneHash?.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
+                person.displayName.orEmpty().contains(normalizedSearch, ignoreCase = true) ||
+                    person.handle.orEmpty().contains(normalizedSearch, ignoreCase = true) ||
                     (savedName?.contains(normalizedSearch, ignoreCase = true) == true)
             }
         }
     }
 
-    // Global Search only triggers for explicit handles when Strict Contact Privacy is off
-    val globalMatches = remember(people, currentUserId, knownContactIds, normalizedSearch, trimmedSearch, strictContactPrivacy) {
-        if (strictContactPrivacy || (normalizedSearch.length < 3 && !trimmedSearch.startsWith("@"))) {
-            emptyList()
-        } else {
-            people.filter {
-                it.userId != currentUserId &&
-                    it.userId !in knownContactIds &&
-                    it.isDiscoverable &&
-                    it.handle.contains(normalizedSearch, ignoreCase = true)
-            }.take(10)
-        }
-    }
-
-    val allOtherPeople = remember(people, currentUserId) {
-        people.filter { it.userId != currentUserId }
+    val allOtherPeople = remember(people, addedPhonePeople.size, currentUserId) {
+        (addedPhonePeople + people)
+            .filter { !it.userId.isNullOrBlank() && it.userId != currentUserId }
+            .distinctBy { it.userId }
     }
     val selectedPeople = remember(allOtherPeople, selectedIds.size, selectedIds.toList()) {
-        allOtherPeople.filter { it.userId in selectedIds }
+        allOtherPeople.filter { it.userId.orEmpty() in selectedIds }
     }
 
     val modeTabs = remember {
@@ -334,26 +340,31 @@ fun NewConversationDialog(
                                 Column {
                                     Spacer(modifier = Modifier.height(10.dp))
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(selectedPeople, key = { it.userId }) { member ->
+                                        items(
+                                            items = selectedPeople.distinctBy { it.userId.orEmpty() },
+                                            key = { it.userId.orEmpty() }
+                                        ) { member ->
+                                            val memberId = member.userId.orEmpty()
+                                            val memberName = member.displayName.orEmpty().ifBlank { "Member" }
                                             Surface(
                                                 shape = CircleShape,
                                                 color = MaterialTheme.colorScheme.primaryContainer,
                                                 modifier = Modifier
                                                     .clip(CircleShape)
-                                                    .clickable { selectedIds.remove(member.userId) }
+                                                    .clickable { selectedIds.remove(memberId) }
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     modifier = Modifier.padding(start = 5.dp, end = 9.dp, top = 4.dp, bottom = 4.dp)
                                                 ) {
                                                     UserAvatar(
-                                                        name = member.displayName,
+                                                        name = memberName,
                                                         photoUrl = member.photoUrl,
                                                         size = 24.dp
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
-                                                        text = member.displayName.substringBefore(" "),
+                                                        text = memberName.substringBefore(" "),
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = FontWeight.Medium,
                                                         color = MaterialTheme.colorScheme.onSurface
@@ -361,7 +372,7 @@ fun NewConversationDialog(
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     Icon(
                                                         imageVector = Icons.Rounded.Close,
-                                                        contentDescription = "Remove ${member.displayName}",
+                                                        contentDescription = "Remove $memberName",
                                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         modifier = Modifier.size(14.dp)
                                                     )
@@ -375,16 +386,106 @@ fun NewConversationDialog(
                         }
                     }
 
+                    if (onLookupPhone != null) {
+                        val performLookup = {
+                            if (!isLookingUpPhone && phoneInput.count { it.isDigit() } >= 7) {
+                                isLookingUpPhone = true
+                                phoneError = null
+                                onLookupPhone(phoneInput) { found, errMsg ->
+                                    isLookingUpPhone = false
+                                    if (found != null && !found.userId.isNullOrBlank()) {
+                                        phoneInput = ""
+                                        phoneError = null
+                                        if (!isGroupMode) {
+                                            onStartDirect(found)
+                                        } else {
+                                            if (addedPhonePeople.none { it.userId == found.userId }) {
+                                                addedPhonePeople.add(found)
+                                            }
+                                            val uid = found.userId.orEmpty()
+                                            if (uid !in selectedIds) selectedIds.add(uid)
+                                        }
+                                    } else {
+                                        phoneError = errMsg ?: "This number is not on Univers Chat yet"
+                                    }
+                                }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = phoneInput,
+                                    onValueChange = {
+                                        phoneInput = it
+                                        phoneError = null
+                                    },
+                                    placeholder = { Text("Add by phone number (+1…)") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PersonAdd,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Phone,
+                                        imeAction = ImeAction.Search
+                                    ),
+                                    keyboardActions = KeyboardActions(onSearch = { performLookup() }),
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("dialog_lookup_phone_input")
+                                )
+                                Button(
+                                    onClick = { performLookup() },
+                                    enabled = phoneInput.count { it.isDigit() } >= 7 && !isLookingUpPhone,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("dialog_lookup_phone_button")
+                                ) {
+                                    if (isLookingUpPhone) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    } else {
+                                        Text("Find")
+                                    }
+                                }
+                            }
+                            if (!phoneError.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = phoneError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(start = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
                     // Search Inside Sheet
                     IosSearchField(
                         query = search,
                         onQueryChange = { search = it },
-                        placeholder = "Type @username or name to find someone",
+                        placeholder = "Search contacts",
                         showCancelWhenActive = false,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
                     )
 
-                    val hasAnyResults = contactMatches.isNotEmpty() || globalMatches.isNotEmpty()
+                    val hasAnyResults = contactMatches.isNotEmpty()
 
                     if (!hasAnyResults) {
                         Column(
@@ -394,8 +495,8 @@ fun NewConversationDialog(
                         ) {
                             Text(
                                 text = when {
-                                    isSearchActive -> "No accounts found matching \"$trimmedSearch\"."
-                                    isGroupMode -> "No contacts yet. Sync phone contacts to add group members."
+                                    isSearchActive -> "No contacts found matching \"$trimmedSearch\"."
+                                    isGroupMode -> "No contacts yet. Add friends by phone number above."
                                     else -> "No contacts on Univers Chat yet."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
@@ -404,14 +505,7 @@ fun NewConversationDialog(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = when {
-                                    isSearchActive && strictContactPrivacy ->
-                                        "Strict Contact Mode is on. Only your saved contacts can be searched. You can allow global search in Profile > Privacy."
-                                    isSearchActive ->
-                                        "Try searching with an exact @username (at least 3 characters) if the user has a public profile."
-                                    else ->
-                                        "Your contacts list only shows people in your phonebook or existing chats to protect your privacy."
-                                },
+                                text = "Your contacts list only shows people in your phonebook or existing chats. Enter a phone number above to start a chat with someone new.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -431,9 +525,15 @@ fun NewConversationDialog(
                                     )
                                 }
 
-                                items(contactMatches, key = { "contact_${it.userId}" }) { person ->
-                                    val isSelected = person.userId in selectedIds
-                                    val savedPhoneName = person.phoneHash.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
+                                items(
+                                    items = contactMatches.distinctBy { it.userId.orEmpty() },
+                                    key = { "contact_${it.userId.orEmpty()}" }
+                                ) { person ->
+                                    val personId = person.userId.orEmpty()
+                                    val personName = person.displayName.orEmpty().ifBlank { "Member" }
+                                    val personHandle = person.handle.orEmpty()
+                                    val isSelected = personId in selectedIds
+                                    val savedPhoneName = person.phoneHash?.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
 
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         Row(
@@ -442,8 +542,8 @@ fun NewConversationDialog(
                                                 .clickable {
                                                     if (isGroupMode) {
                                                         haptics.selectionTick()
-                                                        if (isSelected) selectedIds.remove(person.userId)
-                                                        else selectedIds.add(person.userId)
+                                                        if (isSelected) selectedIds.remove(personId)
+                                                        else selectedIds.add(personId)
                                                     } else {
                                                         haptics.lightTap()
                                                         onStartDirect(person)
@@ -453,17 +553,17 @@ fun NewConversationDialog(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             UserAvatar(
-                                                name = person.displayName,
+                                                name = personName,
                                                 photoUrl = person.photoUrl,
                                                 size = 44.dp,
                                                 showPresence = true,
-                                                isOnline = person.isOnline,
+                                                isOnline = person.isOnline == true,
                                                 showStoryRing = false
                                             )
                                             Spacer(modifier = Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = savedPhoneName ?: person.displayName,
+                                                    text = savedPhoneName ?: personName,
                                                     style = MaterialTheme.typography.bodyLarge,
                                                     fontWeight = FontWeight.Medium,
                                                     maxLines = 1,
@@ -471,11 +571,11 @@ fun NewConversationDialog(
                                                 )
                                                 val subline = buildString {
                                                     if (savedPhoneName != null) {
-                                                        append(person.displayName)
+                                                        append(personName)
                                                         append(" • ")
                                                     }
-                                                    if (person.handle.isNotBlank()) {
-                                                        append("@${person.handle}")
+                                                    if (personHandle.isNotBlank()) {
+                                                        append("@$personHandle")
                                                     }
                                                 }
                                                 if (subline.isNotBlank()) {
@@ -487,98 +587,6 @@ fun NewConversationDialog(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
-                                            }
-                                            if (isGroupMode) {
-                                                Icon(
-                                                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                                    contentDescription = if (isSelected) "Selected" else "Not selected",
-                                                    tint = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline
-                                                )
-                                            }
-                                        }
-                                        HorizontalDivider(
-                                            thickness = 0.55.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant,
-                                            modifier = Modifier.padding(start = 74.dp, end = 18.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (globalMatches.isNotEmpty()) {
-                                item(key = "global_header") {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Global Search (@${normalizedSearch})",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant
-                                        ) {
-                                            Text(
-                                                text = "Public",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                items(globalMatches, key = { "global_${it.userId}" }) { person ->
-                                    val isSelected = person.userId in selectedIds
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    if (isGroupMode) {
-                                                        haptics.selectionTick()
-                                                        if (isSelected) selectedIds.remove(person.userId)
-                                                        else selectedIds.add(person.userId)
-                                                    } else {
-                                                        haptics.lightTap()
-                                                        onStartDirect(person)
-                                                    }
-                                                }
-                                                .padding(horizontal = 18.dp, vertical = 11.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            UserAvatar(
-                                                name = person.displayName,
-                                                photoUrl = person.photoUrl,
-                                                size = 44.dp,
-                                                showPresence = true,
-                                                isOnline = person.isOnline,
-                                                showStoryRing = false
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(
-                                                        text = person.displayName,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        fontWeight = FontWeight.Medium,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Text(
-                                                    text = "@${person.handle} • Public account",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
                                             }
                                             if (isGroupMode) {
                                                 Icon(

@@ -478,7 +478,6 @@ private fun AuthenticatedShell(
     LaunchedEffect(currentUserId) {
         FcmTokenManager.setSigningOut(false)
         NotificationHelper.ensureChannels(context)
-        MessageNotificationCoordinator.startObservingForUser(context, currentUserId)
         if (currentUserId.isNotBlank()) {
             FcmTokenManager.syncDeviceToken(context, currentUserId)
         }
@@ -511,7 +510,7 @@ private fun AuthenticatedShell(
         } else {
             coroutineScope.launch {
                 snackbarHostState.showSnackbar(
-                    "Contacts access skipped — you can sync anytime in Contacts or search by @username."
+                    "Contacts access skipped — you can sync anytime in Contacts or add by phone number."
                 )
             }
         }
@@ -537,27 +536,30 @@ private fun AuthenticatedShell(
 
     val presenceCoordinator = remember(context, currentUserId) {
         val app = context.applicationContext
-        val dbId = runCatching { app.getString(R.string.firestore_database_id) }.getOrDefault("")
-        val db = runCatching {
-            if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else FirebaseFirestore.getInstance()
-        }.getOrElse { FirebaseFirestore.getInstance() }
+        val db = FirebaseBootstrap.firestore(app)
         val auth = runCatching { Firebase.auth }.getOrNull()
         val repo = MessagingRepository(db = db, auth = auth ?: Firebase.auth, localDb = UniversDatabase.getInstance(app))
         PresenceCoordinator(app, repo)
     }
 
-    DisposableEffect(lifecycleOwner, presenceCoordinator) {
+    DisposableEffect(lifecycleOwner, presenceCoordinator, callViewModel, currentUserId) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     presenceCoordinator.onAppForeground()
                     MessageNotificationCoordinator.setAppForegroundState(true)
+                    if (currentUserId.isNotBlank()) {
+                        MessageNotificationCoordinator.startObservingForUser(context, currentUserId)
+                        callViewModel.startIncomingCallListener()
+                    }
                     hasNotificationPermission = NotificationHelper.hasNotificationPermission(context)
                     hasContactsPermission = DeviceContactsManager.hasContactsPermission(context)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     presenceCoordinator.onAppBackground()
                     MessageNotificationCoordinator.setAppForegroundState(false)
+                    MessageNotificationCoordinator.stopObserving()
+                    callViewModel.stopIncomingCallListener()
                 }
                 else -> Unit
             }
@@ -565,6 +567,8 @@ private fun AuthenticatedShell(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            MessageNotificationCoordinator.stopObserving()
+            callViewModel.stopIncomingCallListener()
             presenceCoordinator.unregister()
         }
     }
@@ -687,8 +691,8 @@ private fun AuthenticatedShell(
     val allConversations = (conversationsState as? UiState.Success)?.data.orEmpty()
     val connectedUserIds = remember(allConversations, currentUserId, blockedUserIds) {
         allConversations
-            .flatMap { it.participantIds }
-            .filter { it != currentUserId && it !in blockedUserIds }
+            .flatMap { it.members.orEmpty() }
+            .filter { it.isNotBlank() && it != currentUserId && it !in blockedUserIds }
             .toSet()
     }
     val totalUnread = remember(allConversations, currentUserId) {
@@ -704,12 +708,15 @@ private fun AuthenticatedShell(
         } else {
             allPeople
                 .filter {
-                    it.userId != currentUserId &&
-                        it.userId !in blockedUserIds &&
-                        it.phoneHash.isNotBlank() &&
-                        it.phoneHash in allContactHashes
+                    val uid = it.userId.orEmpty()
+                    val hash = it.phoneHash.orEmpty()
+                    uid.isNotBlank() &&
+                        uid != currentUserId &&
+                        uid !in blockedUserIds &&
+                        hash.isNotBlank() &&
+                        hash in allContactHashes
                 }
-                .map { it.userId }
+                .mapNotNull { it.userId?.takeIf(String::isNotBlank) }
                 .toSet()
         }
     }
@@ -807,33 +814,42 @@ private fun AuthenticatedShell(
                                 }
                             },
                             onVoiceCall = { person ->
-                                launchWithCallPermissions(
-                                    PendingCallAction.Outgoing(
-                                        target = CallTarget(
-                                            userId = person.userId,
-                                            displayName = person.displayName,
-                                            photoUrl = person.photoUrl,
-                                            conversationId = buildDirectConversationId(currentUserId, person.userId)
-                                        ),
-                                        isVideoCall = false
+                                val pid = person.userId.orEmpty()
+                                if (pid.isNotBlank()) {
+                                    launchWithCallPermissions(
+                                        PendingCallAction.Outgoing(
+                                            target = CallTarget(
+                                                userId = pid,
+                                                displayName = person.displayName.orEmpty(),
+                                                photoUrl = person.photoUrl.orEmpty(),
+                                                conversationId = buildDirectConversationId(currentUserId, pid)
+                                            ),
+                                            isVideoCall = false
+                                        )
                                     )
-                                )
+                                }
                             },
                             onVideoCall = { person ->
-                                launchWithCallPermissions(
-                                    PendingCallAction.Outgoing(
-                                        target = CallTarget(
-                                            userId = person.userId,
-                                            displayName = person.displayName,
-                                            photoUrl = person.photoUrl,
-                                            conversationId = buildDirectConversationId(currentUserId, person.userId)
-                                        ),
-                                        isVideoCall = true
+                                val pid = person.userId.orEmpty()
+                                if (pid.isNotBlank()) {
+                                    launchWithCallPermissions(
+                                        PendingCallAction.Outgoing(
+                                            target = CallTarget(
+                                                userId = pid,
+                                                displayName = person.displayName.orEmpty(),
+                                                photoUrl = person.photoUrl.orEmpty(),
+                                                conversationId = buildDirectConversationId(currentUserId, pid)
+                                            ),
+                                            isVideoCall = true
+                                        )
                                     )
-                                )
+                                }
                             },
                             onToggleBlock = { person ->
-                                mainViewModel.setUserBlocked(person.userId, person.userId !in blockedUserIds)
+                                val pid = person.userId.orEmpty()
+                                if (pid.isNotBlank()) {
+                                    mainViewModel.setUserBlocked(pid, pid !in blockedUserIds)
+                                }
                             },
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
@@ -916,6 +932,7 @@ private fun AuthenticatedShell(
                                 },
                                 externalNewGroupTrigger = newGroupTrigger,
                                 externalCallHistoryTrigger = callHistoryTrigger,
+                                onLookupPhone = mainViewModel::lookupUserByPhone,
                                 onRetry = mainViewModel::retryConversations
                             )
                         }
@@ -929,7 +946,7 @@ private fun AuthenticatedShell(
                                         factory = viewModelFactory {
                                             initializer {
                                                 val app = checkNotNull(this[APPLICATION_KEY])
-                                                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                                                val db = FirebaseBootstrap.firestore(app)
                                                 val localDb = UniversDatabase.getInstance(app)
                                                 val initialConv = allConversations.firstOrNull { it.id == selectedId }
                                                 ChatRoomViewModel(
@@ -978,26 +995,32 @@ private fun AuthenticatedShell(
                                 }
                             },
                             onCallPerson = { person, isVideo ->
-                                launchWithCallPermissions(
-                                    PendingCallAction.Outgoing(
-                                        target = CallTarget(
-                                            userId = person.userId,
-                                            displayName = person.displayName,
-                                            photoUrl = person.photoUrl,
-                                            conversationId = buildDirectConversationId(currentUserId, person.userId)
-                                        ),
-                                        isVideoCall = isVideo
+                                val pid = person.userId.orEmpty()
+                                if (pid.isNotBlank()) {
+                                    launchWithCallPermissions(
+                                        PendingCallAction.Outgoing(
+                                            target = CallTarget(
+                                                userId = pid,
+                                                displayName = person.displayName.orEmpty(),
+                                                photoUrl = person.photoUrl.orEmpty(),
+                                                conversationId = buildDirectConversationId(currentUserId, pid)
+                                            ),
+                                            isVideoCall = isVideo
+                                        )
                                     )
-                                )
+                                }
                             },
-                            onViewProfile = { person -> expandedViewingUserId = person.userId },
+                            onViewProfile = { person ->
+                                person.userId?.takeIf(String::isNotBlank)?.let { expandedViewingUserId = it }
+                            },
                             blockedUserIds = blockedUserIds,
                             connectedUserIds = connectedUserIds,
                             hasContactsPermission = hasContactsPermission,
                             isSyncingContacts = isSyncingContacts,
                             matchedContactUserIds = matchedContactUserIds,
                             localContactNamesByHash = localContactNamesByHash,
-                            onRequestContactsSync = triggerContactsSyncFlow
+                            onRequestContactsSync = triggerContactsSyncFlow,
+                            onLookupPhone = mainViewModel::lookupUserByPhone
                         )
                     } else {
                         ProfileScreen(
@@ -1280,6 +1303,7 @@ private fun AuthenticatedShell(
                                                     },
                                                     externalNewGroupTrigger = newGroupTrigger,
                                                     externalCallHistoryTrigger = callHistoryTrigger,
+                                                    onLookupPhone = mainViewModel::lookupUserByPhone,
                                                     onRetry = mainViewModel::retryConversations,
                                                     hasFloatingBottomBar = showFloatingBottomBar
                                                 )
@@ -1300,20 +1324,25 @@ private fun AuthenticatedShell(
                                                         }
                                                     },
                                                     onCallPerson = { person, isVideo ->
-                                                        launchWithCallPermissions(
-                                                            PendingCallAction.Outgoing(
-                                                                target = CallTarget(
-                                                                    userId = person.userId,
-                                                                    displayName = person.displayName,
-                                                                    photoUrl = person.photoUrl,
-                                                                    conversationId = buildDirectConversationId(currentUserId, person.userId)
-                                                                ),
-                                                                isVideoCall = isVideo
+                                                        val pid = person.userId.orEmpty()
+                                                        if (pid.isNotBlank()) {
+                                                            launchWithCallPermissions(
+                                                                PendingCallAction.Outgoing(
+                                                                    target = CallTarget(
+                                                                        userId = pid,
+                                                                        displayName = person.displayName.orEmpty(),
+                                                                        photoUrl = person.photoUrl.orEmpty(),
+                                                                        conversationId = buildDirectConversationId(currentUserId, pid)
+                                                                    ),
+                                                                    isVideoCall = isVideo
+                                                                )
                                                             )
-                                                        )
+                                                        }
                                                     },
                                                     onViewProfile = { person ->
-                                                        navController.navigate(Routes.userProfile(person.userId))
+                                                        person.userId?.takeIf(String::isNotBlank)?.let { pid ->
+                                                            navController.navigate(Routes.userProfile(pid))
+                                                        }
                                                     },
                                                     blockedUserIds = blockedUserIds,
                                                     connectedUserIds = connectedUserIds,
@@ -1322,6 +1351,7 @@ private fun AuthenticatedShell(
                                                     matchedContactUserIds = matchedContactUserIds,
                                                     localContactNamesByHash = localContactNamesByHash,
                                                     onRequestContactsSync = triggerContactsSyncFlow,
+                                                    onLookupPhone = mainViewModel::lookupUserByPhone,
                                                     showBackButton = false,
                                                     onBack = { navController.popBackStack() }
                                                 )
@@ -1426,8 +1456,12 @@ private fun AuthenticatedShell(
                                             route = Routes.USER_PROFILE,
                                             arguments = listOf(navArgument("userId") { type = NavType.StringType })
                                         ) { entry ->
+                                            val targetUserId = entry.arguments?.getString("userId")?.trim().orEmpty()
+                                            if (targetUserId.isBlank()) {
+                                                LaunchedEffect(Unit) { navController.popBackStack() }
+                                                return@composable
+                                            }
                                             CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                                                val targetUserId = entry.arguments?.getString("userId").orEmpty()
                                                 val targetProfile = remember(targetUserId, allPeople, allConversations, currentUserProfile) {
                                                     resolveTargetUserProfile(targetUserId, allPeople, allConversations, currentUserProfile)
                                                 }
@@ -1443,33 +1477,42 @@ private fun AuthenticatedShell(
                                                         }
                                                     },
                                                     onVoiceCall = { person ->
-                                                        launchWithCallPermissions(
-                                                            PendingCallAction.Outgoing(
-                                                                target = CallTarget(
-                                                                    userId = person.userId,
-                                                                    displayName = person.displayName,
-                                                                    photoUrl = person.photoUrl,
-                                                                    conversationId = buildDirectConversationId(currentUserId, person.userId)
-                                                                ),
-                                                                isVideoCall = false
+                                                        val pid = person.userId.orEmpty()
+                                                        if (pid.isNotBlank()) {
+                                                            launchWithCallPermissions(
+                                                                PendingCallAction.Outgoing(
+                                                                    target = CallTarget(
+                                                                        userId = pid,
+                                                                        displayName = person.displayName.orEmpty(),
+                                                                        photoUrl = person.photoUrl.orEmpty(),
+                                                                        conversationId = buildDirectConversationId(currentUserId, pid)
+                                                                    ),
+                                                                    isVideoCall = false
+                                                                )
                                                             )
-                                                        )
+                                                        }
                                                     },
                                                     onVideoCall = { person ->
-                                                        launchWithCallPermissions(
-                                                            PendingCallAction.Outgoing(
-                                                                target = CallTarget(
-                                                                    userId = person.userId,
-                                                                    displayName = person.displayName,
-                                                                    photoUrl = person.photoUrl,
-                                                                    conversationId = buildDirectConversationId(currentUserId, person.userId)
-                                                                ),
-                                                                isVideoCall = true
+                                                        val pid = person.userId.orEmpty()
+                                                        if (pid.isNotBlank()) {
+                                                            launchWithCallPermissions(
+                                                                PendingCallAction.Outgoing(
+                                                                    target = CallTarget(
+                                                                        userId = pid,
+                                                                        displayName = person.displayName.orEmpty(),
+                                                                        photoUrl = person.photoUrl.orEmpty(),
+                                                                        conversationId = buildDirectConversationId(currentUserId, pid)
+                                                                    ),
+                                                                    isVideoCall = true
+                                                                )
                                                             )
-                                                        )
+                                                        }
                                                     },
                                                     onToggleBlock = { person ->
-                                                        mainViewModel.setUserBlocked(person.userId, person.userId !in blockedUserIds)
+                                                        val pid = person.userId.orEmpty()
+                                                        if (pid.isNotBlank()) {
+                                                            mainViewModel.setUserBlocked(pid, pid !in blockedUserIds)
+                                                        }
                                                     }
                                                 )
                                             }
@@ -1479,14 +1522,18 @@ private fun AuthenticatedShell(
                                             route = Routes.CHAT_ROOM,
                                             arguments = listOf(navArgument("conversationId") { type = NavType.StringType })
                                         ) { entry ->
+                                            val conversationId = entry.arguments?.getString("conversationId")?.trim().orEmpty()
+                                            if (conversationId.isBlank()) {
+                                                LaunchedEffect(Unit) { navController.popBackStack() }
+                                                return@composable
+                                            }
                                             CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                                                val conversationId = entry.arguments?.getString("conversationId").orEmpty()
                                                 val chatRoomVm: ChatRoomViewModel = viewModel(
                                                     key = "${currentUserId}_$conversationId",
                                                     factory = viewModelFactory {
                                                         initializer {
                                                             val app = checkNotNull(this[APPLICATION_KEY])
-                                                            val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                                                            val db = FirebaseBootstrap.firestore(app)
                                                             val localDb = UniversDatabase.getInstance(app)
                                                             val initialConv = allConversations.firstOrNull { it.id == conversationId }
                                                             ChatRoomViewModel(
@@ -2048,9 +2095,9 @@ private fun resolveTargetUserProfile(
     if (targetUserId.isBlank()) return null
     allPeople.firstOrNull { it.userId == targetUserId }?.let { return it }
     if (currentUserProfile?.userId == targetUserId) return currentUserProfile
-    val fallbackConv = allConversations.firstOrNull { targetUserId in it.participantIds } ?: return null
-    val name = fallbackConv.participantNames[targetUserId]?.takeIf { it.isNotBlank() } ?: "Member"
-    val photo = fallbackConv.participantPhotos[targetUserId].orEmpty()
+    val fallbackConv = allConversations.firstOrNull { targetUserId in it.members.orEmpty() } ?: return null
+    val name = fallbackConv.participantNames?.get(targetUserId)?.takeIf { it.isNotBlank() } ?: "Member"
+    val photo = fallbackConv.participantPhotos?.get(targetUserId).orEmpty()
     return UserProfile(
         id = targetUserId,
         userId = targetUserId,

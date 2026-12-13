@@ -27,7 +27,7 @@ import javax.crypto.spec.GCMParameterSpec
  * - Generates a long-term EC P-256 (secp256r1) Identity KeyPair per authenticated userId.
  * - Wraps private key material with an Android Keystore AES-256-GCM hardware-backed master key
  *   before persisting to private app storage. Private keys never leave the device.
- * - Exports only the Base64-encoded X.509 Public Identity Key for Firestore `/user_profiles/{uid}`.
+ * - Exports only the Base64-encoded X.509 Public Identity Key for Firestore `/users/{uid}`.
  * - Stores Keystore-wrapped per-message ephemeral keys locally so the sender can seamlessly
  *   decrypt their own sent messages while recipients derive the exact same key via ECDH.
  */

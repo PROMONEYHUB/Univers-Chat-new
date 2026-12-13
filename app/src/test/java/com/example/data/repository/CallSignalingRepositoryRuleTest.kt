@@ -53,7 +53,7 @@ class CallSignalingRepositoryRuleTest : FirestoreEmulatorTestBase() {
                 callerProfile = aliceProfile,
                 target = CallTarget(
                     userId = bobUid,
-                    displayName = bobProfile.displayName,
+                    displayName = bobProfile.displayName.orEmpty(),
                     photoUrl = bobProfile.photoUrl,
                     conversationId = convId
                 ),
@@ -68,7 +68,7 @@ class CallSignalingRepositoryRuleTest : FirestoreEmulatorTestBase() {
         withTimeout(DEFAULT_TIMEOUT_MS) {
             aliceCallRepo.sendIceCandidate(
                 callId = callId,
-                participantIds = created.participantIds,
+                participantIds = created.participantIds.orEmpty(),
                 sdpMid = "0",
                 sdpMLineIndex = 0,
                 candidate = "candidate:1 1 UDP 2122252543 192.168.1.2 50000 typ host"

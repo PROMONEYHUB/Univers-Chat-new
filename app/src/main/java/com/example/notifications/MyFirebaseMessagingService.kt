@@ -147,7 +147,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
                         withTimeoutOrNull(3500L) {
                             runCatching {
                                 val db = FirebaseBootstrap.firestore(applicationContext)
-                                db.collection("conversations")
+                                db.collection("chats")
                                     .document(convId)
                                     .collection("messages")
                                     .document(messageId)
@@ -216,7 +216,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
             val db = FirebaseBootstrap.firestore(context)
 
             runCatching {
-                db.collection("private_users")
+                db.collection("users")
                     .document(userId)
                     .update(
                         mapOf(
@@ -225,9 +225,9 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
                         )
                     )
                     .await()
-                Log.d(TAG, "Saved FCM token to private_users/$userId")
+                Log.d(TAG, "Saved FCM token to users/$userId")
             }.onFailure { err ->
-                Log.e(TAG, "Failed saving FCM token to private_users/$userId: ${err.message}", err)
+                Log.e(TAG, "Failed saving FCM token to users/$userId: ${err.message}", err)
             }
         }
     }

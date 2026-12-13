@@ -24,8 +24,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -74,6 +72,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +89,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -100,7 +102,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -123,7 +127,7 @@ import com.example.ui.theme.*
 val QuickReactionEmojis = Message.DEFAULT_TAPBACK_ORDER
 val IdleVoicePlaybackState = VoicePlaybackState()
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MessageBubble(
     message: Message,
@@ -149,21 +153,28 @@ fun MessageBubble(
     val tokens = LocalGlassTokens.current
     val reduceMotion = LocalReduceMotion.current
     val haptics = rememberIosHaptics()
+    val bubbleScope = rememberCoroutineScope()
 
-    val enterScale = remember(message.id) {
+    val messageId = message.id.orEmpty()
+    val messageText = message.text.orEmpty()
+    val messageSenderName = message.senderName.orEmpty().ifBlank { "Member" }
+    val isEdited = message.isEdited == true
+    val isForwarded = message.isForwarded == true
+
+    val enterScale = remember(messageId) {
         Animatable(if (animateEntrance && !reduceMotion) 0.86f else 1f)
     }
-    val enterAlpha = remember(message.id) {
+    val enterAlpha = remember(messageId) {
         Animatable(if (animateEntrance && !reduceMotion) 0f else 1f)
     }
-    val enterTranslationY = remember(message.id) {
+    val enterTranslationY = remember(messageId) {
         Animatable(if (animateEntrance && !reduceMotion) 22f else 0f)
     }
-    val enterTranslationX = remember(message.id) {
+    val enterTranslationX = remember(messageId) {
         Animatable(if (animateEntrance && !reduceMotion) (if (isOwnMessage) 14f else -14f) else 0f)
     }
 
-    LaunchedEffect(message.id) {
+    LaunchedEffect(messageId) {
         if (animateEntrance && !reduceMotion && enterAlpha.value < 0.99f) {
             launch { enterAlpha.animateTo(1f, tween(160, easing = UniversMotion.FluidOutEasing)) }
             launch { enterScale.animateTo(1f, Motion.bouncySpring()) }
@@ -194,22 +205,22 @@ fun MessageBubble(
         }
     }
 
-    val remoteAudioUrl = remember(message.audioUrl, message.text, message.type) {
+    val remoteAudioUrl = remember(message.audioUrl, messageText, message.type) {
         resolveVoiceAudioUrl(message)
     }
     val isVoiceMsg = message.type == Message.TYPE_AUDIO || remoteAudioUrl != null
     val hasLocalImage = message.type == Message.TYPE_IMAGE && !message.imageBase64.isNullOrBlank()
-    val remoteImageUrl = remember(message.text, message.type, message.imageBase64, remoteAudioUrl) {
+    val remoteImageUrl = remember(messageText, message.type, message.imageBase64, remoteAudioUrl) {
         if (message.imageBase64.isNullOrBlank() && remoteAudioUrl == null && message.type != Message.TYPE_AUDIO) {
-            extractRemoteImageUrl(message.text)
+            extractRemoteImageUrl(messageText)
         } else {
             null
         }
     }
     val isStandalonePhoto = (hasLocalImage || remoteImageUrl != null) &&
-        message.text.isBlank().or(remoteImageUrl != null) &&
+        messageText.isBlank().or(remoteImageUrl != null) &&
         message.replyToPreview.isNullOrBlank() &&
-        !message.isForwarded &&
+        !isForwarded &&
         !(isGroup && !isOwnMessage && isFirstInCluster)
 
     val bubbleShape = remember(isVoiceMsg, isOwnMessage, isFirstInCluster, isLastInCluster) {
@@ -319,7 +330,7 @@ fun MessageBubble(
         if (!isOwnMessage && isGroup) {
             if (isLastInCluster) {
                 UserAvatar(
-                    name = message.senderName,
+                    name = messageSenderName,
                     photoUrl = message.senderPhotoUrl,
                     size = 32.dp
                 )
@@ -345,14 +356,19 @@ fun MessageBubble(
                         formattedClock = formattedClock,
                         isRead = isRead,
                         isDelivered = isDelivered,
-                        isEdited = message.isEdited,
+                        isEdited = isEdited,
                         syncStatus = message.syncStatus,
                         onClick = {
                             haptics.lightTap()
-                            if (hasLocalImage && !message.imageBase64.isNullOrBlank()) {
-                                val bmp = ImageUtils.decodeBase64ToBitmap(message.imageBase64)
-                                if (onOpenImage != null && bmp != null) onOpenImage(bmp)
-                                else onLongPressOrTapActions()
+                            val b64Img = message.imageBase64
+                            if (hasLocalImage && !b64Img.isNullOrBlank()) {
+                                bubbleScope.launch {
+                                    val bmp = withContext(Dispatchers.Default) {
+                                        ImageUtils.decodeBase64ToBitmap(b64Img)
+                                    }
+                                    if (onOpenImage != null && bmp != null) onOpenImage(bmp)
+                                    else onLongPressOrTapActions()
+                                }
                             } else if (remoteImageUrl != null && onOpenImageUrl != null) {
                                 onOpenImageUrl(remoteImageUrl)
                             } else {
@@ -401,7 +417,7 @@ fun MessageBubble(
                         ) {
                             if (!isOwnMessage && isGroup && isFirstInCluster) {
                                 Text(
-                                    text = message.senderName,
+                                    text = messageSenderName,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = accentBarColor,
                                     fontWeight = FontWeight.SemiBold,
@@ -409,7 +425,7 @@ fun MessageBubble(
                                 )
                             }
 
-                            if (message.isForwarded) {
+                            if (isForwarded) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.padding(bottom = 4.dp)
@@ -453,7 +469,7 @@ fun MessageBubble(
                                             color = accentBarColor
                                         )
                                         Text(
-                                            text = message.replyToPreview,
+                                            text = message.replyToPreview.orEmpty(),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = textColor.copy(alpha = 0.80f),
                                             maxLines = 2
@@ -480,9 +496,13 @@ fun MessageBubble(
                                         .background(Color(0xFF101012))
                                         .combinedClickable(
                                             onClick = {
-                                                val bmp = ImageUtils.decodeBase64ToBitmap(b64)
-                                                if (onOpenImage != null && bmp != null) onOpenImage(bmp)
-                                                else onLongPressOrTapActions()
+                                                bubbleScope.launch {
+                                                    val bmp = withContext(Dispatchers.Default) {
+                                                        ImageUtils.decodeBase64ToBitmap(b64)
+                                                    }
+                                                    if (onOpenImage != null && bmp != null) onOpenImage(bmp)
+                                                    else onLongPressOrTapActions()
+                                                }
                                             },
                                             onLongClick = onLongPressOrTapActions
                                         )
@@ -491,7 +511,7 @@ fun MessageBubble(
                                     if (resolvedBitmap != null) {
                                         Image(
                                             bitmap = resolvedBitmap,
-                                            contentDescription = message.text.ifBlank { "Shared photo" },
+                                            contentDescription = messageText.ifBlank { "Shared photo" },
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.matchParentSize()
                                         )
@@ -514,16 +534,23 @@ fun MessageBubble(
                                         }
                                     }
                                 }
-                                if (message.text.isNotBlank()) {
+                                if (messageText.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(7.dp))
                                 }
                             }
 
                             if (remoteImageUrl != null) {
                                 val imgContext = LocalContext.current
-                                val remoteImgRequest = remember(remoteImageUrl, imgContext) {
+                                val density = LocalDensity.current
+                                val imgWidthPx = remember(density) { with(density) { 280.dp.roundToPx().coerceAtLeast(1) } }
+                                val imgHeightPx = remember(density) { with(density) { 184.dp.roundToPx().coerceAtLeast(1) } }
+                                val remoteImgRequest = remember(remoteImageUrl, imgContext, imgWidthPx, imgHeightPx) {
                                     ImageRequest.Builder(imgContext)
                                         .data(remoteImageUrl)
+                                        .size(imgWidthPx, imgHeightPx)
+                                        .scale(Scale.FILL)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
                                         .crossfade(160)
                                         .build()
                                 }
@@ -574,9 +601,9 @@ fun MessageBubble(
                                         onVotePoll = onVotePoll
                                     )
                                 }
-                                message.text.isNotBlank() && remoteImageUrl == null -> {
+                                messageText.isNotBlank() && remoteImageUrl == null -> {
                                     Text(
-                                        text = message.text,
+                                        text = messageText,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = 14.5.sp,
                                             lineHeight = 20.sp,
@@ -595,7 +622,7 @@ fun MessageBubble(
                                     .align(Alignment.End)
                                     .padding(top = 2.dp)
                             ) {
-                                if (message.isEdited) {
+                                if (isEdited) {
                                     Text(
                                         text = "edited ",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
@@ -668,7 +695,7 @@ fun MessageBubble(
 
             if (reactionSummaries.isNotEmpty()) {
                 TapbackReactionBubblesRow(
-                    messageId = message.id,
+                    messageId = messageId,
                     summaries = reactionSummaries,
                     isOwnMessage = isOwnMessage,
                     isDark = isDark,
@@ -724,10 +751,17 @@ private fun ModernMediaPhotoCard(
         null
     }
 
-    val remoteImgRequest = remember(remoteImageUrl, imgContext) {
+    val density = LocalDensity.current
+    val cardWidthPx = remember(density) { with(density) { 240.dp.roundToPx().coerceAtLeast(1) } }
+    val cardHeightPx = remember(density) { with(density) { 180.dp.roundToPx().coerceAtLeast(1) } }
+    val remoteImgRequest = remember(remoteImageUrl, imgContext, cardWidthPx, cardHeightPx) {
         remoteImageUrl?.let { url ->
             ImageRequest.Builder(imgContext)
                 .data(url)
+                .size(cardWidthPx, cardHeightPx)
+                .scale(Scale.FILL)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
                 .crossfade(160)
                 .build()
         }
@@ -819,7 +853,6 @@ internal fun UniversThoughtTrailDots(
     // Legacy stub: no-op to eliminate amateur thought bubbles
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TapbackReactionBubblesRow(
     messageId: String,
@@ -830,19 +863,67 @@ private fun TapbackReactionBubblesRow(
     onLongPressInspect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(5.dp, if (isOwnMessage) Alignment.End else Alignment.Start),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = modifier.testTag("reaction_bubbles_row_$messageId")
-    ) {
-        summaries.forEach { summary ->
-            TapbackEmojiPill(
-                messageId = messageId,
-                summary = summary,
-                isDark = isDark,
-                onClick = { onToggleReaction(summary.emoji) },
-                onLongClick = onLongPressInspect
-            )
+    Layout(
+        modifier = modifier.testTag("reaction_bubbles_row_$messageId"),
+        content = {
+            summaries.forEach { summary ->
+                TapbackEmojiPill(
+                    messageId = messageId,
+                    summary = summary,
+                    isDark = isDark,
+                    onClick = { onToggleReaction(summary.emoji) },
+                    onLongClick = onLongPressInspect
+                )
+            }
+        }
+    ) { measurables, constraints ->
+        val hGap = 5.dp.roundToPx()
+        val vGap = 4.dp.roundToPx()
+        val maxWidth = constraints.maxWidth
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = measurables.map { it.measure(childConstraints) }
+
+        val rows = mutableListOf<List<Placeable>>()
+        var currentRow = mutableListOf<Placeable>()
+        var currentRowWidth = 0
+
+        for (placeable in placeables) {
+            val nextWidth = if (currentRow.isEmpty()) placeable.width else currentRowWidth + hGap + placeable.width
+            if (currentRow.isNotEmpty() && maxWidth != androidx.compose.ui.unit.Constraints.Infinity && nextWidth > maxWidth) {
+                rows.add(currentRow)
+                currentRow = mutableListOf(placeable)
+                currentRowWidth = placeable.width
+            } else {
+                currentRow.add(placeable)
+                currentRowWidth = nextWidth
+            }
+        }
+        if (currentRow.isNotEmpty()) {
+            rows.add(currentRow)
+        }
+
+        val rowWidths = rows.map { row ->
+            if (row.isEmpty()) 0 else row.sumOf { it.width } + hGap * (row.size - 1)
+        }
+        val rowHeights = rows.map { row -> row.maxOfOrNull { it.height } ?: 0 }
+
+        val totalWidth = (rowWidths.maxOrNull() ?: 0)
+            .coerceIn(constraints.minWidth, maxWidth)
+        val totalHeight = (rowHeights.sum() + if (rows.size > 1) vGap * (rows.size - 1) else 0)
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        layout(totalWidth, totalHeight) {
+            var y = 0
+            rows.forEachIndexed { index, row ->
+                val rowWidth = rowWidths[index]
+                var x = if (isOwnMessage) (totalWidth - rowWidth).coerceAtLeast(0) else 0
+                val rowHeight = rowHeights[index]
+                row.forEach { placeable ->
+                    placeable.placeRelative(x = x, y = y + (rowHeight - placeable.height) / 2)
+                    x += placeable.width + hGap
+                }
+                y += rowHeight + vGap
+            }
         }
     }
 }
@@ -939,8 +1020,10 @@ private fun PollBubbleContent(
     onVotePoll: (Int) -> Unit
 ) {
     val haptics = rememberIosHaptics()
-    val totalVotes = message.pollVotes.size
-    val myVote = message.pollVotes[currentUserId]?.toIntOrNull()
+    val votes = message.pollVotes.orEmpty()
+    val options = message.pollOptions.orEmpty()
+    val totalVotes = votes.size
+    val myVote = votes[currentUserId]?.toIntOrNull()
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
@@ -960,7 +1043,7 @@ private fun PollBubbleContent(
 
     Spacer(modifier = Modifier.height(4.dp))
     Text(
-        text = message.pollQuestion ?: message.text,
+        text = message.pollQuestion ?: message.text.orEmpty(),
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold,
         color = textColor
@@ -969,8 +1052,8 @@ private fun PollBubbleContent(
     Spacer(modifier = Modifier.height(10.dp))
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        message.pollOptions.forEachIndexed { index, option ->
-            val votesForOption = message.pollVotes.values.count { it == index.toString() }
+        options.forEachIndexed { index, option ->
+            val votesForOption = votes.values.count { it == index.toString() }
             val targetFraction = if (totalVotes > 0) votesForOption.toFloat() / totalVotes.toFloat() else 0f
             val animatedFraction by animateFloatAsState(targetValue = targetFraction, label = "poll_progress")
             val isSelected = myVote == index
@@ -1050,7 +1133,9 @@ private fun VoiceMessageBubbleContent(
     playbackState: VoicePlaybackState,
     onTogglePlay: () -> Unit
 ) {
-    val isThisMessage = playbackState.activeMessageId == message.id
+    val msgId = message.id.orEmpty()
+    val msgDuration = message.audioDurationSec ?: 0
+    val isThisMessage = msgId.isNotBlank() && playbackState.activeMessageId == msgId
     val isPlaying = isThisMessage && playbackState.isPlaying
     val isBuffering = isThisMessage && playbackState.isBuffering
     val targetProgress = if (isThisMessage) playbackState.progress else 0f
@@ -1062,7 +1147,7 @@ private fun VoiceMessageBubbleContent(
     val hasPlayableAudio = !resolvedAudioUrl.isNullOrBlank() || !message.audioBase64.isNullOrBlank()
     val totalSec = when {
         isThisMessage && playbackState.durationSec > 0 -> playbackState.durationSec
-        message.audioDurationSec > 0 -> message.audioDurationSec
+        msgDuration > 0 -> msgDuration
         else -> 0
     }
     val displaySec = if (isThisMessage && playbackState.positionSec > 0) {
@@ -1070,8 +1155,8 @@ private fun VoiceMessageBubbleContent(
     } else {
         totalSec
     }
-    val barHeights = remember(message.id) {
-        val seed = message.id.hashCode()
+    val barHeights = remember(msgId) {
+        val seed = msgId.hashCode()
         FloatArray(34) { idx ->
             val envelope = when {
                 idx < 3 || idx > 30 -> 0.40f
@@ -1099,7 +1184,7 @@ private fun VoiceMessageBubbleContent(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .widthIn(min = 216.dp, max = 252.dp)
-            .testTag("voice_bubble_${message.id}")
+            .testTag("voice_bubble_$msgId")
     ) {
         // Ultra-fine Mirrored Multi-Tone Waveform Canvas (zero recompositions/sec)
         Canvas(
@@ -1163,7 +1248,7 @@ private fun VoiceMessageBubbleContent(
                     enabled = hasPlayableAudio,
                     onClick = onTogglePlay
                 )
-                .testTag("play_voice_${message.id}")
+                .testTag("play_voice_$msgId")
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -1209,10 +1294,11 @@ fun MessageActionsDialog(
 ) {
     val haptics = rememberIosHaptics()
     val audioLink = resolveVoiceAudioUrl(message)
-    val hasCopyableText = (message.text.isNotBlank() && message.type != Message.TYPE_AUDIO) || audioLink != null
+    val hasCopyableText = (message.text.orEmpty().isNotBlank() && message.type != Message.TYPE_AUDIO) || audioLink != null
     val copyActionLabel = if (audioLink != null) "Copy audio link" else "Copy"
-    val myCurrentReaction = message.reactions[currentUserId]
-    val totalReactions = message.reactions.size
+    val reactionsMap = message.reactions.orEmpty()
+    val myCurrentReaction = reactionsMap[currentUserId]
+    val totalReactions = reactionsMap.size
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -1406,7 +1492,8 @@ fun MessageReactionsDetailDialog(
     onDismiss: () -> Unit
 ) {
     val haptics = rememberIosHaptics()
-    val summaries = remember(message.reactions, currentUserId) {
+    val reactionsMap = message.reactions.orEmpty()
+    val summaries = remember(reactionsMap, currentUserId) {
         message.reactionSummaries(currentUserId = currentUserId)
     }
     var selectedEmojiFilter by remember(message.id) { mutableStateOf<String?>(null) }
@@ -1438,7 +1525,7 @@ fun MessageReactionsDetailDialog(
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text(
-                    text = "Reactions (${message.reactions.size})",
+                    text = "Reactions (${reactionsMap.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1464,7 +1551,7 @@ fun MessageReactionsDetailDialog(
                             }
                     ) {
                         Text(
-                            text = "All ${message.reactions.size}",
+                            text = "All ${reactionsMap.size}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (allSelected) Color.White else MaterialTheme.colorScheme.onSurface,
@@ -1612,7 +1699,7 @@ internal fun resolveVoiceAudioUrl(message: Message): String? {
         it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
     }
     if (explicit != null) return explicit
-    return extractRemoteAudioUrl(message.text)
+    return extractRemoteAudioUrl(message.text.orEmpty())
 }
 
 internal fun extractRemoteAudioUrl(rawText: String): String? {

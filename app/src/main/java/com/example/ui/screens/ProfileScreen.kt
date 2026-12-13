@@ -145,12 +145,12 @@ fun ProfileScreen(
 
     LaunchedEffect(userProfile) {
         if (userProfile != null && displayName.isEmpty() && handle.isEmpty()) {
-            displayName = userProfile.displayName
-            handle = userProfile.handle
-            bio = userProfile.bio
-            statusText = userProfile.statusVibe
-            isOnline = userProfile.isOnline
-            isDiscoverable = userProfile.isDiscoverable
+            displayName = userProfile.displayName.orEmpty()
+            handle = userProfile.handle.orEmpty()
+            bio = userProfile.bio.orEmpty()
+            statusText = userProfile.statusVibe.orEmpty()
+            isOnline = userProfile.isOnline ?: true
+            isDiscoverable = userProfile.isDiscoverable ?: true
         }
     }
 
@@ -686,8 +686,8 @@ fun ProfileScreen(
 
             SettingsSwitchRow(
                 icon = Icons.Outlined.Public,
-                title = "Find by @username",
-                subtitle = "Allow others to discover your @username in Global Search",
+                title = "Phone lookup visibility",
+                subtitle = "Allow people who have your number to find your profile",
                 checked = isDiscoverable,
                 onCheckedChange = { newVal ->
                     isDiscoverable = newVal

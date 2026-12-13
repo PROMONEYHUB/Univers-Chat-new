@@ -367,8 +367,9 @@ class WebRtcCallEngine(
     }
 
     fun addRemoteIceCandidate(signal: IceCandidateSignal) {
-        if (isDisposed || signal.candidate.isBlank()) return
-        val ice = IceCandidate(signal.sdpMid, signal.sdpMLineIndex, signal.candidate)
+        val candidateStr = signal.candidate?.takeIf { it.isNotBlank() } ?: return
+        if (isDisposed) return
+        val ice = IceCandidate(signal.sdpMid.orEmpty(), signal.sdpMLineIndex ?: 0, candidateStr)
         if (!isRemoteDescriptionSet) {
             pendingRemoteCandidates.add(ice)
         } else {

@@ -360,14 +360,22 @@ fun GroupInfoDialog(
     onToggleMute: () -> Unit = {}
 ) {
     val haptics = rememberIosHaptics()
-    var title by remember(conversation.id) { mutableStateOf(conversation.title) }
-    var topic by remember(conversation.id) { mutableStateOf(conversation.topic) }
+    var title by remember(conversation.id) { mutableStateOf(conversation.title.orEmpty()) }
+    var topic by remember(conversation.id) { mutableStateOf(conversation.topic.orEmpty()) }
     var showAddMembers by remember { mutableStateOf(false) }
     var confirmDeleteChannel by remember { mutableStateOf(false) }
     val selectedToAdd = remember { mutableStateListOf<String>() }
 
-    val nonMembers = remember(allPeople, conversation.participantIds) {
-        allPeople.filter { it.userId !in conversation.participantIds }
+    val memberIds = remember(conversation.members) {
+        conversation.members.orEmpty().filter { it.isNotBlank() }.distinct()
+    }
+    val nonMembers = remember(allPeople, memberIds) {
+        allPeople
+            .filter { person ->
+                val uid = person.userId.orEmpty()
+                uid.isNotBlank() && uid !in memberIds
+            }
+            .distinctBy { it.userId.orEmpty() }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -492,7 +500,7 @@ fun GroupInfoDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Members (${conversation.participantIds.size})",
+                            text = "Members (${memberIds.size})",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -506,9 +514,9 @@ fun GroupInfoDialog(
                     }
 
                     LazyColumn(modifier = Modifier.heightIn(max = 170.dp)) {
-                        items(conversation.participantIds, key = { it }) { uid ->
-                            val name = conversation.participantNames[uid] ?: "Member"
-                            val photo = conversation.participantPhotos[uid]
+                        items(memberIds, key = { it }) { uid ->
+                            val name = conversation.participantNames?.get(uid) ?: "Member"
+                            val photo = conversation.participantPhotos?.get(uid)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -527,7 +535,7 @@ fun GroupInfoDialog(
                         }
                     }
 
-                    if (conversation.participantIds.size > 1) {
+                    if (memberIds.size > 1) {
                         Spacer(modifier = Modifier.height(14.dp))
                         OutlinedButton(
                             onClick = {
@@ -594,25 +602,30 @@ fun GroupInfoDialog(
                     }
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
-                        items(nonMembers, key = { it.userId }) { person ->
-                            val selected = person.userId in selectedToAdd
+                        items(nonMembers, key = { it.userId.orEmpty() }) { person ->
+                            val uid = person.userId.orEmpty()
+                            val displayName = person.displayName.orEmpty().ifBlank { "Member" }
+                            val handle = person.handle.orEmpty()
+                            val selected = uid in selectedToAdd
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
                                         haptics.selectionTick()
-                                        if (selected) selectedToAdd.remove(person.userId)
-                                        else selectedToAdd.add(person.userId)
+                                        if (selected) selectedToAdd.remove(uid)
+                                        else selectedToAdd.add(uid)
                                     }
                                     .padding(vertical = 10.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                UserAvatar(name = person.displayName, photoUrl = person.photoUrl, size = 38.dp)
+                                UserAvatar(name = displayName, photoUrl = person.photoUrl, size = 38.dp)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(person.displayName, style = MaterialTheme.typography.titleSmall)
-                                    Text("@${person.handle}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(displayName, style = MaterialTheme.typography.titleSmall)
+                                    if (handle.isNotBlank()) {
+                                        Text("@$handle", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                                 Icon(
                                     imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
@@ -663,8 +676,8 @@ fun GroupCallMemberPickerDialog(
     onSelectMember: (memberId: String, memberName: String, memberPhoto: String?) -> Unit
 ) {
     val haptics = rememberIosHaptics()
-    val callableMemberIds = remember(conversation.participantIds, currentUserId) {
-        conversation.participantIds.filter { it != currentUserId }
+    val callableMemberIds = remember(conversation.members, currentUserId) {
+        conversation.members.orEmpty().filter { it.isNotBlank() && it != currentUserId }.distinct()
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -714,8 +727,8 @@ fun GroupCallMemberPickerDialog(
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
                         items(callableMemberIds, key = { it }) { memberId ->
-                            val memberName = conversation.participantNames[memberId] ?: "Member"
-                            val memberPhoto = conversation.participantPhotos[memberId]
+                            val memberName = conversation.participantNames?.get(memberId) ?: "Member"
+                            val memberPhoto = conversation.participantPhotos?.get(memberId)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

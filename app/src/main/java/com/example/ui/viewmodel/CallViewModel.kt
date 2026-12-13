@@ -99,21 +99,21 @@ class CallViewModel(
     private var appliedRemoteAnswer = false
     private val blockedCallerIds = MutableStateFlow<Set<String>>(emptySet())
 
-    init {
-        observeIncomingCalls()
-    }
+    private var incomingCallObserverJob: Job? = null
 
     fun updateBlockedUserIds(ids: Set<String>) {
         blockedCallerIds.value = ids
         val currentIncoming = _incomingCall.value
-        if (currentIncoming != null && currentIncoming.callerId in ids) {
+        val callerId = currentIncoming?.callerId
+        if (callerId != null && callerId in ids) {
             _incomingCall.value = null
             audioController.stopRinging()
         }
     }
 
-    private fun observeIncomingCalls() {
-        viewModelScope.launch {
+    fun startIncomingCallListener() {
+        if (incomingCallObserverJob?.isActive == true) return
+        incomingCallObserverJob = viewModelScope.launch {
             repository.observeIncomingRingingCalls(currentUserId)
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -128,7 +128,12 @@ class CallViewModel(
                     val currentActiveId = _callState.value.session?.id
                     val blocked = blockedCallerIds.value
                     val candidateCall = ringingList.firstOrNull { call ->
-                        call.id != currentActiveId && !call.isTerminal && call.callerId !in blocked
+                        val cid = call.id
+                        val caller = call.callerId
+                        !cid.isNullOrBlank() &&
+                            cid != currentActiveId &&
+                            !call.isTerminal &&
+                            (caller == null || caller !in blocked)
                     }
                     val prevIncoming = _incomingCall.value
                     _incomingCall.value = candidateCall
@@ -140,6 +145,15 @@ class CallViewModel(
                         audioController.stopRinging()
                     }
                 }
+        }
+    }
+
+    fun stopIncomingCallListener() {
+        incomingCallObserverJob?.cancel()
+        incomingCallObserverJob = null
+        if (_incomingCall.value != null) {
+            _incomingCall.value = null
+            audioController.stopRinging()
         }
     }
 
@@ -287,10 +301,16 @@ class CallViewModel(
             _callNotice.value = "You are already on another call."
             return
         }
+        val sessionId = callSession.id.orEmpty()
+        if (sessionId.isBlank()) {
+            _callNotice.value = "Invalid call session."
+            return
+        }
+        val sessionParticipants = callSession.participantIds.orEmpty()
         val offerSdp = callSession.offerSdp
         if (offerSdp.isNullOrBlank()) {
             _callNotice.value = "Call offer expired."
-            viewModelScope.launch { repository.declineCall(callSession.id, callSession.participantIds) }
+            viewModelScope.launch { repository.declineCall(sessionId, sessionParticipants) }
             return
         }
 
@@ -302,7 +322,7 @@ class CallViewModel(
         appliedRemoteAnswer = true // Caller already sent offer; we are answering
         synchronized(candidateBufferLock) {
             pendingLocalCandidates.clear()
-            activeCallId = callSession.id
+            activeCallId = sessionId
             isCallSessionPublished = false
         }
         iceSendParentJob?.cancel()
@@ -311,8 +331,8 @@ class CallViewModel(
         val preset = callSession.qualityEnum()
         val engine = try {
             createEngine(
-                callId = callSession.id,
-                participantIds = callSession.participantIds,
+                callId = sessionId,
+                participantIds = sessionParticipants,
                 isVideoCall = callSession.isVideoCall,
                 preset = preset
             )
@@ -344,11 +364,11 @@ class CallViewModel(
                 val answerSdp = withContext(Dispatchers.Default) {
                     engine.acceptRemoteOfferAndCreateAnswer(offerSdp)
                 }
-                if (activeCallId != callSession.id) return@launch
-                repository.acceptCall(callSession.id, answerSdp).getOrThrow()
-                if (activeCallId != callSession.id) return@launch
-                markCallSessionPublishedAndFlushCandidates(callSession.id)
-                startSignalingObservers(callSession.id)
+                if (activeCallId != sessionId) return@launch
+                repository.acceptCall(sessionId, answerSdp).getOrThrow()
+                if (activeCallId != sessionId) return@launch
+                markCallSessionPublishedAndFlushCandidates(sessionId)
+                startSignalingObservers(sessionId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -362,8 +382,11 @@ class CallViewModel(
     fun declineIncomingCall(callSession: CallSession) {
         _incomingCall.value = null
         audioController.stopRinging()
+        val sessionId = callSession.id.orEmpty()
+        if (sessionId.isBlank()) return
+        val sessionParticipants = callSession.participantIds.orEmpty()
         viewModelScope.launch {
-            repository.declineCall(callSession.id, callSession.participantIds)
+            repository.declineCall(sessionId, sessionParticipants)
         }
     }
 
@@ -421,8 +444,11 @@ class CallViewModel(
         }
         rtcEngine?.updateQualityPreset(next)
         _callState.update { it.copy(qualityPreset = next) }
-        viewModelScope.launch {
-            repository.updateQualityPreset(session.id, next)
+        val sessionId = session.id.orEmpty()
+        if (sessionId.isNotBlank()) {
+            viewModelScope.launch {
+                repository.updateQualityPreset(sessionId, next)
+            }
         }
     }
 
@@ -643,7 +669,8 @@ class CallViewModel(
                 .collect { candidates ->
                     val engine = rtcEngine ?: return@collect
                     candidates.forEach { candidate ->
-                        if (candidate.id.isNotBlank() && appliedCandidateIds.add(candidate.id)) {
+                        val cid = candidate.id.orEmpty()
+                        if (cid.isNotBlank() && appliedCandidateIds.add(cid)) {
                             engine.addRemoteIceCandidate(candidate)
                         }
                     }
@@ -713,6 +740,7 @@ class CallViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        stopIncomingCallListener()
         cleanupCallResources()
     }
 

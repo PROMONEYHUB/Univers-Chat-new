@@ -53,17 +53,20 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +76,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Scale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.data.model.UserProfile
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.ImageUtils
@@ -178,6 +186,10 @@ fun UserProfileDetailScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            val avatarUrl = profile.photoUrl.orEmpty()
+            val displayNameText = profile.displayName.orEmpty().ifBlank { "Member" }
+            val isProfileOnline = profile.isOnline == true
+
             // Clean Neutral Contact Header
             Column(
                 modifier = Modifier
@@ -188,18 +200,18 @@ fun UserProfileDetailScreen(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .clickable(enabled = profile.photoUrl.isNotBlank()) {
+                        .clickable(enabled = avatarUrl.isNotBlank()) {
                             haptics.lightTap()
                             showFullPhoto = true
                         }
                         .testTag("user_profile_avatar")
                 ) {
                     UserAvatar(
-                        name = profile.displayName,
-                        photoUrl = profile.photoUrl,
+                        name = displayNameText,
+                        photoUrl = avatarUrl,
                         size = 96.dp,
                         showPresence = !isBlocked,
-                        isOnline = profile.isOnline,
+                        isOnline = isProfileOnline,
                         showGlassRing = true
                     )
                 }
@@ -207,7 +219,7 @@ fun UserProfileDetailScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = profile.displayName.ifBlank { "Member" },
+                    text = displayNameText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = tokens.textPrimary,
@@ -274,6 +286,8 @@ fun UserProfileDetailScreen(
                 )
             }
 
+            val bioText = profile.bio.orEmpty()
+            val handleText = profile.handle.orEmpty()
             // Info Card
             GlassSurface(
                 shape = RoundedCornerShape(26.dp),
@@ -283,12 +297,12 @@ fun UserProfileDetailScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     UserProfileInfoRow(
                         icon = Icons.Outlined.Info,
-                        value = profile.bio.ifBlank { "No bio yet" },
+                        value = bioText.ifBlank { "No bio yet" },
                         label = "Bio",
-                        isPlaceholder = profile.bio.isBlank()
+                        isPlaceholder = bioText.isBlank()
                     )
 
-                    if (profile.handle.isNotBlank()) {
+                    if (handleText.isNotBlank()) {
                         HorizontalDivider(
                             thickness = 0.6.dp,
                             color = tokens.borderMid.copy(alpha = 0.35f),
@@ -296,11 +310,11 @@ fun UserProfileDetailScreen(
                         )
                         UserProfileInfoRow(
                             icon = Icons.Outlined.AlternateEmail,
-                            value = "@${profile.handle}",
+                            value = "@$handleText",
                             label = "Username · Tap to copy",
                             onClick = {
                                 haptics.lightTap()
-                                val text = "@${profile.handle}"
+                                val text = "@$handleText"
                                 clipboardManager.setText(AnnotatedString(text))
                                 Toast.makeText(context, "Copied $text", Toast.LENGTH_SHORT).show()
                             }
@@ -335,7 +349,7 @@ fun UserProfileDetailScreen(
                     )
                     Spacer(modifier = Modifier.width(16.dp))
                     Text(
-                        text = if (isBlocked) "Unblock ${profile.displayName}" else "Block ${profile.displayName}",
+                        text = if (isBlocked) "Unblock ${profile.displayName.orEmpty().ifBlank { "User" }}" else "Block ${profile.displayName.orEmpty().ifBlank { "User" }}",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         color = if (isBlocked) tokens.accentCyan else tokens.errorRed
@@ -345,10 +359,11 @@ fun UserProfileDetailScreen(
         }
     }
 
-    if (showFullPhoto && profile != null && profile.photoUrl.isNotBlank()) {
+    val fullPhotoUrl = profile?.photoUrl.orEmpty()
+    if (showFullPhoto && profile != null && fullPhotoUrl.isNotBlank()) {
         AvatarFullScreenDialog(
-            displayName = profile.displayName,
-            photoUrl = profile.photoUrl,
+            displayName = profile.displayName.orEmpty().ifBlank { "Member" },
+            photoUrl = fullPhotoUrl,
             onDismiss = { showFullPhoto = false }
         )
     }
@@ -446,8 +461,39 @@ fun AvatarFullScreenDialog(
     onChangePhoto: (() -> Unit)? = null,
     onRemovePhoto: (() -> Unit)? = null
 ) {
-    val decodedBitmap = remember(photoUrl) {
-        if (ImageUtils.isDataUri(photoUrl)) ImageUtils.decodeDataUriToBitmap(photoUrl) else null
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val isDataUri = remember(photoUrl) { ImageUtils.isDataUri(photoUrl) }
+    val cachedImg = remember(photoUrl, isDataUri) {
+        if (isDataUri) ImageUtils.getCachedDataUriImageBitmap(photoUrl) else null
+    }
+    val decodedBitmap: ImageBitmap? by produceState(
+        initialValue = cachedImg,
+        key1 = photoUrl,
+        key2 = isDataUri
+    ) {
+        if (!isDataUri) {
+            value = null
+            return@produceState
+        }
+        if (value == null) {
+            value = withContext(Dispatchers.Default) {
+                ImageUtils.decodeDataUriToImageBitmap(photoUrl)
+            }
+        }
+    }
+    val previewSizePx = remember(density) { with(density) { 400.dp.roundToPx().coerceAtLeast(1) } }
+    val remoteRequest = remember(photoUrl, isDataUri, context, previewSizePx) {
+        if (photoUrl.isNotBlank() && !isDataUri) {
+            ImageRequest.Builder(context)
+                .data(photoUrl)
+                .size(previewSizePx, previewSizePx)
+                .scale(Scale.FILL)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .crossfade(160)
+                .build()
+        } else null
     }
 
     Dialog(
@@ -503,16 +549,19 @@ fun AvatarFullScreenDialog(
             ) {
                 when {
                     decodedBitmap != null -> {
-                        Image(
-                            bitmap = decodedBitmap.asImageBitmap(),
-                            contentDescription = "$displayName profile picture",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        val bmp = decodedBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = "$displayName profile picture",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
-                    photoUrl.isNotBlank() && !ImageUtils.isDataUri(photoUrl) -> {
+                    remoteRequest != null -> {
                         AsyncImage(
-                            model = photoUrl,
+                            model = remoteRequest,
                             contentDescription = "$displayName profile picture",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()

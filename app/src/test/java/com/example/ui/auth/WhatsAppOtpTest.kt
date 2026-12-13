@@ -76,7 +76,7 @@ class WhatsAppOtpTest {
     fun parseRequestResponse_extractsOtpCode() {
         val json = """{"ok":true,"code":"123456","expiresInSeconds":300}"""
         val response = WhatsAppOtpClient.parseRequestResponse(json)
-        assertTrue(response.isSuccess)
+        assertTrue(response.ok)
         assertEquals("123456", response.otpCode)
         assertEquals("123456", WhatsAppOtpClient.lastDeliveredOtpCode)
     }

@@ -80,12 +80,13 @@ fun DirectChatInfoDialog(
 ) {
     val haptics = rememberIosHaptics()
     var confirmDelete by remember { mutableStateOf(false) }
-    val isSelfChat = conversation.participantIds.distinct().size <= 1
+    val memberIds = conversation.members.orEmpty()
+    val isSelfChat = memberIds.distinct().size <= 1
     val title = conversation.displayTitleFor(currentUserId)
     val otherId = conversation.otherParticipantId(currentUserId)
-    val photoUrl = otherProfile?.photoUrl ?: conversation.participantPhotos[otherId]
+    val photoUrl = otherProfile?.photoUrl ?: otherId?.let { conversation.participantPhotos?.get(it) }
     val canDelete = conversation.createdBy == currentUserId ||
-        (conversation.type == Conversation.TYPE_DIRECT && currentUserId in conversation.participantIds)
+        (conversation.type == Conversation.TYPE_DIRECT && currentUserId in memberIds)
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -148,13 +149,16 @@ fun DirectChatInfoDialog(
                 )
 
                 if (otherProfile != null) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "@${otherProfile.handle}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    val otherHandle = otherProfile.handle.orEmpty()
+                    if (otherHandle.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "@$otherHandle",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
@@ -194,7 +198,8 @@ fun DirectChatInfoDialog(
                         }
                     }
 
-                    if (otherProfile.bio.isNotBlank()) {
+                    val otherBio = otherProfile.bio.orEmpty()
+                    if (otherBio.isNotBlank()) {
                         Spacer(modifier = Modifier.height(14.dp))
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -202,7 +207,7 @@ fun DirectChatInfoDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = otherProfile.bio,
+                                text = otherBio,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,

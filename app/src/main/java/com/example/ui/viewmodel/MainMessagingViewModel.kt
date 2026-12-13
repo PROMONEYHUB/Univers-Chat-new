@@ -18,16 +18,22 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 enum class ChatFilter(val label: String) {
     ALL("All"),
@@ -45,7 +51,12 @@ class MainMessagingViewModel(
 
     private val _conversationsRetryTrigger = MutableStateFlow(0)
 
+    private val attemptedMemberFetchIds = ConcurrentHashMap.newKeySet<String>()
+    private val _knownProfilesMap = MutableStateFlow<Map<String, UserProfile>>(emptyMap())
+    private val _lookedUpUsers = MutableStateFlow<Map<String, UserProfile>>(emptyMap())
+
     fun retryConversations() {
+        attemptedMemberFetchIds.clear()
         _conversationsRetryTrigger.value += 1
     }
 
@@ -121,25 +132,53 @@ class MainMessagingViewModel(
             }
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.Eagerly,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
                 initialValue = UiState.Loading
             )
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val peopleState: StateFlow<UiState<List<UserProfile>>> =
-        repository.observeDiscoverableProfiles()
-            .map<List<UserProfile>, UiState<List<UserProfile>>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing user profiles", rootError)
-                emit(UiState.Error(rootError.message ?: "Failed to load people directory"))
+        combine(
+            conversationsState,
+            _knownProfilesMap,
+            _lookedUpUsers
+        ) { convState, known, lookedUp ->
+            Triple(convState, known, lookedUp)
+        }
+            .onEach { (convState, known, _) ->
+                if (convState is UiState.Success) {
+                    val memberIds = convState.data
+                        .flatMap { it.members.orEmpty() }
+                        .filter { it.isNotBlank() && it != currentUserId }
+                        .distinct()
+                    val missingIds = memberIds.filter {
+                        !known.containsKey(it) && attemptedMemberFetchIds.add(it)
+                    }
+                    if (missingIds.isNotEmpty()) {
+                        val fetched = withContext(Dispatchers.IO) {
+                            repository.fetchUsersByIds(missingIds)
+                        }
+                        if (fetched.isNotEmpty()) {
+                            _knownProfilesMap.update { current ->
+                                current + fetched
+                            }
+                        }
+                    }
+                }
+            }
+            .map { (convState, known, lookedUp) ->
+                val merged = (known + lookedUp).values
+                    .filter { !it.userId.isNullOrBlank() && it.userId != currentUserId }
+                    .sortedBy { it.displayName.orEmpty().lowercase() }
+                when {
+                    convState is UiState.Loading && merged.isEmpty() -> UiState.Loading
+                    convState is UiState.Error && merged.isEmpty() -> UiState.Error(convState.message)
+                    else -> UiState.Success(merged)
+                }
             }
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.Eagerly,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
                 initialValue = UiState.Loading
             )
 
@@ -230,6 +269,35 @@ class MainMessagingViewModel(
 
     fun clearActionMessage() {
         _actionMessage.value = null
+    }
+
+    fun lookupUserByPhone(
+        rawPhone: String,
+        onResult: (UserProfile?, String?) -> Unit
+    ) {
+        val digits = rawPhone.filter { it.isDigit() }
+        if (digits.length < 7) {
+            onResult(null, "Enter a valid phone number with country code")
+            return
+        }
+        viewModelScope.launch {
+            repository.lookupUserByPhone(rawPhone)
+                .onSuccess { profile ->
+                    if (profile == null || profile.userId.isNullOrBlank()) {
+                        onResult(null, "This number is not on Univers Chat yet")
+                    } else if (profile.userId == currentUserId) {
+                        onResult(null, "This is your own phone number")
+                    } else {
+                        val uid = profile.userId.orEmpty()
+                        _lookedUpUsers.update { it + (uid to profile) }
+                        onResult(profile, null)
+                    }
+                }
+                .onFailure { err ->
+                    Log.w(TAG, "Phone lookup failed", err)
+                    onResult(null, err.localizedMessage ?: "This number is not on Univers Chat yet")
+                }
+        }
     }
 
     fun startDirectChat(

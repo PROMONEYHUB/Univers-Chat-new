@@ -104,7 +104,7 @@ class ChatRoomViewModel(
                 initialValue = null
             )
 
-    private val _messageLimit = MutableStateFlow(50)
+    private val _messageLimit = MutableStateFlow(DEFAULT_PAGE_SIZE)
     val messageLimit: StateFlow<Int> = _messageLimit.asStateFlow()
 
     private val _hasMoreMessages = MutableStateFlow(false)
@@ -112,7 +112,7 @@ class ChatRoomViewModel(
 
     private val _optimisticMessages = MutableStateFlow<Map<String, Message>>(emptyMap())
 
-    fun loadMoreMessages(increment: Int = 40) {
+    fun loadMoreMessages(increment: Int = PAGE_INCREMENT) {
         if (_hasMoreMessages.value) {
             _messageLimit.value += increment
         }
@@ -124,10 +124,11 @@ class ChatRoomViewModel(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val messagesState: StateFlow<UiState<List<Message>>> =
-        _retryTrigger
-            .flatMapLatest {
-                repository.observePagedMessages(conversationId, currentUserId)
+        combine(_retryTrigger, _messageLimit) { retry, limit -> retry to limit }
+            .flatMapLatest { (_, limit) ->
+                repository.observePagedMessages(conversationId, currentUserId, limit)
                     .combine(peerPublicKeyFlow) { rawMessages, peerKey ->
+                        _hasMoreMessages.value = rawMessages.size >= limit
                         rawMessages to peerKey
                     }
                     .map { (rawMessages, peerKey) ->
@@ -149,22 +150,19 @@ class ChatRoomViewModel(
                         }
                     }
                     .combine(_optimisticMessages) { remoteMessages, pendingMap ->
-                        val remoteIds = remoteMessages.map { it.id }.toSet()
+                        val remoteIds = remoteMessages.mapNotNull { it.id?.takeIf(String::isNotBlank) }.toSet()
                         val pendingRemaining = pendingMap.values.filterNot { pending ->
-                            remoteIds.contains(pending.id) || remoteMessages.any { r ->
-                                r.senderId == pending.senderId &&
-                                    r.text == pending.text &&
+                            val pendingId = pending.id.orEmpty()
+                            (pendingId.isNotBlank() && remoteIds.contains(pendingId)) || remoteMessages.any { r ->
+                                r.senderId.orEmpty() == pending.senderId.orEmpty() &&
+                                    r.text.orEmpty() == pending.text.orEmpty() &&
                                     kotlin.math.abs((r.createdAt?.toDate()?.time ?: 0L) - (pending.createdAt?.toDate()?.time ?: 0L)) < 15000L
                             }
                         }
-                        (remoteMessages + pendingRemaining).sortedBy {
+                        val merged = (remoteMessages + pendingRemaining).sortedBy {
                             it.createdAt?.toDate()?.time ?: Long.MAX_VALUE
                         }
-                    }
-                    .combine(_messageLimit) { allMerged, limit ->
-                        _hasMoreMessages.value = allMerged.size > limit
-                        val windowed = if (allMerged.size > limit) allMerged.takeLast(limit) else allMerged
-                        UiState.Success(windowed) as UiState<List<Message>>
+                        UiState.Success(merged) as UiState<List<Message>>
                     }
                     .catch { error ->
                         val firestoreError = generateSequence(error) { it.cause }
@@ -224,7 +222,7 @@ class ChatRoomViewModel(
         conversation: Conversation?,
         isBlocked: Boolean = false
     ) {
-        if (conversation == null || isBlocked || conversation.participantIds.distinct().size <= 1) {
+        if (conversation == null || isBlocked || conversation.members.orEmpty().distinct().size <= 1) {
             clearTypingStatus()
             return
         }
@@ -273,10 +271,11 @@ class ChatRoomViewModel(
     fun markRead(conversation: Conversation, sendReadReceipt: Boolean = true) {
         val hasUnread = conversation.unreadCountFor(currentUserId) > 0L
         val lastMsgMillis = conversation.lastMessageAt?.toDate()?.time ?: 0L
-        val myLastReadMillis = conversation.lastReadAt[currentUserId]?.toDate()?.time ?: 0L
+        val myLastReadMillis = conversation.lastReadAt?.get(currentUserId)?.toDate()?.time ?: 0L
+        val lastSenderId = conversation.lastMessageSenderId.orEmpty()
         val needsReceipt = sendReadReceipt &&
-            conversation.lastMessageSenderId.isNotBlank() &&
-            conversation.lastMessageSenderId != currentUserId &&
+            lastSenderId.isNotBlank() &&
+            lastSenderId != currentUserId &&
             lastMsgMillis > myLastReadMillis
 
         if (!hasUnread && !needsReceipt) return
@@ -305,11 +304,11 @@ class ChatRoomViewModel(
             val pendingId = "pending_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
             val optimistic = Message(
                 id = pendingId,
-                conversationId = conversation.id,
+                conversationId = conversation.id.orEmpty(),
                 senderId = currentUserId,
-                senderName = senderProfile.displayName,
-                senderPhotoUrl = senderProfile.photoUrl,
-                participantIds = conversation.participantIds,
+                senderName = senderProfile.displayName.orEmpty(),
+                senderPhotoUrl = senderProfile.photoUrl.orEmpty(),
+                members = conversation.members.orEmpty(),
                 type = Message.TYPE_TEXT,
                 text = text,
                 replyToMessageId = replying?.id,
@@ -328,7 +327,7 @@ class ChatRoomViewModel(
                 val resolvedPayload = encryptedPayload ?: if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
                     SignalProtocolEngine.encryptMessage(
                         context = applicationContext,
-                        conversationId = conversation.id,
+                        conversationId = conversation.id.orEmpty(),
                         senderId = currentUserId,
                         peerPublicKeyB64 = peerE2eeKey,
                         plaintext = text
@@ -362,7 +361,7 @@ class ChatRoomViewModel(
                 val resolvedPayload = encryptedPayload ?: if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
                     SignalProtocolEngine.encryptMessage(
                         context = applicationContext,
-                        conversationId = conversation.id,
+                        conversationId = conversation.id.orEmpty(),
                         senderId = currentUserId,
                         peerPublicKeyB64 = peerE2eeKey,
                         plaintext = text
@@ -371,7 +370,7 @@ class ChatRoomViewModel(
                     null
                 }
 
-                val result = repository.editMessage(conversationId, editing.id, text, resolvedPayload)
+                val result = repository.editMessage(conversationId, editing.id.orEmpty(), text, resolvedPayload)
                 withContext(Dispatchers.Main) {
                     _isSending.value = false
                     result.onSuccess {
@@ -397,19 +396,20 @@ class ChatRoomViewModel(
         _optimisticMessages.update { it + (failedMessageId to failed.copy(syncStatus = Message.SYNC_SENDING)) }
         viewModelScope.launch(Dispatchers.Default) {
             val isGroup = conversation.type == Conversation.TYPE_GROUP
+            val failedText = failed.text.orEmpty()
             val resolvedPayload = if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
                 SignalProtocolEngine.encryptMessage(
                     context = applicationContext,
-                    conversationId = conversation.id,
+                    conversationId = conversation.id.orEmpty(),
                     senderId = currentUserId,
                     peerPublicKeyB64 = peerE2eeKey,
-                    plaintext = failed.text
+                    plaintext = failedText
                 )
             } else {
                 null
             }
 
-            val result = repository.sendTextMessage(conversation, senderProfile, failed.text, null, resolvedPayload)
+            val result = repository.sendTextMessage(conversation, senderProfile, failedText, null, resolvedPayload)
             withContext(Dispatchers.Main) {
                 result.onSuccess {
                     _optimisticMessages.update { it - failedMessageId }
@@ -492,7 +492,7 @@ class ChatRoomViewModel(
                 val uploadResult = ChatVoiceUploader.uploadVoiceAudio(
                     audioFile = recorded.file,
                     senderId = currentUserId,
-                    conversationId = conversation.id,
+                    conversationId = conversation.id.orEmpty(),
                     onProgress = { fraction ->
                         _voiceUploadState.value = VoiceUploadState.Uploading(
                             progress = fraction.coerceIn(0f, 1f),
@@ -572,7 +572,7 @@ class ChatRoomViewModel(
         onComplete: (pinned: Boolean) -> Unit = {}
     ) {
         viewModelScope.launch {
-            repository.pinMessage(conversation.id, message)
+            repository.pinMessage(conversation.id.orEmpty(), message)
                 .onSuccess { onComplete(message != null) }
                 .onFailure { err ->
                     _errorBanner.value = err.localizedMessage ?: "Failed to update pinned message"
@@ -602,7 +602,7 @@ class ChatRoomViewModel(
 
     fun deleteMessage(message: Message) {
         viewModelScope.launch {
-            repository.deleteMessage(conversationId, message.id)
+            repository.deleteMessage(conversationId, message.id.orEmpty())
                 .onFailure { err ->
                     _errorBanner.value = err.localizedMessage ?: "Failed to delete message"
                 }
@@ -668,6 +668,8 @@ class ChatRoomViewModel(
     private companion object {
         const val TAG = "ChatRoomVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
+        const val DEFAULT_PAGE_SIZE = 30
+        const val PAGE_INCREMENT = 30
         const val TYPING_HEARTBEAT_INTERVAL_MS = 2500L
         const val TYPING_IDLE_CLEAR_MS = 3000L
     }

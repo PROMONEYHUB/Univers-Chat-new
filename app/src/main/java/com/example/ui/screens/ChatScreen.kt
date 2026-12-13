@@ -101,6 +101,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -115,6 +116,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Scale
 import com.example.R
 import com.example.audio.RecordedVoiceFile
 import com.example.audio.VoiceNotePlayer
@@ -417,6 +421,7 @@ fun ChatScreen(
     }
 
     val preparedRows = remember(messages) {
+        val seenKeys = HashSet<String>(messages.size)
         messages.mapIndexed { index, message ->
             val prev = messages.getOrNull(index - 1)
             val next = messages.getOrNull(index + 1)
@@ -432,8 +437,14 @@ fun ChatScreen(
                 message.type == Message.TYPE_POLL -> "poll"
                 else -> "text"
             }
+            val baseKey = message.id?.takeIf { it.isNotBlank() } ?: "msg_$index"
+            var uniqueKey = baseKey
+            if (!seenKeys.add(uniqueKey)) {
+                uniqueKey = "${baseKey}_$index"
+                seenKeys.add(uniqueKey)
+            }
             PreparedChatMessageRow(
-                key = message.id.ifBlank { "msg_$index" },
+                key = uniqueKey,
                 contentType = if (showDayHeader) "${resolvedContentType}_hdr" else resolvedContentType,
                 message = message,
                 showDayHeader = showDayHeader,
@@ -627,7 +638,7 @@ fun ChatScreen(
                                     )
                                 }
 
-                                val bubblePlaybackState = if (voicePlaybackState.activeMessageId == message.id) {
+                                val bubblePlaybackState = if (!message.id.isNullOrBlank() && voicePlaybackState.activeMessageId == message.id) {
                                     voicePlaybackState
                                 } else {
                                     IdleVoicePlaybackState
@@ -644,10 +655,10 @@ fun ChatScreen(
                                     onToggleReaction = { emoji -> onToggleReaction(message, emoji) },
                                     onVotePoll = { optionIdx -> onVotePoll(message, optionIdx) },
                                     onOpenImage = { bmp ->
-                                        lightboxState = Triple(bmp, message.senderName, message.text)
+                                        lightboxState = Triple(bmp, message.senderName.orEmpty(), message.text.orEmpty())
                                     },
                                     onOpenImageUrl = { url ->
-                                        remoteLightboxUrl = url to message.senderName
+                                        remoteLightboxUrl = url to message.senderName.orEmpty()
                                     },
                                     voicePlaybackState = bubblePlaybackState,
                                     onToggleVoicePlayback = { voiceMsg ->
@@ -655,7 +666,7 @@ fun ChatScreen(
                                         val encoded = voiceMsg.audioBase64
                                         if (!remoteUrl.isNullOrBlank() || !encoded.isNullOrBlank()) {
                                             voicePlayer.togglePlayback(
-                                                messageId = voiceMsg.id,
+                                                messageId = voiceMsg.id.orEmpty(),
                                                 audioUrl = remoteUrl,
                                                 audioBase64 = encoded
                                             )
@@ -858,8 +869,20 @@ private fun PhotoUploadStatusStrip(
                             .testTag("chat_screen_upload_progress_strip"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val thumbContext = LocalContext.current
+                        val density = LocalDensity.current
+                        val thumbPx = remember(density) { with(density) { 40.dp.roundToPx().coerceAtLeast(1) } }
+                        val thumbRequest = remember(state.localUri, thumbContext, thumbPx) {
+                            ImageRequest.Builder(thumbContext)
+                                .data(state.localUri)
+                                .size(thumbPx, thumbPx)
+                                .scale(Scale.FILL)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                .diskCachePolicy(CachePolicy.ENABLED)
+                                .build()
+                        }
                         AsyncImage(
-                            model = state.localUri,
+                            model = thumbRequest,
                             contentDescription = stringResource(R.string.chat_shared_photo_desc),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -1032,8 +1055,21 @@ private fun RemotePhotoLightboxDialog(
                     },
                 contentAlignment = Alignment.Center
             ) {
+                val lightboxContext = LocalContext.current
+                val density = LocalDensity.current
+                val maxPx = remember(density) { with(density) { 420.dp.roundToPx().coerceIn(720, 1440) } }
+                val lightboxRequest = remember(imageUrl, lightboxContext, maxPx) {
+                    ImageRequest.Builder(lightboxContext)
+                        .data(imageUrl)
+                        .size(maxPx)
+                        .scale(Scale.FIT)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .crossfade(160)
+                        .build()
+                }
                 AsyncImage(
-                    model = imageUrl,
+                    model = lightboxRequest,
                     contentDescription = stringResource(R.string.chat_shared_photo_desc),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

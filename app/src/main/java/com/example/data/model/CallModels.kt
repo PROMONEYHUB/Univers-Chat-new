@@ -59,18 +59,18 @@ enum class CallQualityPreset(
 @Immutable
 @IgnoreExtraProperties
 data class CallSession(
-    @DocumentId val id: String = "",
-    val callerId: String = "",
-    val callerName: String = "",
+    @DocumentId val id: String? = null,
+    val callerId: String? = null,
+    val callerName: String? = null,
     val callerPhotoUrl: String? = null,
-    val calleeId: String = "",
-    val calleeName: String = "",
+    val calleeId: String? = null,
+    val calleeName: String? = null,
     val calleePhotoUrl: String? = null,
-    val participantIds: List<String> = emptyList(),
-    val conversationId: String = "",
-    val callType: String = TYPE_VOICE,
-    val qualityPreset: String = CallQualityPreset.HD_VOICE.wireValue,
-    val status: String = STATUS_RINGING,
+    val participantIds: List<String>? = null,
+    val conversationId: String? = null,
+    val callType: String? = null,
+    val qualityPreset: String? = null,
+    val status: String? = null,
     val offerSdp: String? = null,
     val answerSdp: String? = null,
     val endedBy: String? = null,
@@ -84,12 +84,12 @@ data class CallSession(
     fun isOutgoingFor(userId: String): Boolean = callerId == userId
 
     fun peerIdFor(userId: String): String {
-        return if (callerId == userId) calleeId else callerId
+        return if (callerId == userId) calleeId.orEmpty() else callerId.orEmpty()
     }
 
     fun peerNameFor(userId: String): String {
-        return if (callerId == userId) calleeName.ifBlank { "Member" }
-        else callerName.ifBlank { "Member" }
+        return if (callerId == userId) calleeName.orEmpty().ifBlank { "Member" }
+        else callerName.orEmpty().ifBlank { "Member" }
     }
 
     fun peerPhotoUrlFor(userId: String): String? {
@@ -116,13 +116,13 @@ data class CallSession(
 @Immutable
 @IgnoreExtraProperties
 data class IceCandidateSignal(
-    @DocumentId val id: String = "",
-    val callId: String = "",
-    val senderId: String = "",
-    val participantIds: List<String> = emptyList(),
-    val sdpMid: String = "",
-    val sdpMLineIndex: Int = 0,
-    val candidate: String = "",
+    @DocumentId val id: String? = null,
+    val callId: String? = null,
+    val senderId: String? = null,
+    val participantIds: List<String>? = null,
+    val sdpMid: String? = null,
+    val sdpMLineIndex: Int? = null,
+    val candidate: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 

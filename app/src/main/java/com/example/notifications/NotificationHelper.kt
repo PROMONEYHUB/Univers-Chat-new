@@ -299,11 +299,13 @@ object NotificationHelper {
         if (!hasNotificationPermission(context)) return
         ensureChannels(context)
 
-        val notifId = notificationIdFor(conversation.id)
+        val convId = conversation.id.orEmpty()
+        if (convId.isBlank()) return
+        val notifId = notificationIdFor(convId)
 
         val openChatIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_CONVERSATION_ID, conversation.id)
+            putExtra(EXTRA_CONVERSATION_ID, convId)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -314,7 +316,7 @@ object NotificationHelper {
 
         val replyIntent = Intent(context, MessageNotificationActionReceiver::class.java).apply {
             action = ACTION_INLINE_REPLY
-            putExtra(EXTRA_CONVERSATION_ID, conversation.id)
+            putExtra(EXTRA_CONVERSATION_ID, convId)
         }
         val replyPendingIntent = PendingIntent.getBroadcast(
             context,

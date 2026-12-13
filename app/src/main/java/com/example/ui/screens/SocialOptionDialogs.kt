@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,11 +50,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -62,6 +67,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.data.model.CallSession
 import com.example.data.model.CallTarget
 import com.example.data.model.Conversation
@@ -232,7 +240,10 @@ fun ForwardMessageDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (conversations.isEmpty()) {
+                val uniqueConversations = remember(conversations) {
+                    conversations.filter { !it.id.isNullOrBlank() }.distinctBy { it.id }
+                }
+                if (uniqueConversations.isEmpty()) {
                     Text(
                         text = "Start another conversation first to forward messages.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -241,11 +252,12 @@ fun ForwardMessageDialog(
                     )
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                        items(conversations, key = { it.id }) { conv ->
+                        items(uniqueConversations, key = { it.id!! }) { conv ->
+                            val convId = conv.id.orEmpty()
                             val title = conv.displayTitleFor(currentUserId)
                             val isGroup = conv.type == Conversation.TYPE_GROUP
                             val otherId = conv.otherParticipantId(currentUserId)
-                            val photo = if (isGroup) null else (otherId?.let { peopleMap[it]?.photoUrl ?: conv.participantPhotos[it] })
+                            val photo = if (isGroup) null else (otherId?.let { peopleMap[it]?.photoUrl ?: conv.participantPhotos?.get(it) })
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -256,7 +268,7 @@ fun ForwardMessageDialog(
                                         onSelectConversation(conv)
                                     }
                                     .padding(horizontal = 8.dp, vertical = 8.dp)
-                                    .testTag("forward_target_${conv.id}"),
+                                    .testTag("forward_target_$convId"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 UserAvatar(
@@ -276,7 +288,7 @@ fun ForwardMessageDialog(
                                     )
                                     if (isGroup) {
                                         Text(
-                                            text = "${conv.participantIds.size} members",
+                                            text = "${conv.members.orEmpty().size} members",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -308,10 +320,13 @@ fun CallHistoryDialog(
 ) {
     val haptics = rememberIosHaptics()
     val visibleCalls = remember(calls, currentUserId, blockedUserIds) {
-        calls.filter { session ->
-            val peerId = if (session.callerId == currentUserId) session.calleeId else session.callerId
-            peerId !in blockedUserIds
-        }
+        calls
+            .filter { session ->
+                val id = session.id.orEmpty()
+                val peerId = (if (session.callerId == currentUserId) session.calleeId else session.callerId).orEmpty()
+                id.isNotBlank() && peerId !in blockedUserIds
+            }
+            .distinctBy { it.id }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -372,11 +387,12 @@ fun CallHistoryDialog(
                     }
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                        items(visibleCalls, key = { it.id }) { session ->
+                        items(visibleCalls, key = { it.id!! }) { session ->
                             val isOutgoing = session.callerId == currentUserId
-                            val peerId = if (isOutgoing) session.calleeId else session.callerId
-                            val peerName = (if (isOutgoing) session.calleeName else session.callerName).ifBlank { "Member" }
+                            val peerId = (if (isOutgoing) session.calleeId else session.callerId).orEmpty()
+                            val peerName = (if (isOutgoing) session.calleeName else session.callerName).orEmpty().ifBlank { "Member" }
                             val peerPhoto = if (isOutgoing) session.calleePhotoUrl else session.callerPhotoUrl
+                            val isVideoCall = session.isVideoCall == true
                             val isMissed = session.status == CallSession.STATUS_MISSED ||
                                 session.status == CallSession.STATUS_DECLINED
 
@@ -423,7 +439,7 @@ fun CallHistoryDialog(
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "$statusText ${if (session.isVideoCall) "Video" else "Voice"} · $timeLabel",
+                                            text = "$statusText ${if (isVideoCall) "Video" else "Voice"} · $timeLabel",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (isMissed) IosRed else MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -435,7 +451,7 @@ fun CallHistoryDialog(
                                     userId = peerId,
                                     displayName = peerName,
                                     photoUrl = peerPhoto,
-                                    conversationId = session.conversationId
+                                    conversationId = session.conversationId.orEmpty()
                                 )
                                 IconButton(
                                     onClick = {
@@ -483,7 +499,12 @@ fun BlockedUsersDialog(
     onUnblockUser: (String) -> Unit
 ) {
     val haptics = rememberIosHaptics()
-    val peopleMap = remember(allPeople) { allPeople.associateBy { it.userId } }
+    val peopleMap = remember(allPeople) {
+        allPeople.mapNotNull { p -> p.userId?.takeIf(String::isNotBlank)?.let { it to p } }.toMap()
+    }
+    val uniqueBlocked = remember(blockedUserIds) {
+        blockedUserIds.filter { it.isNotBlank() }.distinct()
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -524,7 +545,7 @@ fun BlockedUsersDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                if (blockedUserIds.isEmpty()) {
+                if (uniqueBlocked.isEmpty()) {
                     Text(
                         text = "You haven't blocked anyone. You can block a contact anytime from their chat info.",
                         style = MaterialTheme.typography.bodySmall,
@@ -533,9 +554,10 @@ fun BlockedUsersDialog(
                     )
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-                        items(blockedUserIds.toList(), key = { it }) { uid ->
+                        items(uniqueBlocked, key = { it }) { uid ->
                             val person = peopleMap[uid]
-                            val name = person?.displayName ?: "Member (${uid.take(6)})"
+                            val name = person?.displayName?.takeIf { it.isNotBlank() } ?: "Member (${uid.take(6)})"
+                            val handle = person?.handle.orEmpty()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -556,9 +578,9 @@ fun BlockedUsersDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (person != null) {
+                                    if (handle.isNotBlank()) {
                                         Text(
-                                            text = "@${person.handle}",
+                                            text = "@$handle",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -594,6 +616,10 @@ fun SharedPhotosStrip(
 ) {
     if (photoMessages.isEmpty()) return
     val haptics = rememberIosHaptics()
+    val scope = rememberCoroutineScope()
+    val stripPhotos = remember(photoMessages) {
+        photoMessages.distinctBy { it.id }.takeLast(12).reversed()
+    }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -615,28 +641,47 @@ fun SharedPhotosStrip(
             contentPadding = PaddingValues(end = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(photoMessages.takeLast(12).reversed(), key = { it.id }) { msg ->
-                val bmp = remember(msg.imageBase64) {
-                    msg.imageBase64?.let { ImageUtils.decodeBase64ToBitmap(it) }
-                }
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = msg.text.ifBlank { "Shared photo from ${msg.senderName}" },
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(62.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(
-                                width = 0.8.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            .clickable {
-                                haptics.lightTap()
-                                onOpenPhoto(bmp, msg.senderName, msg.text)
+            itemsIndexed(
+                items = stripPhotos,
+                key = { idx, msg -> msg.id?.takeIf { it.isNotBlank() } ?: "strip_photo_$idx" }
+            ) { _, msg ->
+                val b64 = msg.imageBase64
+                if (!b64.isNullOrBlank()) {
+                    val cachedImg = remember(b64) { ImageUtils.getCachedBase64ImageBitmap(b64) }
+                    val imgBmp: ImageBitmap? by produceState(initialValue = cachedImg, key1 = b64) {
+                        if (value == null) {
+                            value = withContext(Dispatchers.Default) {
+                                ImageUtils.decodeBase64ToImageBitmap(b64)
                             }
-                    )
+                        }
+                    }
+                    val resolvedBmp = imgBmp
+                    if (resolvedBmp != null) {
+                        Image(
+                            bitmap = resolvedBmp,
+                            contentDescription = msg.text.orEmpty().ifBlank { "Shared photo from ${msg.senderName.orEmpty()}" },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    width = 0.8.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    haptics.lightTap()
+                                    scope.launch {
+                                        val bmp = withContext(Dispatchers.Default) {
+                                            ImageUtils.decodeBase64ToBitmap(b64)
+                                        }
+                                        if (bmp != null) {
+                                            onOpenPhoto(bmp, msg.senderName.orEmpty(), msg.text.orEmpty())
+                                        }
+                                    }
+                                }
+                        )
+                    }
                 }
             }
         }

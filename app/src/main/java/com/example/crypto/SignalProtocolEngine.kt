@@ -52,13 +52,13 @@ object SignalProtocolEngine {
         message: com.example.data.model.Message,
         peerPublicKeyB64: String? = null
     ): com.example.data.model.Message {
-        if (!message.isEncrypted) return message
+        if (message.isEncrypted != true) return message
         val plain = decryptMessage(
             context = context,
             conversationId = conversationId,
             currentUserId = currentUserId,
-            senderId = message.senderId,
-            ciphertextBase64 = message.text,
+            senderId = message.senderId.orEmpty(),
+            ciphertextBase64 = message.text.orEmpty(),
             ivBase64 = message.encryptionIv,
             ephemeralPublicKeyB64 = message.ephemeralPublicKey,
             senderIdentityKeyB64 = message.senderIdentityKey,

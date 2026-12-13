@@ -32,7 +32,7 @@ class MessageNotificationActionReceiver : BroadcastReceiver() {
                 val db = FirebaseBootstrap.firestore(appContext)
                 val repository = MessagingRepository(db, auth)
 
-                val convSnap = db.collection(MessagingRepository.CONVERSATIONS_COLLECTION)
+                val convSnap = db.collection(MessagingRepository.CHATS_COLLECTION)
                     .document(conversationId)
                     .get()
                     .await()
@@ -47,7 +47,7 @@ class MessageNotificationActionReceiver : BroadcastReceiver() {
                             .orEmpty()
 
                         if (replyText.isNotEmpty()) {
-                            val profileSnap = db.collection(MessagingRepository.USER_PROFILES_COLLECTION)
+                            val profileSnap = db.collection(MessagingRepository.USERS_COLLECTION)
                                 .document(currentUser.uid)
                                 .get()
                                 .await()

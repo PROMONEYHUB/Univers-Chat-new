@@ -126,27 +126,37 @@ fun NotificationsScreen(
     var selectedFilterName by rememberSaveable { mutableStateOf(NotificationFeedFilter.ALL.name) }
     val selectedFilter = remember(selectedFilterName) { NotificationFeedFilter.valueOf(selectedFilterName) }
 
-    val peopleMap = remember(people) { people.associateBy { it.userId } }
+    val peopleMap = remember(people) {
+        people.mapNotNull { p -> p.userId?.takeIf(String::isNotBlank)?.let { it to p } }.toMap()
+    }
 
     val unreadConversations = remember(conversations, currentUserId, blockedUserIds) {
         conversations
             .filter { conv ->
+                val convId = conv.id.orEmpty()
                 val otherId = conv.otherParticipantId(currentUserId)
-                (otherId == null || otherId !in blockedUserIds) && conv.unreadCountFor(currentUserId) > 0L
+                convId.isNotBlank() &&
+                    (otherId == null || otherId !in blockedUserIds) &&
+                    conv.unreadCountFor(currentUserId) > 0L
             }
+            .distinctBy { it.id }
             .sortedByDescending { (it.lastMessageAt ?: it.updatedAt)?.toDate()?.time ?: 0L }
     }
 
     val mutedConversations = remember(conversations, currentUserId) {
-        conversations.filter { it.isMutedBy(currentUserId) }
+        conversations
+            .filter { !it.id.isNullOrBlank() && it.isMutedBy(currentUserId) }
+            .distinctBy { it.id }
     }
 
     val recentCalls = remember(callHistory, currentUserId, blockedUserIds) {
         callHistory
             .filter { session ->
+                val callId = session.id.orEmpty()
                 val peerId = session.peerIdFor(currentUserId)
-                peerId.isNotBlank() && peerId !in blockedUserIds
+                callId.isNotBlank() && peerId.isNotBlank() && peerId !in blockedUserIds
             }
+            .distinctBy { it.id }
             .take(10)
     }
 
@@ -424,9 +434,10 @@ fun NotificationsScreen(
                     }
                     items(
                         items = unreadConversations,
-                        key = { "unread_${it.id}" },
+                        key = { "unread_${it.id.orEmpty()}" },
                         contentType = { "unread_card" }
                     ) { conv ->
+                        val convId = conv.id.orEmpty()
                         val otherId = conv.otherParticipantId(currentUserId)
                         val otherProfile = otherId?.let { peopleMap[it] }
                         val title = if (conv.type != Conversation.TYPE_GROUP) {
@@ -438,7 +449,7 @@ fun NotificationsScreen(
                         val avatarUrl = if (conv.type == Conversation.TYPE_GROUP) null else otherProfile?.photoUrl
                         val unreadCount = conv.unreadCountFor(currentUserId)
                         val preview = if (showMessagePreviews) {
-                            conv.lastMessageText.ifBlank { "New message" }
+                            conv.lastMessageText.orEmpty().ifBlank { "New message" }
                         } else {
                             "New message"
                         }
@@ -457,9 +468,9 @@ fun NotificationsScreen(
                             trailingBadgeText = if (unreadCount > 99L) "99+" else unreadCount.toString(),
                             onClick = {
                                 haptics.lightTap()
-                                onOpenConversation(conv.id)
+                                onOpenConversation(convId)
                             },
-                            testTag = "notif_unread_card_${conv.id}",
+                            testTag = "notif_unread_card_$convId",
                             modifier = Modifier.animateItem(
                                 fadeInSpec = Motion.fastTween(),
                                 fadeOutSpec = Motion.fastTween(),
@@ -478,18 +489,19 @@ fun NotificationsScreen(
                     }
                     items(
                         items = recentCalls,
-                        key = { "call_${it.id}" },
+                        key = { "call_${it.id.orEmpty()}" },
                         contentType = { "call_card" }
                     ) { call ->
                         val peerId = call.peerIdFor(currentUserId)
                         val peerName = call.peerNameFor(currentUserId)
                         val peerPhoto = call.peerPhotoUrlFor(currentUserId)
                         val isIncoming = call.calleeId == currentUserId
+                        val isVideo = call.isVideoCall == true
                         val isMissed = isIncoming && (call.status == CallSession.STATUS_MISSED || call.status == CallSession.STATUS_DECLINED || call.status == CallSession.STATUS_RINGING)
                         val callStatusText = when {
-                            isMissed -> if (call.isVideoCall) "Missed video call" else "Missed voice call"
-                            isIncoming -> if (call.isVideoCall) "Incoming video call" else "Incoming voice call"
-                            else -> if (call.isVideoCall) "Outgoing video call" else "Outgoing voice call"
+                            isMissed -> if (isVideo) "Missed video call" else "Missed voice call"
+                            isIncoming -> if (isVideo) "Incoming video call" else "Incoming voice call"
+                            else -> if (isVideo) "Outgoing video call" else "Outgoing voice call"
                         }
                         val timeText = remember(call.createdAt) {
                             formatRelativeTime(call.createdAt)
@@ -501,7 +513,7 @@ fun NotificationsScreen(
                             statusText = callStatusText,
                             timeText = timeText,
                             isMissed = isMissed,
-                            isVideo = call.isVideoCall,
+                            isVideo = isVideo,
                             onCallBack = {
                                 haptics.lightTap()
                                 onCallBack(
@@ -509,9 +521,9 @@ fun NotificationsScreen(
                                         userId = peerId,
                                         displayName = peerName,
                                         photoUrl = peerPhoto,
-                                        conversationId = call.conversationId
+                                        conversationId = call.conversationId.orEmpty()
                                     ),
-                                    call.isVideoCall
+                                    isVideo
                                 )
                             },
                             modifier = Modifier.animateItem(
@@ -532,7 +544,7 @@ fun NotificationsScreen(
                     }
                     items(
                         items = mutedConversations,
-                        key = { "muted_${it.id}" },
+                        key = { "muted_${it.id.orEmpty()}" },
                         contentType = { "muted_card" }
                     ) { conv ->
                         val otherId = conv.otherParticipantId(currentUserId)

@@ -135,9 +135,9 @@
           "type": "string",
           "description": "UID of the user who created the conversation."
         },
-        "participantIds": {
+        "members": {
           "type": "array",
-          "description": "Bounded list of participant UIDs (max 50)."
+          "description": "Bounded list of member UIDs (max 50)."
         },
         "participantNames": {
           "type": "object",
@@ -211,16 +211,16 @@
           "description": "Server timestamp when conversation was updated."
         }
       },
-      "required": ["type", "title", "createdBy", "participantIds", "createdAt", "updatedAt"]
+      "required": ["type", "title", "createdBy", "members", "createdAt", "updatedAt"]
     },
     "Message": {
       "title": "Message",
-      "description": "Individual chat message inside a conversation with denormalized participantIds for flat rule evaluation.",
+      "description": "Individual chat message inside a chat with denormalized members for flat rule evaluation.",
       "type": "object",
       "properties": {
         "conversationId": {
           "type": "string",
-          "description": "Parent conversation ID."
+          "description": "Parent chat ID."
         },
         "senderId": {
           "type": "string",
@@ -234,9 +234,9 @@
           "type": "string",
           "description": "Avatar URL of message author."
         },
-        "participantIds": {
+        "members": {
           "type": "array",
-          "description": "Denormalized participant UID list matching parent conversation."
+          "description": "Denormalized member UID list matching parent chat."
         },
         "type": {
           "type": "string",
@@ -330,7 +330,7 @@
           "description": "Server timestamp when message was updated."
         }
       },
-      "required": ["conversationId", "senderId", "senderName", "participantIds", "type", "text", "isEdited", "createdAt", "updatedAt"]
+      "required": ["conversationId", "senderId", "senderName", "members", "type", "text", "isEdited", "createdAt", "updatedAt"]
     },
     "CallSession": {
       "title": "CallSession",
@@ -449,20 +449,16 @@
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": { "$ref": "#/entities/PrivateUser" },
-      "description": "Private user account documents containing email and personal preferences, strictly isolated to owner."
-    },
-    "/user_profiles/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Public social user profiles without PII for chat display and people discovery."
+      "description": "User profile and account settings documents; get-only by signed-in users (no collection listing) and writable only by the owner."
     },
-    "/conversations/{conversationId}": {
+    "/chats/{chatId}": {
       "schema": { "$ref": "#/entities/Conversation" },
-      "description": "Direct and group chat rooms accessible strictly to participants."
+      "description": "Direct and group chat rooms accessible strictly to members."
     },
-    "/conversations/{conversationId}/messages/{messageId}": {
+    "/chats/{chatId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/Message" },
-      "description": "Messages belonging to a conversation, accessible strictly to participants."
+      "description": "Messages belonging to a chat, accessible strictly to members."
     },
     "/calls/{callId}": {
       "schema": { "$ref": "#/entities/CallSession" },

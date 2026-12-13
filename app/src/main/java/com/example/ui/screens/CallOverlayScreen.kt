@@ -602,7 +602,7 @@ private fun IncomingCallFullOverlay(
             }
 
             CalmAvatarCallStage(
-                name = callSession.callerName.ifBlank { "Member" },
+                name = callSession.callerName.orEmpty().ifBlank { "Member" },
                 photoUrl = callSession.callerPhotoUrl,
                 statusLine = "Ringing…",
                 showVoiceEqualizer = false

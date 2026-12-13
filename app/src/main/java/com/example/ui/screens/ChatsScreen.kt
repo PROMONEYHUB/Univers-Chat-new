@@ -122,6 +122,7 @@ fun ChatsScreen(
     externalNewChatTrigger: Int = 0,
     externalNewGroupTrigger: Int = 0,
     externalCallHistoryTrigger: Int = 0,
+    onLookupPhone: ((String, (UserProfile?, String?) -> Unit) -> Unit)? = null,
     onRetry: () -> Unit = {},
     hasFloatingBottomBar: Boolean = false,
     modifier: Modifier = Modifier
@@ -156,14 +157,18 @@ fun ChatsScreen(
     }
 
     val peopleList = (peopleState as? UiState.Success)?.data.orEmpty()
-    val peopleMap = remember(peopleList) { peopleList.associateBy { it.userId } }
-    val peopleNameMap = remember(peopleList) { peopleList.associate { it.userId to it.displayName } }
+    val peopleMap = remember(peopleList) {
+        peopleList.mapNotNull { p -> p.userId?.takeIf(String::isNotBlank)?.let { it to p } }.toMap()
+    }
+    val peopleNameMap = remember(peopleList) {
+        peopleList.mapNotNull { p -> p.userId?.takeIf(String::isNotBlank)?.let { it to p.displayName.orEmpty() } }.toMap()
+    }
     val allConversations = (conversationsState as? UiState.Success)?.data.orEmpty()
 
     val connectedUserIds = remember(allConversations, currentUserId, blockedUserIds) {
         allConversations
-            .flatMap { it.participantIds }
-            .filter { it != currentUserId && it !in blockedUserIds }
+            .flatMap { it.members.orEmpty() }
+            .filter { it.isNotBlank() && it != currentUserId && it !in blockedUserIds }
             .toSet()
     }
 
@@ -188,10 +193,13 @@ fun ChatsScreen(
     val activeContacts = remember(peopleList, blockedUserIds, knownContactIds, currentUserId) {
         peopleList
             .filter {
-                it.userId in knownContactIds &&
-                    it.userId !in blockedUserIds &&
-                    it.userId != currentUserId
+                val uid = it.userId.orEmpty()
+                uid.isNotBlank() &&
+                    uid in knownContactIds &&
+                    uid !in blockedUserIds &&
+                    uid != currentUserId
             }
+            .distinctBy { it.userId }
             .sortedByDescending { it.isCurrentlyOnline() }
     }
 
@@ -207,7 +215,7 @@ fun ChatsScreen(
 
     var typingClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(allConversations, currentUserId) {
-        val hasAnyTyping = allConversations.any { conv -> conv.typingBy.any { it.key != currentUserId } }
+        val hasAnyTyping = allConversations.any { conv -> conv.typingBy.orEmpty().any { it.key != currentUserId } }
         typingClockMs = System.currentTimeMillis()
         while (hasAnyTyping) {
             delay(1500L)
@@ -617,7 +625,8 @@ fun ChatsScreen(
                     ) {
                         conversationsState.data
                             .filter { conv ->
-                                if (conv.id in pendingDeleteIds) return@filter false
+                                val cid = conv.id.orEmpty()
+                                if (cid.isBlank() || cid in pendingDeleteIds) return@filter false
                                 val matchesFilter = when (selectedFilter) {
                                     ChatFilter.ALL -> true
                                     ChatFilter.DIRECT -> conv.type == Conversation.TYPE_DIRECT
@@ -627,10 +636,11 @@ fun ChatsScreen(
                                 val title = conv.displayTitleFor(currentUserId)
                                 val matchesSearch = searchQuery.isBlank() ||
                                     title.contains(searchQuery, ignoreCase = true) ||
-                                    conv.lastMessageText.contains(searchQuery, ignoreCase = true) ||
-                                    conv.topic.contains(searchQuery, ignoreCase = true)
+                                    conv.lastMessageText.orEmpty().contains(searchQuery, ignoreCase = true) ||
+                                    conv.topic.orEmpty().contains(searchQuery, ignoreCase = true)
                                 matchesFilter && matchesSearch
                             }
+                            .distinctBy { it.id.orEmpty() }
                             .sortedWith(
                                 compareByDescending<Conversation> { it.isPinnedBy(currentUserId) }
                                     .thenByDescending {
@@ -688,12 +698,13 @@ fun ChatsScreen(
                         } else {
                             itemsIndexed(
                                 items = filtered,
-                                key = { _, conv -> conv.id },
+                                key = { idx, conv -> conv.id?.takeIf(String::isNotBlank) ?: "conv_$idx" },
                                 contentType = { _, _ -> "conversation_row" }
                             ) { idx, conversation ->
+                                val convId = conversation.id.orEmpty()
                                 val otherId = conversation.otherParticipantId(currentUserId)
                                 val otherProfile = otherId?.let { peopleMap[it] }
-                                val isPendingDelete = conversation.id in pendingDeleteIds
+                                val isPendingDelete = convId in pendingDeleteIds
 
                                 val typingSummary = remember(
                                     conversation.typingBy,
@@ -723,19 +734,19 @@ fun ChatsScreen(
                                         conversation = conversation,
                                         currentUserId = currentUserId,
                                         otherProfile = otherProfile,
-                                        isSelected = conversation.id == selectedConversationId,
+                                        isSelected = convId == selectedConversationId,
                                         isPendingDelete = isPendingDelete,
                                         showBottomDivider = idx < filtered.lastIndex,
                                         typingText = typingSummary,
-                                        onOpen = { onOpenConversation(conversation.id) },
+                                        onOpen = { if (convId.isNotBlank()) onOpenConversation(convId) },
                                         onLongPress = { optionsTargetConversation = conversation },
                                         onDeleteOrLeave = {
-                                            if (conversation.id !in pendingDeleteIds) {
-                                                pendingDeleteIds.add(conversation.id)
+                                            if (convId.isNotBlank() && convId !in pendingDeleteIds) {
+                                                pendingDeleteIds.add(convId)
                                             }
                                             onDeleteConversation(conversation) { success ->
-                                                if (!success) {
-                                                    pendingDeleteIds.remove(conversation.id)
+                                                if (!success && convId.isNotBlank()) {
+                                                    pendingDeleteIds.remove(convId)
                                                 }
                                             }
                                         }
@@ -751,7 +762,7 @@ fun ChatsScreen(
 
     if (showNewChatDialog) {
         NewConversationDialog(
-            people = peopleList.filter { it.userId !in blockedUserIds },
+            people = peopleList.filter { it.userId.orEmpty() !in blockedUserIds },
             currentUserId = currentUserId,
             connectedUserIds = connectedUserIds,
             matchedContactUserIds = matchedContactUserIds,
@@ -766,7 +777,8 @@ fun ChatsScreen(
             onCreateGroup = { title, topic, members ->
                 showNewChatDialog = false
                 onCreateGroupChat(title, topic, members)
-            }
+            },
+            onLookupPhone = onLookupPhone
         )
     }
 
@@ -781,6 +793,7 @@ fun ChatsScreen(
     }
 
     optionsTargetConversation?.let { targetConv ->
+        val targetId = targetConv.id.orEmpty()
         ConversationOptionsDialog(
             conversation = targetConv,
             currentUserId = currentUserId,
@@ -789,12 +802,12 @@ fun ChatsScreen(
             onToggleMute = { onToggleMuteConversation(targetConv) },
             onToggleMarkUnread = { onToggleMarkUnread(targetConv) },
             onDeleteOrLeave = {
-                if (targetConv.id !in pendingDeleteIds) {
-                    pendingDeleteIds.add(targetConv.id)
+                if (targetId.isNotBlank() && targetId !in pendingDeleteIds) {
+                    pendingDeleteIds.add(targetId)
                 }
                 onDeleteConversation(targetConv) { success ->
-                    if (!success) {
-                        pendingDeleteIds.remove(targetConv.id)
+                    if (!success && targetId.isNotBlank()) {
+                        pendingDeleteIds.remove(targetId)
                     }
                 }
             }

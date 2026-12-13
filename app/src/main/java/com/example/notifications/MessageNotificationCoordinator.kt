@@ -148,15 +148,16 @@ object MessageNotificationCoordinator {
                     .catch { err -> Log.w(TAG, "Private user preference listener error", err) }
                     .collect { privateUser ->
                         if (privateUser != null) {
-                            notificationsEnabled = privateUser.notificationsEnabled
-                            blockedUserIds = privateUser.blockedUserIds.toSet()
+                            notificationsEnabled = privateUser.notificationsEnabled ?: true
+                            blockedUserIds = privateUser.blockedUserIds.orEmpty().toSet()
                             NotificationHelper.syncPrivacySnapshot(
                                 context = appContext,
                                 notificationsEnabled = notificationsEnabled,
                                 blockedUserIds = blockedUserIds
                             )
-                            if (privateUser.contactHashes.isNotEmpty()) {
-                                contactHashes = privateUser.contactHashes.toSet()
+                            val savedHashes = privateUser.contactHashes.orEmpty()
+                            if (savedHashes.isNotEmpty()) {
+                                contactHashes = savedHashes.toSet()
                             }
                         }
                     }
@@ -167,14 +168,6 @@ object MessageNotificationCoordinator {
                     .catch { err -> Log.w(TAG, "Realtime conversation notification error", err) }
                     .collect { conversations ->
                         handleConversationSnapshot(appContext, userId, conversations)
-                    }
-            }
-
-            launch {
-                repository.observeDiscoverableProfiles()
-                    .catch { err -> Log.w(TAG, "Contact-joined profile listener error", err) }
-                    .collect { profiles ->
-                        handleContactJoinedSnapshot(appContext, userId, profiles)
                     }
             }
 
@@ -199,73 +192,12 @@ object MessageNotificationCoordinator {
         activeNotifiedCallIds.clear()
     }
 
-    private fun handleContactJoinedSnapshot(
-        context: Context,
-        currentUserId: String,
-        profiles: List<UserProfile>
-    ) {
-        val hashes = contactHashes
-        if (hashes.isEmpty()) return
-
-        val matched = profiles.filter { profile ->
-            profile.userId != currentUserId &&
-                profile.userId !in blockedUserIds &&
-                profile.phoneHash.isNotBlank() &&
-                profile.phoneHash in hashes
-        }
-        val currentMatchedIds = matched.map { it.userId }.toSet()
-        val previouslyKnown = DeviceContactsManager.getKnownJoinedContactIds(context, currentUserId)
-
-        if (previouslyKnown == null) {
-            // Seed existing matched contacts on first sync so only future joins fire notifications
-            DeviceContactsManager.saveKnownJoinedContactIds(context, currentUserId, currentMatchedIds)
-            return
-        }
-
-        val newlyJoined = matched.filter { it.userId !in previouslyKnown }
-        if (newlyJoined.isEmpty()) return
-
-        DeviceContactsManager.saveKnownJoinedContactIds(
-            context,
-            currentUserId,
-            previouslyKnown + currentMatchedIds
-        )
-
-        if (!notificationsEnabled) return
-
-        for (contact in newlyJoined) {
-            val friendlyName = localContactNamesByHash[contact.phoneHash]?.takeIf { it.isNotBlank() }
-                ?: contact.displayName.ifBlank { "Your contact" }
-            val convId = buildDirectConversationId(currentUserId, contact.userId)
-
-            if (appInForeground) {
-                _inAppBanners.tryEmit(
-                    InAppMessageBanner(
-                        conversationId = convId,
-                        title = "$friendlyName joined Univers Chat!",
-                        senderName = friendlyName,
-                        senderPhotoUrl = contact.photoUrl.takeIf { it.isNotBlank() },
-                        previewText = "Your saved contact is now on Univers Chat. Tap to say hi!",
-                        isGroup = false,
-                        timestampMillis = System.currentTimeMillis()
-                    )
-                )
-            }
-
-            NotificationHelper.showContactJoinedNotification(
-                context = context,
-                contactDisplayName = friendlyName,
-                joinedUserId = contact.userId
-            )
-        }
-    }
-
     private fun handleIncomingCallsSnapshot(
         context: Context,
         currentUserId: String,
         ringingCalls: List<CallSession>
     ) {
-        val currentCallIds = ringingCalls.map { it.id }.toSet()
+        val currentCallIds = ringingCalls.mapNotNull { it.id?.takeIf { id -> id.isNotBlank() } }.toSet()
 
         // Cancel notifications for any calls that stopped ringing (cancelled, answered, or timed out)
         val endedCallIds = activeNotifiedCallIds.filter { it !in currentCallIds }
@@ -281,19 +213,22 @@ object MessageNotificationCoordinator {
 
         // Alert user for newly ringing calls
         for (call in ringingCalls) {
-            if (call.callerId == currentUserId) continue
-            if (call.callerId in blockedUserIds) continue
+            val callId = call.id.orEmpty()
+            val callerId = call.callerId.orEmpty()
+            if (callId.isBlank()) continue
+            if (callerId == currentUserId) continue
+            if (callerId in blockedUserIds) continue
             if (!notificationsEnabled) continue
 
-            if (activeNotifiedCallIds.add(call.id)) {
+            if (activeNotifiedCallIds.add(callId)) {
                 NotificationHelper.showIncomingCallNotification(
                     context = context,
-                    callId = call.id,
-                    callerId = call.callerId,
-                    callerName = call.callerName.ifBlank { "Incoming Call" },
+                    callId = callId,
+                    callerId = callerId,
+                    callerName = call.callerName.orEmpty().ifBlank { "Incoming Call" },
                     callerPhotoUrl = call.callerPhotoUrl,
                     isVideoCall = call.isVideoCall,
-                    conversationId = call.conversationId
+                    conversationId = call.conversationId.orEmpty()
                 )
             }
         }
@@ -306,46 +241,52 @@ object MessageNotificationCoordinator {
     ) {
         if (!hasSeededInitialConversations) {
             conversations.forEach { conv ->
-                val ts = conv.lastMessageAt?.toDate()?.time ?: 0L
-                lastSeenMessageTimestamps[conv.id] = ts
+                val convId = conv.id.orEmpty()
+                if (convId.isNotBlank()) {
+                    val ts = conv.lastMessageAt?.toDate()?.time ?: 0L
+                    lastSeenMessageTimestamps[convId] = ts
+                }
             }
             hasSeededInitialConversations = true
             return
         }
 
         for (conv in conversations) {
+            val convId = conv.id.orEmpty()
+            if (convId.isBlank()) continue
             val latestTs = conv.lastMessageAt?.toDate()?.time ?: continue
-            val previousTs = lastSeenMessageTimestamps[conv.id] ?: 0L
+            val previousTs = lastSeenMessageTimestamps[convId] ?: 0L
             if (latestTs <= previousTs) continue
 
-            lastSeenMessageTimestamps[conv.id] = latestTs
+            lastSeenMessageTimestamps[convId] = latestTs
 
-            val senderId = conv.lastMessageSenderId
+            val senderId = conv.lastMessageSenderId.orEmpty()
             if (senderId.isBlank() || senderId == currentUserId) continue
             if (senderId in blockedUserIds) continue
 
-            val isViewingThisChat = appInForeground && activeConversationId == conv.id
+            val isViewingThisChat = appInForeground && activeConversationId == convId
             if (!isViewingThisChat) {
                 scope.launch {
                     val db = FirebaseBootstrap.firestore(context)
                     val auth = FirebaseBootstrap.auth(context)
-                    MessagingRepository(db = db, auth = auth).acknowledgeRecentIncomingDeliveries(conv.id)
+                    MessagingRepository(db = db, auth = auth).acknowledgeRecentIncomingDeliveries(convId)
                 }
             }
 
             if (conv.isMutedBy(currentUserId)) continue
             if (!notificationsEnabled) continue
 
-            val eventKey = "${conv.id}|$latestTs|$senderId|${conv.lastMessageText}"
-            if (lastNotifiedEventKeys[conv.id] == eventKey) continue
-            lastNotifiedEventKeys[conv.id] = eventKey
+            val lastMsgText = conv.lastMessageText.orEmpty()
+            val eventKey = "$convId|$latestTs|$senderId|$lastMsgText"
+            if (lastNotifiedEventKeys[convId] == eventKey) continue
+            lastNotifiedEventKeys[convId] = eventKey
 
             if (isViewingThisChat) continue
 
             val convTitle = conv.displayTitleFor(currentUserId)
-            val senderName = conv.lastMessageSenderName.ifBlank { convTitle }
+            val senderName = conv.lastMessageSenderName.orEmpty().ifBlank { convTitle }
             val preview = formatNotificationPreview(conv)
-            val otherPhoto = conv.participantPhotos[senderId]
+            val otherPhoto = conv.participantPhotos?.get(senderId)
             val localPrefs = context.applicationContext.getSharedPreferences(
                 "univers_chat_prefs",
                 Context.MODE_PRIVATE
@@ -356,7 +297,7 @@ object MessageNotificationCoordinator {
             if (appInForeground) {
                 _inAppBanners.tryEmit(
                     InAppMessageBanner(
-                        conversationId = conv.id,
+                        conversationId = convId,
                         title = convTitle,
                         senderName = senderName,
                         senderPhotoUrl = otherPhoto,
@@ -381,7 +322,7 @@ object MessageNotificationCoordinator {
     }
 
     private fun formatNotificationPreview(conversation: Conversation): String {
-        val raw = conversation.lastMessageText.trim()
+        val raw = conversation.lastMessageText.orEmpty().trim()
         if (raw.isNotEmpty()) return raw
         return when (conversation.lastMessageType) {
             Message.TYPE_IMAGE -> "📷 Shared a photo"

@@ -15,13 +15,13 @@ import kotlinx.coroutines.tasks.await
 
 /**
  * Manages device FCM registration tokens for high-reliability push notifications.
- * Automatically rotates and registers tokens to Firestore `private_users/{userId}`,
+ * Automatically rotates and registers tokens to Firestore `users/{userId}`,
  * and revokes on user sign-out.
  */
 object FcmTokenManager {
 
     private const val TAG = "FcmTokenManager"
-    private const val PRIVATE_USERS_COLLECTION = "private_users"
+    private const val USERS_COLLECTION = "users"
     private const val PREFS_NAME = "univers_fcm_prefs"
     private const val KEY_LAST_SYNCED_TOKEN = "last_synced_token"
 
@@ -51,7 +51,7 @@ object FcmTokenManager {
     }
 
     /**
-     * Synchronizes current FCM device token to Firestore `private_users/{userId}` document.
+     * Synchronizes current FCM device token to Firestore `users/{userId}` document.
      */
     fun syncDeviceToken(context: Context, userId: String) {
         if (userId.isBlank()) return
@@ -79,7 +79,7 @@ object FcmTokenManager {
         userId: String,
         token: String
     ) {
-        val docRef = db.collection(PRIVATE_USERS_COLLECTION).document(userId)
+        val docRef = db.collection(USERS_COLLECTION).document(userId)
         val result = runCatching {
             docRef.update(
                 mapOf(
@@ -89,11 +89,11 @@ object FcmTokenManager {
             ).await()
         }
         if (result.isSuccess) {
-            Log.d(TAG, "Registered FCM token to private_users/$userId")
+            Log.d(TAG, "Registered FCM token to users/$userId")
             return
         }
         val err = result.exceptionOrNull()
-        // If private_users/{userId} is still being provisioned during initial sign-in, retry shortly
+        // If users/{userId} is still being provisioned during initial sign-in, retry shortly
         kotlinx.coroutines.delay(1500L)
         if (isSigningOut) return
         runCatching {
@@ -103,18 +103,18 @@ object FcmTokenManager {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            Log.d(TAG, "Registered FCM token to private_users/$userId on retry")
+            Log.d(TAG, "Registered FCM token to users/$userId on retry")
         }.onFailure { retryErr ->
             Log.e(
                 TAG,
-                "Failed saving FCM token to private_users/$userId: ${(retryErr.message ?: err?.message)}",
+                "Failed saving FCM token to users/$userId: ${(retryErr.message ?: err?.message)}",
                 retryErr
             )
         }
     }
 
     /**
-     * Removes the device's FCM token from `private_users/{userId}` on logout.
+     * Removes the device's FCM token from `users/{userId}` on logout.
      * Uses arrayRemove in Firestore. Setting deleteToken=true also clears the local FCM instance.
      * Sets isSigningOut=true to block race conditions with onNewToken/onTokenRefreshed.
      */
@@ -130,7 +130,7 @@ object FcmTokenManager {
                 val db = FirebaseBootstrap.firestore(context)
 
                 runCatching {
-                    db.collection(PRIVATE_USERS_COLLECTION)
+                    db.collection(USERS_COLLECTION)
                         .document(userId)
                         .update(
                             mapOf(
@@ -139,9 +139,9 @@ object FcmTokenManager {
                             )
                         )
                         .await()
-                    Log.d(TAG, "Removed FCM token from private_users/$userId")
+                    Log.d(TAG, "Removed FCM token from users/$userId")
                 }.onFailure { err ->
-                    Log.e(TAG, "Failed removing token from private_users/$userId: ${err.message}", err)
+                    Log.e(TAG, "Failed removing token from users/$userId: ${err.message}", err)
                 }
             }
 
@@ -194,7 +194,7 @@ object FcmTokenManager {
                     val db = FirebaseBootstrap.firestore(context)
                     saveTokenToPrivateUsers(db, currentUid, newToken)
                     PushNotificationDispatcher.register(newToken)
-                    Log.d(TAG, "Updated refreshed FCM token in private_users/$currentUid")
+                    Log.d(TAG, "Updated refreshed FCM token in users/$currentUid")
                 }
                 getPrefs(context).edit().putString(KEY_LAST_SYNCED_TOKEN, newToken).apply()
             }.onFailure { err ->

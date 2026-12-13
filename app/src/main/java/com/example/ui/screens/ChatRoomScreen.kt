@@ -243,13 +243,15 @@ fun ChatRoomScreen(
 
     val conversation = (conversationState as? UiState.Success)?.data
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
-    val peopleMap = remember(allPeople) { allPeople.associateBy { it.userId } }
+    val peopleMap = remember(allPeople) {
+        allPeople.mapNotNull { p -> p.userId?.takeIf(String::isNotBlank)?.let { it to p } }.toMap()
+    }
     val otherId = conversation?.otherParticipantId(viewModel.currentUserId)
     val otherProfile = remember(otherId, allPeople) {
         otherId?.let { id -> allPeople.firstOrNull { it.userId == id } }
     }
     val isGroup = conversation?.type == Conversation.TYPE_GROUP
-    val isSelfChat = !isGroup && (conversation?.participantIds?.distinct()?.size ?: 0) <= 1
+    val isSelfChat = !isGroup && (conversation?.members?.distinct()?.size ?: 0) <= 1
     val peerE2eeKey = if (!isGroup) {
         (if (isSelfChat) currentUserProfile?.e2eeIdentityKey else otherProfile?.e2eeIdentityKey)
             ?.takeIf { it.isNotBlank() }
@@ -264,10 +266,10 @@ fun ChatRoomScreen(
     val filteredMessages = remember(messages, showSearchBar, inChatSearchQuery) {
         if (!showSearchBar || inChatSearchQuery.isBlank()) messages
         else messages.filter { msg ->
-            msg.text.contains(inChatSearchQuery, ignoreCase = true) ||
-                msg.senderName.contains(inChatSearchQuery, ignoreCase = true) ||
+            msg.text.orEmpty().contains(inChatSearchQuery, ignoreCase = true) ||
+                msg.senderName.orEmpty().contains(inChatSearchQuery, ignoreCase = true) ||
                 (msg.pollQuestion?.contains(inChatSearchQuery, ignoreCase = true) == true) ||
-                msg.pollOptions.any { it.contains(inChatSearchQuery, ignoreCase = true) }
+                msg.pollOptions.orEmpty().any { it.contains(inChatSearchQuery, ignoreCase = true) }
         }
     }
 
@@ -281,8 +283,13 @@ fun ChatRoomScreen(
         allPeople
     ) {
         val nextMap = mutableMapOf<String, Pair<String, String>>()
-        currentUserProfile?.let { nextMap[it.userId] = Pair(it.displayName, it.photoUrl) }
-        allPeople.forEach { p -> nextMap[p.userId] = Pair(p.displayName, p.photoUrl) }
+        currentUserProfile?.userId?.takeIf { it.isNotBlank() }?.let { uid ->
+            nextMap[uid] = Pair(currentUserProfile.displayName.orEmpty(), currentUserProfile.photoUrl.orEmpty())
+        }
+        allPeople.forEach { p ->
+            val uid = p.userId?.takeIf { it.isNotBlank() } ?: return@forEach
+            nextMap[uid] = Pair(p.displayName.orEmpty(), p.photoUrl.orEmpty())
+        }
         nextMap
     }
 
@@ -290,9 +297,10 @@ fun ChatRoomScreen(
         filteredMessages,
         stabilizedSenderIdentities,
         conversation?.lastReadAt,
-        conversation?.participantIds,
+        conversation?.members,
         viewModel.currentUserId
     ) {
+        val seenKeys = HashSet<String>(filteredMessages.size)
         filteredMessages.mapIndexed { index, msg ->
             val prev = filteredMessages.getOrNull(index - 1)
             val next = filteredMessages.getOrNull(index + 1)
@@ -302,12 +310,15 @@ fun ChatRoomScreen(
                 !isSameCalendarDay(msg.createdAt, next.createdAt) ||
                 !areClusteredMessages(msg, next)
             val dayHeaderLabel = formatDayHeader(msg.createdAt)
-            val isOwn = msg.senderId == viewModel.currentUserId
-            val senderInfo = stabilizedSenderIdentities[msg.senderId]
+            val msgSenderId = msg.senderId.orEmpty()
+            val msgSenderName = msg.senderName.orEmpty()
+            val msgSenderPhoto = msg.senderPhotoUrl.orEmpty()
+            val isOwn = msgSenderId == viewModel.currentUserId
+            val senderInfo = stabilizedSenderIdentities[msgSenderId]
             val displayMsg = if (senderInfo != null) {
-                val resolvedName = senderInfo.first.ifBlank { msg.senderName }
-                val resolvedPhoto = senderInfo.second.ifBlank { msg.senderPhotoUrl }
-                if (resolvedName != msg.senderName || resolvedPhoto != msg.senderPhotoUrl) {
+                val resolvedName = senderInfo.first.ifBlank { msgSenderName }
+                val resolvedPhoto = senderInfo.second.ifBlank { msgSenderPhoto }
+                if (resolvedName != msgSenderName || resolvedPhoto != msgSenderPhoto) {
                     msg.copy(senderName = resolvedName, senderPhotoUrl = resolvedPhoto)
                 } else {
                     msg
@@ -319,15 +330,21 @@ fun ChatRoomScreen(
                 message = msg,
                 currentUserId = viewModel.currentUserId
             ) == true
-            val isDelivered = isRead || msg.deliveredTo.any { it.key != viewModel.currentUserId }
+            val isDelivered = isRead || msg.deliveredTo.orEmpty().any { it.key != viewModel.currentUserId }
             val baseType = when {
                 msg.type == Message.TYPE_AUDIO || resolveVoiceAudioUrl(msg) != null -> "audio"
                 msg.type == Message.TYPE_IMAGE || !msg.imageBase64.isNullOrBlank() -> "image"
                 msg.type == Message.TYPE_POLL -> "poll"
                 else -> "text"
             }
+            val baseKey = msg.id?.takeIf { it.isNotBlank() } ?: "room_msg_$index"
+            var uniqueKey = baseKey
+            if (!seenKeys.add(uniqueKey)) {
+                uniqueKey = "${baseKey}_$index"
+                seenKeys.add(uniqueKey)
+            }
             PreparedChatRoomRow(
-                key = msg.id.ifBlank { "room_msg_$index" },
+                key = uniqueKey,
                 contentType = if (showDayHeader) "${baseType}_hdr" else baseType,
                 originalMessage = msg,
                 displayMessage = displayMsg,
@@ -491,10 +508,11 @@ fun ChatRoomScreen(
     }
 
     LaunchedEffect(editingMessage?.id) {
-        editingMessage?.let { draftText = it.text }
+        editingMessage?.let { draftText = it.text.orEmpty() }
     }
 
     var previousRoomMessageCount by remember(viewModel.conversationId) { mutableIntStateOf(0) }
+    var previousLastRowKey by remember(viewModel.conversationId) { mutableStateOf<String?>(null) }
     LaunchedEffect(conversation?.id, preparedRows.size, conversation?.lastMessageAt, readReceiptsEnabled) {
         if (conversation != null) {
             viewModel.markRead(conversation, sendReadReceipt = readReceiptsEnabled)
@@ -503,7 +521,8 @@ fun ChatRoomScreen(
         if (count > 0 && !showSearchBar) {
             val lastRow = preparedRows.last()
             val isInitialLoad = previousRoomMessageCount == 0
-            val shouldAutoScroll = isInitialLoad || isNearBottom || lastRow.isOwnMessage
+            val hasNewTailMessage = lastRow.key != previousLastRowKey
+            val shouldAutoScroll = isInitialLoad || (hasNewTailMessage && (isNearBottom || lastRow.isOwnMessage))
             if (shouldAutoScroll) {
                 val targetIndex = count - 1
                 if (isInitialLoad || abs(targetIndex - listState.firstVisibleItemIndex) > 40) {
@@ -515,13 +534,14 @@ fun ChatRoomScreen(
             if (isInitialLoad) {
                 hasCompletedInitialScroll = true
             }
+            previousLastRowKey = lastRow.key
         }
         previousRoomMessageCount = count
     }
 
     val isOtherBlocked = !isGroup && !isSelfChat && otherId != null && otherId in blockedUserIds
     val canCallInThread = conversation != null && !isSelfChat && !isOtherBlocked &&
-        conversation.participantIds.any { it != viewModel.currentUserId }
+        conversation.members.orEmpty().any { it != viewModel.currentUserId }
     val title = if (!isGroup && !isSelfChat) {
         otherProfile?.displayName?.takeIf { it.isNotBlank() }
             ?: conversation?.displayTitleFor(viewModel.currentUserId)
@@ -578,8 +598,9 @@ fun ChatRoomScreen(
         typingHeaderSubtitle != null -> typingHeaderSubtitle
         isSelfChat -> "personal notes"
         isGroup -> {
-            val base = "${conversation.participantIds.size} members"
-            if (conversation.topic.isNotBlank()) "$base, ${conversation.topic}" else base
+            val base = "${conversation.members.orEmpty().size} members"
+            val topicText = conversation.topic.orEmpty()
+            if (topicText.isNotBlank()) "$base, $topicText" else base
         }
         otherProfile != null -> {
             otherProfile.formatLastSeenText(typingClockMs)
@@ -593,17 +614,17 @@ fun ChatRoomScreen(
             if (isGroup) {
                 pendingGroupCallVideo = isVideo
             } else if (otherId != null) {
-                val peerName = otherProfile?.displayName
-                    ?: conv.participantNames[otherId]
+                val peerName = otherProfile?.displayName?.takeIf { it.isNotBlank() }
+                    ?: conv.participantNames?.get(otherId)?.takeIf { it.isNotBlank() }
                     ?: title
-                val peerPhoto = otherProfile?.photoUrl
-                    ?: conv.participantPhotos[otherId]
+                val peerPhoto = otherProfile?.photoUrl?.takeIf { it.isNotBlank() }
+                    ?: conv.participantPhotos?.get(otherId)
                 onStartCall(
                     CallTarget(
                         userId = otherId,
                         displayName = peerName,
                         photoUrl = peerPhoto,
-                        conversationId = conv.id
+                        conversationId = conv.id.orEmpty()
                     ),
                     isVideo
                 )
@@ -991,7 +1012,7 @@ fun ChatRoomScreen(
                                         val encoded = voiceMsg.audioBase64
                                         if (!remoteUrl.isNullOrBlank() || !encoded.isNullOrBlank()) {
                                             voicePlayer.togglePlayback(
-                                                messageId = voiceMsg.id,
+                                                messageId = voiceMsg.id.orEmpty(),
                                                 audioUrl = remoteUrl,
                                                 audioBase64 = encoded
                                             )
@@ -1091,7 +1112,7 @@ fun ChatRoomScreen(
                                     color = tokens.accentCyan
                                 )
                                 Text(
-                                    text = bannerTarget?.text?.ifBlank { "Photo / Voice / Poll" }.orEmpty(),
+                                    text = bannerTarget?.text.orEmpty().ifBlank { "Photo / Voice / Poll" },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tokens.textSecondary,
                                     maxLines = 1,
@@ -1263,7 +1284,7 @@ fun ChatRoomScreen(
             onEdit = { viewModel.setEditingTarget(liveMsg) },
             onDelete = { viewModel.deleteMessage(liveMsg) },
             onCopy = {
-                val copyValue = resolveVoiceAudioUrl(liveMsg) ?: liveMsg.text
+                val copyValue = resolveVoiceAudioUrl(liveMsg) ?: liveMsg.text.orEmpty()
                 clipboardManager.setText(AnnotatedString(copyValue))
                 Toast.makeText(
                     context,
@@ -1290,7 +1311,7 @@ fun ChatRoomScreen(
 
     reactionDetailsMessageId?.let { targetMsgId ->
         val liveMsg = messages.firstOrNull { it.id == targetMsgId }
-        if (liveMsg == null || liveMsg.reactions.isEmpty()) {
+        if (liveMsg == null || liveMsg.reactions.orEmpty().isEmpty()) {
             reactionDetailsMessageId = null
         } else {
             MessageReactionsDetailDialog(
@@ -1353,7 +1374,7 @@ fun ChatRoomScreen(
     if (showGroupInfoDialog && conversation != null && isGroup) {
         GroupInfoDialog(
             conversation = conversation,
-            allPeople = allPeople.filter { it.userId !in blockedUserIds },
+            allPeople = allPeople.filter { it.userId.orEmpty() !in blockedUserIds },
             currentUserId = viewModel.currentUserId,
             onDismiss = { showGroupInfoDialog = false },
             onUpdateGroupInfo = { newTitle, newTopic ->
@@ -1400,14 +1421,17 @@ fun ChatRoomScreen(
             },
             onStartVoiceCall = if (canCallInThread && otherId != null) {
                 {
-                    val peerName = otherProfile?.displayName ?: conversation.participantNames[otherId] ?: title
-                    val peerPhoto = otherProfile?.photoUrl ?: conversation.participantPhotos[otherId]
+                    val peerName = otherProfile?.displayName?.takeIf { it.isNotBlank() }
+                        ?: conversation.participantNames?.get(otherId)?.takeIf { it.isNotBlank() }
+                        ?: title
+                    val peerPhoto = otherProfile?.photoUrl?.takeIf { it.isNotBlank() }
+                        ?: conversation.participantPhotos?.get(otherId)
                     onStartCall(
                         CallTarget(
                             userId = otherId,
                             displayName = peerName,
                             photoUrl = peerPhoto,
-                            conversationId = conversation.id
+                            conversationId = conversation.id.orEmpty()
                         ),
                         false
                     )
@@ -1415,14 +1439,17 @@ fun ChatRoomScreen(
             } else null,
             onStartVideoCall = if (canCallInThread && otherId != null) {
                 {
-                    val peerName = otherProfile?.displayName ?: conversation.participantNames[otherId] ?: title
-                    val peerPhoto = otherProfile?.photoUrl ?: conversation.participantPhotos[otherId]
+                    val peerName = otherProfile?.displayName?.takeIf { it.isNotBlank() }
+                        ?: conversation.participantNames?.get(otherId)?.takeIf { it.isNotBlank() }
+                        ?: title
+                    val peerPhoto = otherProfile?.photoUrl?.takeIf { it.isNotBlank() }
+                        ?: conversation.participantPhotos?.get(otherId)
                     onStartCall(
                         CallTarget(
                             userId = otherId,
                             displayName = peerName,
                             photoUrl = peerPhoto,
-                            conversationId = conversation.id
+                            conversationId = conversation.id.orEmpty()
                         ),
                         true
                     )
@@ -1457,7 +1484,7 @@ fun ChatRoomScreen(
                             userId = memberId,
                             displayName = memberName,
                             photoUrl = memberPhoto,
-                            conversationId = conv.id
+                            conversationId = conv.id.orEmpty()
                         ),
                         isVideo
                     )
@@ -1596,7 +1623,7 @@ private fun ChatRoomMessageList(
                     DayDividerPill(label = row.dayHeaderLabel)
                 }
 
-                val bubblePlaybackState = if (voicePlaybackState.activeMessageId == msg.id) {
+                val bubblePlaybackState = if (!msg.id.isNullOrBlank() && voicePlaybackState.activeMessageId == msg.id) {
                     voicePlaybackState
                 } else {
                     IdleVoicePlaybackState
@@ -1613,9 +1640,9 @@ private fun ChatRoomMessageList(
                     isLastInCluster = row.isLastInCluster,
                     onLongPressOrTapActions = { onSelectMessageForActions(msg) },
                     onToggleReaction = { emoji -> onToggleReaction(msg, emoji) },
-                    onInspectReactions = { onInspectReactions(msg.id) },
+                    onInspectReactions = { onInspectReactions(msg.id.orEmpty()) },
                     onVotePoll = { optionIdx -> onVotePoll(msg, optionIdx) },
-                    onOpenImage = { bmp -> onOpenImage(bmp, msg.senderName, msg.text) },
+                    onOpenImage = { bmp -> onOpenImage(bmp, msg.senderName.orEmpty(), msg.text.orEmpty()) },
                     voicePlaybackState = bubblePlaybackState,
                     onToggleVoicePlayback = onToggleVoicePlayback,
                     animateEntrance = shouldAnimateEntrance

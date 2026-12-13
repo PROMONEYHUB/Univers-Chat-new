@@ -150,7 +150,7 @@ class MainActivityStartupTest {
             id = "c1",
             type = Conversation.TYPE_DIRECT,
             title = "Bob",
-            participantIds = listOf("u1", "u2"),
+            members = listOf("u1", "u2"),
             lastMessageText = "Hey there!"
         )
         val sampleBmp = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
@@ -179,6 +179,7 @@ class MainActivityStartupTest {
                             peopleState = UiState.Success(listOf(me, peer)),
                             searchQuery = "",
                             onSearchQueryChange = {},
+                            onLookupPhone = { _, cb -> cb(null, null) },
                             onMessagePerson = {},
                             onCallPerson = { _, _ -> },
                             onViewProfile = {}

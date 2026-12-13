@@ -20,15 +20,15 @@ sealed interface UiState<out T> {
 @Immutable
 @IgnoreExtraProperties
 data class PrivateUser(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val email: String = "",
-    val readReceiptsEnabled: Boolean = true,
-    val notificationsEnabled: Boolean = true,
-    val blockedUserIds: List<String> = emptyList(),
-    val phoneHash: String = "",
-    val contactHashes: List<String> = emptyList(),
-    val fcmTokens: List<String> = emptyList(),
+    @DocumentId val id: String? = null,
+    val userId: String? = null,
+    val email: String? = null,
+    val readReceiptsEnabled: Boolean? = null,
+    val notificationsEnabled: Boolean? = null,
+    val blockedUserIds: List<String>? = null,
+    val phoneHash: String? = null,
+    val contactHashes: List<String>? = null,
+    val fcmTokens: List<String>? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -37,19 +37,19 @@ data class PrivateUser(
 @Immutable
 @IgnoreExtraProperties
 data class UserProfile(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val displayName: String = "",
-    val handle: String = "",
-    val bio: String = "",
-    val photoUrl: String = "",
-    val statusVibe: String = "",
-    val phoneHash: String = "",
-    val e2eeIdentityKey: String = "",
+    @DocumentId val id: String? = null,
+    val userId: String? = null,
+    val displayName: String? = null,
+    val handle: String? = null,
+    val bio: String? = null,
+    val photoUrl: String? = null,
+    val statusVibe: String? = null,
+    val phoneHash: String? = null,
+    val e2eeIdentityKey: String? = null,
     @get:PropertyName("isOnline") @field:PropertyName("isOnline")
-    val isOnline: Boolean = true,
+    val isOnline: Boolean? = null,
     @get:PropertyName("isDiscoverable") @field:PropertyName("isDiscoverable")
-    val isDiscoverable: Boolean = true,
+    val isDiscoverable: Boolean? = null,
     @ServerTimestamp val lastSeenAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -58,7 +58,7 @@ data class UserProfile(
         nowMillis: Long = System.currentTimeMillis(),
         staleAfterMillis: Long = 65_000L
     ): Boolean {
-        if (!isOnline) return false
+        if (isOnline != true) return false
         val seen = lastSeenAt?.toDate()?.time ?: return false
         return (nowMillis - seen) <= staleAfterMillis
     }
@@ -92,59 +92,59 @@ data class UserProfile(
 @Immutable
 @IgnoreExtraProperties
 data class Conversation(
-    @DocumentId val id: String = "",
-    val type: String = TYPE_DIRECT,
-    val title: String = "",
-    val topic: String = "",
-    val createdBy: String = "",
-    val participantIds: List<String> = emptyList(),
-    val participantNames: Map<String, String> = emptyMap(),
-    val participantPhotos: Map<String, String> = emptyMap(),
-    val lastMessageText: String = "",
-    val lastMessageSenderId: String = "",
-    val lastMessageSenderName: String = "",
-    val lastMessageType: String = "",
+    @DocumentId val id: String? = null,
+    val type: String? = null,
+    val title: String? = null,
+    val topic: String? = null,
+    val createdBy: String? = null,
+    val members: List<String>? = null,
+    val participantNames: Map<String, String>? = null,
+    val participantPhotos: Map<String, String>? = null,
+    val lastMessageText: String? = null,
+    val lastMessageSenderId: String? = null,
+    val lastMessageSenderName: String? = null,
+    val lastMessageType: String? = null,
     @ServerTimestamp val lastMessageAt: Timestamp? = null,
-    val unreadCounts: Map<String, Long> = emptyMap(),
-    val pinnedBy: Map<String, Boolean> = emptyMap(),
-    val mutedBy: Map<String, Boolean> = emptyMap(),
+    val unreadCounts: Map<String, Long>? = null,
+    val pinnedBy: Map<String, Boolean>? = null,
+    val mutedBy: Map<String, Boolean>? = null,
     val pinnedMessageId: String? = null,
     val pinnedMessagePreview: String? = null,
     val pinnedMessageSenderName: String? = null,
-    val typingBy: Map<String, Timestamp> = emptyMap(),
-    val lastReadAt: Map<String, Timestamp> = emptyMap(),
+    val typingBy: Map<String, Timestamp>? = null,
+    val lastReadAt: Map<String, Timestamp>? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun displayTitleFor(currentUserId: String): String {
-        if (type == TYPE_GROUP) return title.ifBlank { "Group" }
-        val otherId = participantIds.firstOrNull { it != currentUserId }
+        if (type == TYPE_GROUP) return title.orEmpty().ifBlank { "Group" }
+        val otherId = members.orEmpty().firstOrNull { it != currentUserId }
         return if (otherId != null) {
-            participantNames[otherId]?.takeIf { it.isNotBlank() } ?: "Direct Chat"
+            participantNames?.get(otherId)?.takeIf { it.isNotBlank() } ?: "Direct Chat"
         } else {
             "Saved Messages"
         }
     }
 
     fun otherParticipantId(currentUserId: String): String? {
-        return if (type == TYPE_DIRECT) participantIds.firstOrNull { it != currentUserId } else null
+        return if (type != TYPE_GROUP) members.orEmpty().firstOrNull { it != currentUserId } else null
     }
 
     fun unreadCountFor(userId: String): Long {
-        return unreadCounts[userId] ?: 0L
+        return unreadCounts?.get(userId) ?: 0L
     }
 
-    fun isPinnedBy(userId: String): Boolean = pinnedBy[userId] == true
+    fun isPinnedBy(userId: String): Boolean = pinnedBy?.get(userId) == true
 
-    fun isMutedBy(userId: String): Boolean = mutedBy[userId] == true
+    fun isMutedBy(userId: String): Boolean = mutedBy?.get(userId) == true
 
     fun isMessageReadByOthers(message: Message, currentUserId: String): Boolean {
         if (message.senderId != currentUserId) return false
         val msgMillis = message.createdAt?.toDate()?.time ?: return false
-        val otherIds = participantIds.filter { it != currentUserId }
+        val otherIds = members.orEmpty().filter { it != currentUserId }
         if (otherIds.isEmpty()) return true
         return otherIds.any { peerId ->
-            val peerReadMillis = lastReadAt[peerId]?.toDate()?.time ?: 0L
+            val peerReadMillis = lastReadAt?.get(peerId)?.toDate()?.time ?: 0L
             peerReadMillis >= msgMillis
         }
     }
@@ -155,12 +155,13 @@ data class Conversation(
         nowMillis: Long = System.currentTimeMillis(),
         staleAfterMillis: Long = 10_000L
     ): List<String> {
-        return typingBy.entries
+        val currentMembers = members.orEmpty()
+        return typingBy.orEmpty().entries
             .asSequence()
             .filter { (uid, ts) ->
                 uid != currentUserId &&
                     uid !in blockedUserIds &&
-                    uid in participantIds &&
+                    uid in currentMembers &&
                     (nowMillis - ts.toDate().time) <= staleAfterMillis
             }
             .sortedByDescending { it.value.toDate().time }
@@ -176,9 +177,9 @@ data class Conversation(
     ): String? {
         val activeIds = activeTypingUserIds(currentUserId, blockedUserIds, nowMillis)
         if (activeIds.isEmpty()) return null
-        if (type == TYPE_DIRECT) return "typing…"
+        if (type != TYPE_GROUP) return "typing…"
         val names = activeIds.map { uid ->
-            (peopleNames[uid] ?: participantNames[uid] ?: "Someone")
+            (peopleNames[uid] ?: participantNames?.get(uid) ?: "Someone")
                 .substringBefore(" ")
                 .ifBlank { "Someone" }
         }
@@ -199,50 +200,51 @@ data class Conversation(
 @Immutable
 @IgnoreExtraProperties
 data class Message(
-    @DocumentId val id: String = "",
-    val conversationId: String = "",
-    val senderId: String = "",
-    val senderName: String = "",
-    val senderPhotoUrl: String = "",
-    val participantIds: List<String> = emptyList(),
-    val type: String = TYPE_TEXT,
-    val text: String = "",
+    @DocumentId val id: String? = null,
+    val conversationId: String? = null,
+    val senderId: String? = null,
+    val senderName: String? = null,
+    val senderPhotoUrl: String? = null,
+    val members: List<String>? = null,
+    val type: String? = null,
+    val text: String? = null,
     val imageBase64: String? = null,
     val audioUrl: String? = null,
     val audioBase64: String? = null,
-    val audioDurationSec: Int = 0,
+    val audioDurationSec: Int? = null,
     @get:PropertyName("isForwarded") @field:PropertyName("isForwarded")
-    val isForwarded: Boolean = false,
+    val isForwarded: Boolean? = null,
     val replyToMessageId: String? = null,
     val replyToSenderName: String? = null,
     val replyToPreview: String? = null,
-    val reactions: Map<String, String> = emptyMap(),
+    val reactions: Map<String, String>? = null,
     val pollQuestion: String? = null,
-    val pollOptions: List<String> = emptyList(),
-    val pollVotes: Map<String, String> = emptyMap(),
+    val pollOptions: List<String>? = null,
+    val pollVotes: Map<String, String>? = null,
     @get:PropertyName("isEdited") @field:PropertyName("isEdited")
-    val isEdited: Boolean = false,
+    val isEdited: Boolean? = null,
     @get:PropertyName("isEncrypted") @field:PropertyName("isEncrypted")
-    val isEncrypted: Boolean = false,
-    val e2eeVersion: Int = 0,
+    val isEncrypted: Boolean? = null,
+    val e2eeVersion: Int? = null,
     val ephemeralPublicKey: String? = null,
     val encryptionIv: String? = null,
     val senderIdentityKey: String? = null,
-    val deliveredTo: Map<String, Timestamp> = emptyMap(),
+    val deliveredTo: Map<String, Timestamp>? = null,
     @get:Exclude
     val syncStatus: String = SYNC_SENT,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun isDeliveredTo(userId: String): Boolean = deliveredTo.containsKey(userId)
+    fun isDeliveredTo(userId: String): Boolean = deliveredTo?.containsKey(userId) == true
 
     fun reactionSummaries(
         currentUserId: String,
         preferredOrder: List<String> = DEFAULT_TAPBACK_ORDER
     ): List<ReactionSummary> {
-        if (reactions.isEmpty()) return emptyList()
+        val currentReactions = reactions.orEmpty()
+        if (currentReactions.isEmpty()) return emptyList()
         val grouped = LinkedHashMap<String, MutableList<String>>()
-        reactions.entries
+        currentReactions.entries
             .sortedBy { it.key }
             .forEach { (uid, emoji) ->
                 val clean = emoji.trim()

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -219,6 +220,9 @@ fun UniversStoriesRow(
     if (people.isEmpty() && onNewChatClick == null) return
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
+    val uniquePeople = remember(people) {
+        people.filter { !it.userId.isNullOrBlank() }.distinctBy { it.userId }
+    }
 
     GlassSurface(
         modifier = modifier
@@ -276,8 +280,12 @@ fun UniversStoriesRow(
                 }
             }
 
-            items(people, key = { it.userId }) { person ->
+            itemsIndexed(
+                items = uniquePeople,
+                key = { idx, person -> person.userId?.takeIf(String::isNotBlank) ?: "story_$idx" }
+            ) { _, person ->
                 val isPersonOnline = person.isCurrentlyOnline()
+                val personDisplayName = person.displayName.orEmpty().ifBlank { "User" }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -292,7 +300,7 @@ fun UniversStoriesRow(
                 ) {
                     Box(contentAlignment = Alignment.BottomEnd) {
                         UserAvatar(
-                            name = person.displayName,
+                            name = personDisplayName,
                             photoUrl = person.photoUrl,
                             size = 52.dp,
                             showPresence = false,
@@ -312,7 +320,7 @@ fun UniversStoriesRow(
                     }
                     Spacer(modifier = Modifier.height(5.dp))
                     Text(
-                        text = person.displayName.substringBefore(" ").ifBlank { "User" },
+                        text = personDisplayName.substringBefore(" ").ifBlank { "User" },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         fontWeight = if (isPersonOnline) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (isPersonOnline) tokens.textPrimary else tokens.textSecondary,
@@ -357,13 +365,17 @@ fun UniversConversationRow(
     val reduceMotion = LocalReduceMotion.current
     val accentPrimary = tokens.accentCyan
 
+    val convId = conversation.id.orEmpty()
+    val convTitle = conversation.title.orEmpty()
+    val lastMsgText = conversation.lastMessageText.orEmpty()
+    val lastSenderName = conversation.lastMessageSenderName.orEmpty()
     val isGroup = conversation.type == Conversation.TYPE_GROUP
-    val isSelfChat = !isGroup && conversation.participantIds.distinct().size <= 1
+    val isSelfChat = !isGroup && conversation.members.orEmpty().distinct().size <= 1
     val otherId = conversation.otherParticipantId(currentUserId)
-    val isOfficialBot = conversation.id == MessagingRepository.SYSTEM_AUTH_BOT_ID ||
-        otherId == MessagingRepository.SYSTEM_AUTH_BOT_ID ||
-        conversation.title.contains("Verification Bot", ignoreCase = true) ||
-        conversation.title.contains("System Bot", ignoreCase = true)
+    val isOfficialBot = convId == "system_auth_bot" ||
+        otherId == "system_auth_bot" ||
+        convTitle.contains("Verification Bot", ignoreCase = true) ||
+        convTitle.contains("System Bot", ignoreCase = true)
 
     val title = when {
         isOfficialBot -> "Univers Verification Bot"
@@ -376,21 +388,21 @@ fun UniversConversationRow(
     val avatarUrl = when {
         isGroup || isSelfChat || isOfficialBot -> null
         otherProfile != null -> otherProfile.photoUrl
-        otherId != null -> conversation.participantPhotos[otherId]
+        otherId != null -> conversation.participantPhotos?.get(otherId)
         else -> null
     }
 
     val unreadCount = conversation.unreadCountFor(currentUserId)
     val isPinned = conversation.isPinnedBy(currentUserId)
     val isMuted = conversation.isMutedBy(currentUserId)
-    val isOutgoing = conversation.lastMessageSenderId == currentUserId && conversation.lastMessageText.isNotBlank()
+    val isOutgoing = conversation.lastMessageSenderId == currentUserId && lastMsgText.isNotBlank()
     val timestamp = conversation.lastMessageAt ?: conversation.updatedAt ?: conversation.createdAt
     val timeText = remember(timestamp) { formatRelativeTime(timestamp) }
 
     val isReadByOther = remember(conversation.lastReadAt, conversation.lastMessageAt, otherId) {
         if (otherId == null) false
         else {
-            val lastReadTime = conversation.lastReadAt[otherId]?.toDate()?.time ?: 0L
+            val lastReadTime = conversation.lastReadAt?.get(otherId)?.toDate()?.time ?: 0L
             val lastMsgTime = conversation.lastMessageAt?.toDate()?.time ?: 0L
             lastReadTime >= lastMsgTime && lastMsgTime > 0L
         }
@@ -401,18 +413,18 @@ fun UniversConversationRow(
     val isVoicePreview = conversation.lastMessageType == Message.TYPE_AUDIO
 
     val previewText = when {
-        conversation.lastMessageText.isBlank() -> when {
+        lastMsgText.isBlank() -> when {
             isOfficialBot -> "Official service notifications & OTP verification"
             isGroup -> "Group conversation created"
             isSelfChat -> "Personal cloud storage & media"
             else -> "Tap to send a message"
         }
-        else -> conversation.lastMessageText
+        else -> lastMsgText
     }
 
     // Bounce pop animatable whenever unreadCount increases
     val badgeBounce = remember { Animatable(1f) }
-    var previousUnread by remember(conversation.id) { mutableLongStateOf(unreadCount) }
+    var previousUnread by remember(convId) { mutableLongStateOf(unreadCount) }
     LaunchedEffect(unreadCount) {
         if (unreadCount > previousUnread && unreadCount > 0L && !reduceMotion) {
             badgeBounce.snapTo(0.6f)
@@ -425,7 +437,7 @@ fun UniversConversationRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 5.dp)
-            .testTag("conversation_card_${conversation.id}"),
+            .testTag("conversation_card_$convId"),
         shape = RoundedCornerShape(26.dp),
         blurRadius = 16.dp,
         tintColor = when {
@@ -460,7 +472,7 @@ fun UniversConversationRow(
             // Avatar with glass ring & presence dot
             Box(
                 contentAlignment = Alignment.BottomEnd,
-                modifier = Modifier.sharedChatAvatar(conversation.id)
+                modifier = Modifier.sharedChatAvatar(convId)
             ) {
                 UserAvatar(
                     name = title,
@@ -533,7 +545,7 @@ fun UniversConversationRow(
                             color = tokens.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.sharedChatTitle(conversation.id)
+                            modifier = Modifier.sharedChatTitle(convId)
                         )
 
                         if (isOfficialBot) {
@@ -634,9 +646,9 @@ fun UniversConversationRow(
                             }
 
                             val senderPrefix = when {
-                                isOutgoing && conversation.lastMessageText.isNotBlank() -> "You: "
-                                isGroup && conversation.lastMessageSenderName.isNotBlank() && conversation.lastMessageText.isNotBlank() ->
-                                    "${conversation.lastMessageSenderName.substringBefore(" ")}: "
+                                isOutgoing && lastMsgText.isNotBlank() -> "You: "
+                                isGroup && lastSenderName.isNotBlank() && lastMsgText.isNotBlank() ->
+                                    "${lastSenderName.substringBefore(" ")}: "
                                 else -> ""
                             }
                             val senderPrefixColor = tokens.textPrimary.copy(alpha = 0.90f)

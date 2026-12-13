@@ -2,15 +2,19 @@ package com.example
 
 import android.app.Application
 import android.util.Log
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.example.notifications.NotificationHelper
 import com.google.firebase.FirebaseApp
 
 /**
  * Custom Application class for Univers Chat.
  * Provides resilient initialization for Firebase, notification channels,
- * and uncaught exception handling to prevent crash-loops.
+ * Coil image caching, and uncaught exception handling to prevent crash-loops.
  */
-class UniversApp : Application() {
+class UniversApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
@@ -38,5 +42,23 @@ class UniversApp : Application() {
         }.onFailure { err ->
             Log.w("UniversApp", "Channel pre-initialization warning", err)
         }
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.20)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(50L * 1024L * 1024L)
+                    .build()
+            }
+            .respectCacheHeaders(false)
+            .crossfade(true)
+            .build()
     }
 }

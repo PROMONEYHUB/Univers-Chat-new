@@ -55,6 +55,18 @@ import com.example.ui.components.staggeredEntrance
 import com.example.ui.components.verticalFadingEdge
 import com.example.ui.theme.LocalGlassTokens
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+
 @Composable
 fun PeopleScreen(
     currentUserId: String,
@@ -72,34 +84,62 @@ fun PeopleScreen(
     matchedContactUserIds: Set<String> = emptySet(),
     localContactNamesByHash: Map<String, String> = emptyMap(),
     onRequestContactsSync: () -> Unit = {},
+    onLookupPhone: (String, (UserProfile?, String?) -> Unit) -> Unit = { _, cb ->
+        cb(null, "This number is not on Univers Chat yet")
+    },
     showBackButton: Boolean = false,
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
     val allPeople = (peopleState as? UiState.Success)?.data.orEmpty()
-    val visibleContactIds = remember(connectedUserIds, matchedContactUserIds) {
-        connectedUserIds + matchedContactUserIds
-    }
     val matchedPhoneContacts = remember(allPeople, currentUserId, blockedUserIds, matchedContactUserIds) {
         allPeople
-            .filter { it.userId != currentUserId && it.userId !in blockedUserIds && it.userId in matchedContactUserIds }
-            .sortedWith(compareByDescending<UserProfile> { it.isCurrentlyOnline() }.thenBy { it.displayName.lowercase() })
+            .filter {
+                val uid = it.userId.orEmpty()
+                uid.isNotBlank() && uid != currentUserId && uid !in blockedUserIds && uid in matchedContactUserIds
+            }
+            .distinctBy { it.userId }
+            .sortedWith(compareByDescending<UserProfile> { it.isCurrentlyOnline() }.thenBy { it.displayName.orEmpty().lowercase() })
     }
     val connectedContacts = remember(allPeople, currentUserId, blockedUserIds, connectedUserIds, matchedContactUserIds) {
         allPeople
             .filter {
-                it.userId != currentUserId &&
-                    it.userId !in blockedUserIds &&
-                    it.userId in connectedUserIds &&
-                    it.userId !in matchedContactUserIds
+                val uid = it.userId.orEmpty()
+                uid.isNotBlank() &&
+                    uid != currentUserId &&
+                    uid !in blockedUserIds &&
+                    uid in connectedUserIds &&
+                    uid !in matchedContactUserIds
             }
-            .sortedWith(compareByDescending<UserProfile> { it.isCurrentlyOnline() }.thenBy { it.displayName.lowercase() })
+            .distinctBy { it.userId }
+            .sortedWith(compareByDescending<UserProfile> { it.isCurrentlyOnline() }.thenBy { it.displayName.orEmpty().lowercase() })
     }
     val allVisibleContacts = remember(matchedPhoneContacts, connectedContacts) {
-        matchedPhoneContacts + connectedContacts
+        (matchedPhoneContacts + connectedContacts).distinctBy { it.userId }
     }
     val contactCount = allVisibleContacts.size
+
+    var phoneLookupInput by rememberSaveable { mutableStateOf("") }
+    var isLookingUpPhone by remember { mutableStateOf(false) }
+    var phoneLookupError by remember { mutableStateOf<String?>(null) }
+
+    val triggerPhoneLookup: (String) -> Unit = { rawPhone ->
+        if (!isLookingUpPhone) {
+            isLookingUpPhone = true
+            phoneLookupError = null
+            onLookupPhone(rawPhone) { found, errorMsg ->
+                isLookingUpPhone = false
+                if (found != null) {
+                    phoneLookupInput = ""
+                    phoneLookupError = null
+                    onMessagePerson(found)
+                } else {
+                    phoneLookupError = errorMsg ?: "This number is not on Univers Chat yet"
+                }
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -170,7 +210,7 @@ fun PeopleScreen(
             IosSearchField(
                 query = searchQuery,
                 onQueryChange = onSearchQueryChange,
-                placeholder = "Search by @username or name",
+                placeholder = "Search your contacts",
                 inputTestTag = "people_search_input",
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
@@ -204,39 +244,9 @@ fun PeopleScreen(
                             allVisibleContacts
                         } else {
                             allVisibleContacts.filter {
-                                it.displayName.contains(normalizedQuery, ignoreCase = true) ||
-                                    it.handle.contains(normalizedQuery, ignoreCase = true)
+                                it.displayName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                                    it.handle.orEmpty().contains(normalizedQuery, ignoreCase = true)
                             }
-                        }
-                    }
-
-                    val directoryMatches = remember(
-                        peopleState.data,
-                        normalizedQuery,
-                        trimmedQuery,
-                        currentUserId,
-                        blockedUserIds,
-                        visibleContactIds
-                    ) {
-                        if (normalizedQuery.length < 3 && !trimmedQuery.startsWith("@")) {
-                            emptyList()
-                        } else {
-                            peopleState.data
-                                .filter {
-                                    it.userId != currentUserId &&
-                                        it.userId !in blockedUserIds &&
-                                        it.userId !in visibleContactIds &&
-                                        it.isDiscoverable &&
-                                        it.handle.isNotBlank() &&
-                                        it.handle.contains(normalizedQuery, ignoreCase = true)
-                                }
-                                .sortedWith(
-                                    compareByDescending<UserProfile> { it.handle.equals(normalizedQuery, ignoreCase = true) }
-                                        .thenByDescending { it.handle.startsWith(normalizedQuery, ignoreCase = true) }
-                                        .thenByDescending { it.isCurrentlyOnline() }
-                                        .thenBy { it.displayName.lowercase() }
-                                )
-                                .take(10)
                         }
                     }
 
@@ -249,6 +259,21 @@ fun PeopleScreen(
                             .fillMaxSize()
                             .verticalFadingEdge(topFadeHeight = 10.dp, bottomFadeHeight = 28.dp)
                     ) {
+                        if (trimmedQuery.isEmpty()) {
+                            item(key = "add_contact_by_phone_card", contentType = "phone_lookup") {
+                                AddByPhoneCard(
+                                    phoneInput = phoneLookupInput,
+                                    onPhoneInputChange = {
+                                        phoneLookupInput = it
+                                        phoneLookupError = null
+                                    },
+                                    isSearching = isLookingUpPhone,
+                                    errorMessage = phoneLookupError,
+                                    onSubmit = { triggerPhoneLookup(phoneLookupInput) }
+                                )
+                            }
+                        }
+
                         // Show subtle inline sync strip ONLY when contacts exist (avoids duplicating with empty state)
                         if (!hasContactsPermission && trimmedQuery.isEmpty() && hasAnyContacts) {
                             item(key = "sync_contacts_banner", contentType = "sync_banner") {
@@ -275,10 +300,10 @@ fun PeopleScreen(
                                     }
                                     itemsIndexed(
                                         items = matchedPhoneContacts,
-                                        key = { _, item -> "phone_${item.userId}" },
+                                        key = { idx, item -> "phone_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
                                         contentType = { _, _ -> "contact_row" }
                                     ) { idx, person ->
-                                        val savedName = person.phoneHash.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
+                                        val savedName = person.phoneHash?.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
                                         ContactListRow(
                                             profile = person,
                                             phonebookLabel = savedName,
@@ -306,7 +331,7 @@ fun PeopleScreen(
                                     }
                                     itemsIndexed(
                                         items = connectedContacts,
-                                        key = { _, item -> item.userId },
+                                        key = { idx, item -> "conn_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
                                         contentType = { _, _ -> "contact_row" }
                                     ) { idx, person ->
                                         ContactListRow(
@@ -337,7 +362,7 @@ fun PeopleScreen(
                                 }
                                 itemsIndexed(
                                     items = connectedMatches,
-                                    key = { _, item -> item.userId },
+                                    key = { idx, item -> "short_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
                                     contentType = { _, _ -> "contact_row" }
                                 ) { idx, person ->
                                     ContactListRow(
@@ -362,7 +387,7 @@ fun PeopleScreen(
                             }
                             item(key = "search_min_chars_hint", contentType = "hint") {
                                 Text(
-                                    text = "Enter at least 2 characters to search by @username or name.",
+                                    text = "Enter at least 2 characters to filter contacts.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
@@ -378,7 +403,7 @@ fun PeopleScreen(
                                 }
                                 itemsIndexed(
                                     items = connectedMatches,
-                                    key = { _, item -> "c_${item.userId}" },
+                                    key = { idx, item -> "c_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
                                     contentType = { _, _ -> "contact_row" }
                                 ) { idx, person ->
                                     ContactListRow(
@@ -402,37 +427,7 @@ fun PeopleScreen(
                                 }
                             }
 
-                            if (directoryMatches.isNotEmpty()) {
-                                item(key = "search_directory_header", contentType = "section_header") {
-                                    ContactsSectionLabel("Global search")
-                                }
-                                itemsIndexed(
-                                    items = directoryMatches,
-                                    key = { _, item -> "d_${item.userId}" },
-                                    contentType = { _, _ -> "contact_row" }
-                                ) { idx, person ->
-                                    ContactListRow(
-                                        profile = person,
-                                        showDivider = idx < directoryMatches.lastIndex,
-                                        onRowClick = {
-                                            if (onViewProfile != null) onViewProfile(person)
-                                            else onMessagePerson(person)
-                                        },
-                                        onMessageClick = { onMessagePerson(person) },
-                                        onVoiceCallClick = { onCallPerson(person, false) },
-                                        onVideoCallClick = { onCallPerson(person, true) },
-                                        modifier = Modifier
-                                            .animateItem(
-                                                fadeInSpec = Motion.fastTween(),
-                                                fadeOutSpec = Motion.fastTween(),
-                                                placementSpec = Motion.defaultSpring()
-                                            )
-                                            .staggeredEntrance(idx)
-                                    )
-                                }
-                            }
-
-                            if (connectedMatches.isEmpty() && directoryMatches.isEmpty()) {
+                            if (connectedMatches.isEmpty()) {
                                 item(key = "empty_search_people", contentType = "empty_state") {
                                     GlassSurface(
                                         shape = RoundedCornerShape(28.dp),
@@ -470,7 +465,7 @@ fun PeopleScreen(
                                             )
                                             Spacer(modifier = Modifier.height(6.dp))
                                             Text(
-                                                text = "Check the spelling or search by exact @username.",
+                                                text = "Clear search and add a new contact using their phone number.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = tokens.textSecondary,
                                                 textAlign = TextAlign.Center
@@ -604,9 +599,9 @@ private fun PrivateContactsEmptyState(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = if (hasContactsPermission) {
-                    "Contacts are synced. Search by @username above to message anyone directly."
+                    "Contacts are synced. Add friends using their phone number above."
                 } else {
-                    "Sync your phone contacts to see who is already here, or search by @username above."
+                    "Sync your phone contacts or enter a friend's phone number above to start chatting."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.textSecondary,
@@ -663,15 +658,18 @@ private fun ContactListRow(
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
     val isOnline = profile.isCurrentlyOnline()
-    val subtitleLine = remember(isOnline, profile.lastSeenAt, profile.handle, phonebookLabel, profile.displayName) {
+    val profileHandle = profile.handle.orEmpty()
+    val profileDisplayName = profile.displayName.orEmpty().ifBlank { "Member" }
+    val profileUserId = profile.userId.orEmpty()
+    val subtitleLine = remember(isOnline, profile.lastSeenAt, profileHandle, phonebookLabel, profileDisplayName) {
         val statusText = profile.formatLastSeenText()
         buildString {
             append(statusText)
-            if (profile.handle.isNotBlank()) {
-                append(" · @${profile.handle}")
+            if (profileHandle.isNotBlank()) {
+                append(" · @$profileHandle")
             }
             if (!phonebookLabel.isNullOrBlank() &&
-                !phonebookLabel.equals(profile.displayName, ignoreCase = true)
+                !phonebookLabel.equals(profileDisplayName, ignoreCase = true)
             ) {
                 append(" · $phonebookLabel")
             }
@@ -691,14 +689,14 @@ private fun ContactListRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
-            .testTag("contact_profile_${profile.userId}")
+            .testTag("contact_profile_$profileUserId")
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(
-                name = profile.displayName,
+                name = profileDisplayName,
                 photoUrl = profile.photoUrl,
                 size = 46.dp,
                 showPresence = true,
@@ -711,7 +709,7 @@ private fun ContactListRow(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = profile.displayName,
+                    text = profileDisplayName,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.textPrimary,
@@ -736,11 +734,11 @@ private fun ContactListRow(
                         haptics.lightTap()
                         onVoiceCallClick()
                     },
-                    modifier = Modifier.testTag("voice_call_person_${profile.userId}")
+                    modifier = Modifier.testTag("voice_call_person_$profileUserId")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Call,
-                        contentDescription = "Voice call ${profile.displayName}",
+                        contentDescription = "Voice call $profileDisplayName",
                         tint = tokens.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -751,11 +749,11 @@ private fun ContactListRow(
                         haptics.lightTap()
                         onVideoCallClick()
                     },
-                    modifier = Modifier.testTag("video_call_person_${profile.userId}")
+                    modifier = Modifier.testTag("video_call_person_$profileUserId")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Videocam,
-                        contentDescription = "Video call ${profile.displayName}",
+                        contentDescription = "Video call $profileDisplayName",
                         tint = tokens.textSecondary,
                         modifier = Modifier.size(21.dp)
                     )
@@ -766,15 +764,131 @@ private fun ContactListRow(
                         haptics.lightTap()
                         onMessageClick()
                     },
-                    modifier = Modifier.testTag("message_person_${profile.userId}")
+                    modifier = Modifier.testTag("message_person_$profileUserId")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.Chat,
-                        contentDescription = "Message ${profile.displayName}",
+                        contentDescription = "Message $profileDisplayName",
                         tint = tokens.accentCyan,
                         modifier = Modifier.size(20.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddByPhoneCard(
+    phoneInput: String,
+    onPhoneInputChange: (String) -> Unit,
+    isSearching: Boolean,
+    errorMessage: String?,
+    onSubmit: () -> Unit
+) {
+    val haptics = rememberIosHaptics()
+    val tokens = LocalGlassTokens.current
+    val hasMinDigits = phoneInput.count { it.isDigit() } >= 7
+    GlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        blurRadius = 16.dp,
+        shadowElevation = 8.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PersonAdd,
+                    contentDescription = null,
+                    tint = tokens.accentCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Add contact by phone number",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = phoneInput,
+                    onValueChange = onPhoneInputChange,
+                    placeholder = { Text("+1 555 123 4567", color = tokens.textSecondary) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Phone,
+                        imeAction = ImeAction.Search
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { if (hasMinDigits && !isSearching) onSubmit() }
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = tokens.accentCyan,
+                        unfocusedBorderColor = tokens.borderMid.copy(alpha = 0.5f),
+                        focusedTextColor = tokens.textPrimary,
+                        unfocusedTextColor = tokens.textPrimary,
+                        cursorColor = tokens.accentCyan
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("add_contact_phone_input")
+                )
+                GlassSurface(
+                    shape = CircleShape,
+                    tintColor = tokens.accentBlue,
+                    tintAlpha = if (hasMinDigits) (if (tokens.isDark) 0.42f else 0.85f) else 0.16f,
+                    highlighted = hasMinDigits,
+                    highlightColor = tokens.accentCyan,
+                    enableBlur = false,
+                    enabled = hasMinDigits && !isSearching,
+                    pressScale = 0.95f,
+                    onClick = {
+                        haptics.lightTap()
+                        onSubmit()
+                    },
+                    contentAlignment = Alignment.Center,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("add_contact_phone_button")
+                ) {
+                    if (isSearching) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "Add",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.errorRed,
+                    modifier = Modifier.testTag("add_contact_phone_error")
+                )
             }
         }
     }

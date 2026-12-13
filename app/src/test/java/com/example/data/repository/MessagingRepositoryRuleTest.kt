@@ -184,7 +184,7 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
         }
         val updated = withTimeout(FLOW_TIMEOUT_MS) {
             bobRepo.observeMessages(groupId, bobUid).first { list ->
-                list.any { it.id == pollMsg.id && it.pollVotes[bobUid] == "1" }
+                list.any { it.id == pollMsg.id && it.pollVotes?.get(bobUid) == "1" }
             }
         }
         assertFalse(updated.isEmpty())
@@ -246,10 +246,10 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
         // Alice still has the group conversation
         signInTestUser(ALICE_EMAIL)
         val aliceGroup = withTimeout(FLOW_TIMEOUT_MS) {
-            aliceRepo.observeConversation(groupId).first { it != null && bobUid !in it.participantIds }
+            aliceRepo.observeConversation(groupId).first { it != null && bobUid !in it.members.orEmpty() }
         }
         assertNotNull(aliceGroup)
-        assertFalse(bobUid in aliceGroup!!.participantIds)
+        assertFalse(bobUid in aliceGroup!!.members.orEmpty())
     }
 
     @Test
@@ -302,9 +302,9 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
             aliceRepo.forwardMessage(notesConv, aliceProfile, voiceMsg).getOrThrow()
         }
         val notesMessages = withTimeout(FLOW_TIMEOUT_MS) {
-            aliceRepo.observeMessages(notesId, aliceUid).first { list -> list.any { it.isForwarded } }
+            aliceRepo.observeMessages(notesId, aliceUid).first { list -> list.any { it.isForwarded == true } }
         }
-        assertTrue(notesMessages.any { it.isForwarded && it.type == com.example.data.model.Message.TYPE_AUDIO })
+        assertTrue(notesMessages.any { it.isForwarded == true && it.type == com.example.data.model.Message.TYPE_AUDIO })
 
         // Pin message inside DM
         withTimeout(DEFAULT_TIMEOUT_MS) {
@@ -339,17 +339,17 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
             aliceRepo.setUserBlocked(bobUid, true).getOrThrow()
         }
         val blockedPrivate = withTimeout(FLOW_TIMEOUT_MS) {
-            aliceRepo.observePrivateUser(aliceUid).first { it != null && bobUid in it.blockedUserIds }!!
+            aliceRepo.observePrivateUser(aliceUid).first { it != null && bobUid in it.blockedUserIds.orEmpty() }!!
         }
-        assertTrue(bobUid in blockedPrivate.blockedUserIds)
+        assertTrue(bobUid in blockedPrivate.blockedUserIds.orEmpty())
 
         withTimeout(DEFAULT_TIMEOUT_MS) {
             aliceRepo.setUserBlocked(bobUid, false).getOrThrow()
         }
         val unblockedPrivate = withTimeout(FLOW_TIMEOUT_MS) {
-            aliceRepo.observePrivateUser(aliceUid).first { it != null && bobUid !in it.blockedUserIds }!!
+            aliceRepo.observePrivateUser(aliceUid).first { it != null && bobUid !in it.blockedUserIds.orEmpty() }!!
         }
-        assertFalse(bobUid in unblockedPrivate.blockedUserIds)
+        assertFalse(bobUid in unblockedPrivate.blockedUserIds.orEmpty())
     }
 
     @Test
@@ -398,7 +398,7 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
         }
         val afterClear = withTimeout(FLOW_TIMEOUT_MS) {
             aliceRepo.observeConversation(dmId).first {
-                it != null && aliceUid !in it.typingBy
+                it != null && aliceUid !in it.typingBy.orEmpty()
             }!!
         }
         assertTrue(afterClear.activeTypingUserIds(bobUid).isEmpty())
@@ -409,7 +409,7 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
         }
         val latestConv = withTimeout(FLOW_TIMEOUT_MS) {
             aliceRepo.observeConversation(dmId).first {
-                it != null && aliceUid in it.typingBy
+                it != null && aliceUid in it.typingBy.orEmpty()
             }!!
         }
         withTimeout(DEFAULT_TIMEOUT_MS) {
@@ -417,10 +417,10 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
         }
         val afterSend = withTimeout(FLOW_TIMEOUT_MS) {
             aliceRepo.observeConversation(dmId).first {
-                it != null && it.lastMessageText == "Just sent!" && aliceUid !in it.typingBy
+                it != null && it.lastMessageText == "Just sent!" && aliceUid !in it.typingBy.orEmpty()
             }!!
         }
-        assertFalse(aliceUid in afterSend.typingBy)
+        assertFalse(aliceUid in afterSend.typingBy.orEmpty())
     }
 
     @Test
