@@ -8,24 +8,19 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.security.MessageDigest
-
-data class DeviceContactEntry(
-    val phoneHash: String,
-    val displayName: String
-)
 
 /**
- * Privacy-preserving device contacts helper.
+ * Device contacts reader for server-side HMAC contact matching.
  *
- * Raw phone numbers are normalized to canonical digits and immediately hashed with SHA-256 on-device
- * before any comparison or upload to Firestore (`contactHashes`).
+ * Raw phone numbers are read on-device (capped at 500 entries) and sent over HTTPS
+ * to the backend `/contacts/match` endpoint, which matches against HMAC-SHA256
+ * indices using a server-side secret and returns only matching user IDs.
  */
 object DeviceContactsManager {
 
     private const val TAG = "DeviceContactsManager"
     private const val PREFS_NAME = "univers_contacts_sync_prefs"
-    private const val MAX_SYNCED_HASHES = 500
+    private const val MAX_SYNCED_CONTACTS = 500
 
     fun hasContactsPermission(context: Context): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -56,36 +51,17 @@ object DeviceContactsManager {
         prefs.edit().putStringSet("known_joined_$userId", userIds.toSet()).apply()
     }
 
-    /**
-     * Normalizes a raw phone number (E.164 or national format) into a canonical 64-character
-     * lowercase SHA-256 hex hash so contacts match reliably regardless of country-code formatting.
-     */
-    fun normalizePhoneToHash(rawPhone: String?): String? {
+    fun normalizePhoneDigits(rawPhone: String?): String? {
         if (rawPhone.isNullOrBlank()) return null
         val digitsOnly = rawPhone.filter { it.isDigit() }
-        if (digitsOnly.length < 7) return null
-        val canonical = if (digitsOnly.length >= 10) {
-            digitsOnly.takeLast(10)
-        } else {
-            digitsOnly
-        }
-        val bytes = MessageDigest.getInstance("SHA-256")
-            .digest("univers_phone_v1:$canonical".toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
+        return digitsOnly.takeIf { it.length >= 7 }
     }
 
-    /**
-     * Reads phone contacts from the Android Contacts provider on an IO dispatcher and returns
-     * a map of `phoneHash -> DeviceContactEntry` (capped at 500 entries).
-     */
-    suspend fun readHashedDeviceContacts(context: Context): Map<String, DeviceContactEntry> =
+    suspend fun readDeviceContactNumbers(context: Context): List<String> =
         withContext(Dispatchers.IO) {
-            if (!hasContactsPermission(context)) return@withContext emptyMap()
-            val result = LinkedHashMap<String, DeviceContactEntry>()
-            val projection = arrayOf(
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                ContactsContract.CommonDataKinds.Phone.NUMBER
-            )
+            if (!hasContactsPermission(context)) return@withContext emptyList()
+            val numbers = LinkedHashSet<String>()
+            val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER)
             runCatching {
                 context.contentResolver.query(
                     ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -94,27 +70,16 @@ object DeviceContactsManager {
                     null,
                     "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
                 )?.use { cursor ->
-                    val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                     val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                    while (cursor.moveToNext() && result.size < MAX_SYNCED_HASHES) {
+                    while (cursor.moveToNext() && numbers.size < MAX_SYNCED_CONTACTS) {
                         val rawNumber = if (numIdx >= 0) cursor.getString(numIdx) else null
-                        val hash = normalizePhoneToHash(rawNumber) ?: continue
-                        if (!result.containsKey(hash)) {
-                            val name = (if (nameIdx >= 0) cursor.getString(nameIdx) else null)
-                                ?.trim()
-                                ?.take(60)
-                                .orEmpty()
-                            result[hash] = DeviceContactEntry(
-                                phoneHash = hash,
-                                displayName = name
-                            )
-                        }
+                        val digits = normalizePhoneDigits(rawNumber) ?: continue
+                        numbers.add(digits)
                     }
                 }
             }.onFailure { err ->
                 Log.w(TAG, "Failed to read device contacts", err)
             }
-            result
+            numbers.toList()
         }
 }
-

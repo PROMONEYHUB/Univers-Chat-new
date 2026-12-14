@@ -6,6 +6,7 @@ import android.util.Log
 import com.example.FirebaseBootstrap
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,35 +80,32 @@ object FcmTokenManager {
         userId: String,
         token: String
     ) {
-        val docRef = db.collection(USERS_COLLECTION).document(userId)
+        val docRef = db.collection(USERS_COLLECTION)
+            .document(userId)
+            .collection("private")
+            .document("settings")
+        val payload = mapOf(
+            "userId" to userId,
+            "fcmTokens" to FieldValue.arrayUnion(token),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
         val result = runCatching {
-            docRef.update(
-                mapOf(
-                    "fcmTokens" to FieldValue.arrayUnion(token),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            docRef.set(payload, SetOptions.merge()).await()
         }
         if (result.isSuccess) {
-            Log.d(TAG, "Registered FCM token to users/$userId")
+            Log.d(TAG, "Registered FCM token to users/$userId/private/settings")
             return
         }
         val err = result.exceptionOrNull()
-        // If users/{userId} is still being provisioned during initial sign-in, retry shortly
         kotlinx.coroutines.delay(1500L)
         if (isSigningOut) return
         runCatching {
-            docRef.update(
-                mapOf(
-                    "fcmTokens" to FieldValue.arrayUnion(token),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Log.d(TAG, "Registered FCM token to users/$userId on retry")
+            docRef.set(payload, SetOptions.merge()).await()
+            Log.d(TAG, "Registered FCM token to users/$userId/private/settings on retry")
         }.onFailure { retryErr ->
             Log.e(
                 TAG,
-                "Failed saving FCM token to users/$userId: ${(retryErr.message ?: err?.message)}",
+                "Failed saving FCM token to users/$userId/private/settings: ${(retryErr.message ?: err?.message)}",
                 retryErr
             )
         }
@@ -132,6 +130,8 @@ object FcmTokenManager {
                 runCatching {
                     db.collection(USERS_COLLECTION)
                         .document(userId)
+                        .collection("private")
+                        .document("settings")
                         .update(
                             mapOf(
                                 "fcmTokens" to FieldValue.arrayRemove(lastToken),
@@ -139,9 +139,9 @@ object FcmTokenManager {
                             )
                         )
                         .await()
-                    Log.d(TAG, "Removed FCM token from users/$userId")
+                    Log.d(TAG, "Removed FCM token from users/$userId/private/settings")
                 }.onFailure { err ->
-                    Log.e(TAG, "Failed removing token from users/$userId: ${err.message}", err)
+                    Log.e(TAG, "Failed removing token from users/$userId/private/settings: ${err.message}", err)
                 }
             }
 

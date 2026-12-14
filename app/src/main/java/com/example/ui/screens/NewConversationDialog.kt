@@ -122,15 +122,13 @@ fun NewConversationDialog(
 
     val isSearchActive = normalizedSearch.isNotEmpty()
 
-    val contactMatches = remember(contactPeople, normalizedSearch, isSearchActive, localContactNamesByHash) {
+    val contactMatches = remember(contactPeople, normalizedSearch, isSearchActive) {
         if (!isSearchActive) {
             contactPeople
         } else {
             contactPeople.filter { person ->
-                val savedName = person.phoneHash?.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
                 person.displayName.orEmpty().contains(normalizedSearch, ignoreCase = true) ||
-                    person.handle.orEmpty().contains(normalizedSearch, ignoreCase = true) ||
-                    (savedName?.contains(normalizedSearch, ignoreCase = true) == true)
+                    person.handle.orEmpty().contains(normalizedSearch, ignoreCase = true)
             }
         }
     }
@@ -533,7 +531,7 @@ fun NewConversationDialog(
                                     val personName = person.displayName.orEmpty().ifBlank { "Member" }
                                     val personHandle = person.handle.orEmpty()
                                     val isSelected = personId in selectedIds
-                                    val savedPhoneName = person.phoneHash?.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
+                                    val savedPhoneName: String? = null
 
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         Row(

@@ -25,10 +25,6 @@
           "type": "array",
           "description": "Bounded list of user UIDs blocked by this user."
         },
-        "phoneHash": {
-          "type": "string",
-          "description": "Optional SHA-256 hex digest of the user's normalized phone number for private contact discovery."
-        },
         "contactHashes": {
           "type": "array",
           "description": "Bounded list (max 500) of SHA-256 hex digests of the user's uploaded device contacts."
@@ -91,10 +87,6 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp of last activity."
-        },
-        "phoneHash": {
-          "type": "string",
-          "description": "Optional SHA-256 hex digest of normalized phone number for zero-PII contact matching."
         },
         "e2eeIdentityKey": {
           "type": "string",
@@ -450,7 +442,11 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "User profile and account settings documents; get-only by signed-in users (no collection listing) and writable only by the owner."
+      "description": "Public user profile documents; get-only by signed-in users (no collection listing) and writable only by the owner."
+    },
+    "/users/{userId}/private/settings": {
+      "schema": { "$ref": "#/entities/PrivateUser" },
+      "description": "Owner-only private settings document containing email, contactHashes, fcmTokens, blockedUserIds, readReceiptsEnabled, and notificationsEnabled."
     },
     "/chats/{chatId}": {
       "schema": { "$ref": "#/entities/Conversation" },

@@ -303,10 +303,9 @@ fun PeopleScreen(
                                         key = { idx, item -> "phone_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
                                         contentType = { _, _ -> "contact_row" }
                                     ) { idx, person ->
-                                        val savedName = person.phoneHash?.takeIf { it.isNotBlank() }?.let { localContactNamesByHash[it] }
                                         ContactListRow(
                                             profile = person,
-                                            phonebookLabel = savedName,
+                                            phonebookLabel = null,
                                             showDivider = idx < matchedPhoneContacts.lastIndex,
                                             onRowClick = {
                                                 if (onViewProfile != null) onViewProfile(person)

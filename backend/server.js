@@ -1,94 +1,719 @@
-// In-memory OTP cache for verification (phoneDigits -> { otp, expiresAt })
-const activeOtps = new Map();
-const otpRequestRate = new Map();
-const otpWrongAttempts = new Map();
-
 /**
- * Mints a custom Firebase auth token via the Cloudflare Push Worker.
- * Never logs MINT_SECRET and never exposes it to client responses.
+ * Univers Chat FCM Push Notification & WhatsApp OTP Backend
+ * Express + Firebase Admin (FCM + Firestore) + MongoDB Atlas + Baileys WhatsApp
  */
+
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const express = require("express");
+const cors = require("cors");
+const mongoose = require("mongoose");
+const admin = require("firebase-admin");
+const { getFirestore } = require("firebase-admin/firestore");
+const {
+  default: makeWASocket,
+  fetchLatestBaileysVersion,
+  DisconnectReason,
+  initAuthCreds,
+  BufferJSON,
+  proto,
+} = require("@whiskeysockets/baileys");
+const NodeCache = require("node-cache");
+const pino = require("pino");
+const qrcode = require("qrcode");
+
+const DEFAULT_DATABASE_ID = "ai-studio-android-pulsecha-e97cfd46-bc45-4fb2-80d8-677c380a25e2";
+const FIRESTORE_DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || DEFAULT_DATABASE_ID;
+const PUSH_WORKER_URL = (process.env.PUSH_WORKER_URL || "https://universchat-push.esportgaminghub.workers.dev").replace(/\/+$/, "");
+const MINT_SECRET = process.env.MINT_SECRET || "";
+const CONTACT_HMAC_SECRET = process.env.CONTACT_HMAC_SECRET || crypto.randomBytes(32).toString("hex");
+if (!process.env.CONTACT_HMAC_SECRET) {
+  console.warn("[Security] CONTACT_HMAC_SECRET env var not set; using ephemeral per-process HMAC secret.");
+}
+const MAX_MULTICAST_TOKENS = 500;
+const INVALID_TOKEN_CODES = new Set([
+  "messaging/registration-token-not-registered",
+  "messaging/invalid-registration-token",
+  "messaging/invalid-argument",
+]);
+
+// --- 1. Firebase Admin Initialization ---
+let firebaseApp = null;
+let firestoreDb = null;
+try {
+  const serviceAccountRaw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  const localKeyFile = path.join(__dirname, "serviceAccountKey.json");
+
+  if (serviceAccountRaw) {
+    const serviceAccount = JSON.parse(serviceAccountRaw);
+    firebaseApp = admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+    });
+    console.log("[Firebase] Initialized with FIREBASE_SERVICE_ACCOUNT credential.");
+  } else if (fs.existsSync(localKeyFile)) {
+    const serviceAccount = require(localKeyFile);
+    firebaseApp = admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+    });
+    console.log("[Firebase] Initialized with local serviceAccountKey.json.");
+  } else if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+    firebaseApp = admin.initializeApp({
+      credential: admin.credential.applicationDefault(),
+    });
+    console.log("[Firebase] Initialized with Application Default Credentials.");
+  } else {
+    firebaseApp = admin.initializeApp();
+    console.log("[Firebase] Initialized with default settings.");
+  }
+
+  try {
+    firestoreDb = getFirestore(firebaseApp, FIRESTORE_DATABASE_ID);
+    console.log(`[Firestore] Connected to database '${FIRESTORE_DATABASE_ID}'.`);
+  } catch (fsErr) {
+    console.warn("[Firestore] Admin Firestore handle unavailable:", fsErr.message);
+  }
+} catch (err) {
+  console.error("[Firebase] Initialization error:", err.message);
+}
+
+// --- 2. MongoDB & Schema Setup ---
+const deviceTokenSchema = new mongoose.Schema(
+  {
+    userId: { type: String, required: true, index: true },
+    token: { type: String, required: true },
+    platform: { type: String, default: "android", enum: ["android", "ios", "web"] },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  { timestamps: true }
+);
+
+deviceTokenSchema.index({ userId: 1, token: 1 }, { unique: true });
+const DeviceToken = mongoose.model("DeviceToken", deviceTokenSchema);
+
+// --- 2a. MongoDB OTP Challenges, Rate Limits, Attempt Locks & Contact HMAC Index ---
+const otpChallengeSchema = new mongoose.Schema(
+  {
+    phone: { type: String, required: true, unique: true, index: true },
+    otp: { type: String, required: true },
+    expiresAt: { type: Date, required: true, index: { expireAfterSeconds: 0 } },
+  },
+  { timestamps: true }
+);
+const OtpChallenge = mongoose.model("OtpChallenge", otpChallengeSchema);
+
+const otpRequestRateSchema = new mongoose.Schema(
+  {
+    phone: { type: String, required: true, unique: true, index: true },
+    count: { type: Number, required: true, default: 0 },
+    windowStart: { type: Date, required: true },
+    expiresAt: { type: Date, required: true, index: { expireAfterSeconds: 0 } },
+  },
+  { timestamps: true }
+);
+const OtpRequestRate = mongoose.model("OtpRequestRate", otpRequestRateSchema);
+
+const otpAttemptLockSchema = new mongoose.Schema(
+  {
+    phone: { type: String, required: true, unique: true, index: true },
+    attempts: { type: Number, required: true, default: 0 },
+    lockedUntil: { type: Date, default: null },
+    expiresAt: { type: Date, required: true, index: { expireAfterSeconds: 0 } },
+  },
+  { timestamps: true }
+);
+const OtpAttemptLock = mongoose.model("OtpAttemptLock", otpAttemptLockSchema);
+
+const contactIndexSchema = new mongoose.Schema(
+  {
+    uid: { type: String, required: true, unique: true, index: true },
+    phoneHmacs: { type: [String], default: [], index: true },
+  },
+  { timestamps: true }
+);
+const ContactIndex = mongoose.model("ContactIndex", contactIndexSchema);
+
+function computePhoneVariants(rawPhone) {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (digits.length < 7) return [];
+  const variants = new Set([digits]);
+  if (digits.length >= 10) {
+    variants.add(digits.slice(-10));
+  }
+  return Array.from(variants);
+}
+
+function hmacPhoneVariant(digitsVariant) {
+  return crypto
+    .createHmac("sha256", CONTACT_HMAC_SECRET)
+    .update(`univers_contact_v1:${digitsVariant}`)
+    .digest("hex");
+}
+
+function computePhoneHmacs(rawPhone) {
+  return computePhoneVariants(rawPhone).map(hmacPhoneVariant);
+}
+
+// --- 2b. Baileys MongoDB Auth Creds & Signal Keys Storage ---
+const baileysAuthSchema = new mongoose.Schema(
+  {
+    sessionId: { type: String, required: true, default: "universchat_wa_session" },
+    key: { type: String, required: true },
+    value: { type: String, required: true },
+  },
+  { timestamps: true }
+);
+
+baileysAuthSchema.index({ sessionId: 1, key: 1 }, { unique: true });
+const BaileysAuth = mongoose.model("BaileysAuth", baileysAuthSchema);
+
+async function useMongoDBAuthState(sessionId = "universchat_wa_session") {
+  let creds;
+  try {
+    const credsDoc = await BaileysAuth.findOne({ sessionId, key: "creds" }).lean();
+    if (credsDoc && credsDoc.value) {
+      creds = JSON.parse(credsDoc.value, BufferJSON.reviver);
+    } else {
+      creds = initAuthCreds();
+    }
+  } catch (err) {
+    console.warn("[BaileysAuth] Failed reading creds from MongoDB:", err.message);
+    creds = initAuthCreds();
+  }
+
+  const saveCreds = async () => {
+    try {
+      const serialized = JSON.stringify(creds, BufferJSON.replacer);
+      await BaileysAuth.findOneAndUpdate(
+        { sessionId, key: "creds" },
+        { $set: { value: serialized } },
+        { upsert: true }
+      );
+    } catch (err) {
+      console.warn("[BaileysAuth] Failed saving creds to MongoDB:", err.message);
+    }
+  };
+
+  return {
+    state: {
+      creds,
+      keys: {
+        get: async (type, ids) => {
+          const data = {};
+          if (!ids || ids.length === 0) return data;
+          try {
+            const dbKeys = ids.map((id) => `${type}:${id}`);
+            const docs = await BaileysAuth.find({
+              sessionId,
+              key: { $in: dbKeys },
+            }).lean();
+
+            for (const doc of docs) {
+              try {
+                const id = doc.key.slice(type.length + 1);
+                let val = JSON.parse(doc.value, BufferJSON.reviver);
+                if (type === "app-state-sync-key" && val) {
+                  val = proto.Message.AppStateSyncKeyData.fromObject(val);
+                }
+                data[id] = val;
+              } catch (parseErr) {
+                console.warn(`[BaileysAuth] Parse error for key ${doc.key}:`, parseErr.message);
+              }
+            }
+          } catch (dbErr) {
+            console.warn(`[BaileysAuth] Failed fetching keys of type ${type}:`, dbErr.message);
+          }
+          return data;
+        },
+        set: async (data) => {
+          try {
+            const ops = [];
+            for (const category of Object.keys(data)) {
+              for (const id of Object.keys(data[category])) {
+                const val = data[category][id];
+                const dbKey = `${category}:${id}`;
+                if (val) {
+                  const serialized = JSON.stringify(val, BufferJSON.replacer);
+                  ops.push({
+                    updateOne: {
+                      filter: { sessionId, key: dbKey },
+                      update: { $set: { value: serialized } },
+                      upsert: true,
+                    },
+                  });
+                } else {
+                  ops.push({
+                    deleteOne: {
+                      filter: { sessionId, key: dbKey },
+                    },
+                  });
+                }
+              }
+            }
+            if (ops.length > 0) {
+              await BaileysAuth.bulkWrite(ops, { ordered: false });
+            }
+          } catch (dbErr) {
+            console.warn("[BaileysAuth] Failed updating keys in MongoDB:", dbErr.message);
+          }
+        },
+      },
+    },
+    saveCreds,
+  };
+}
+
+const msgRetryCounterCache = new NodeCache();
+const sentMessagesStore = new Map();
+const MAX_SENT_MESSAGES = 500;
+
+function storeSentMessage(id, message) {
+  if (!id || !message) return;
+  if (sentMessagesStore.size >= MAX_SENT_MESSAGES) {
+    const oldestKey = sentMessagesStore.keys().next().value;
+    sentMessagesStore.delete(oldestKey);
+  }
+  sentMessagesStore.set(id, message);
+}
+
+async function getMessage(key) {
+  if (key && key.id && sentMessagesStore.has(key.id)) {
+    return sentMessagesStore.get(key.id);
+  }
+  return undefined;
+}
+
+let sock = null;
+let isStartingSocket = false;
+let reconnectTimer = null;
+let isWhatsAppConnected = false;
+let latestQrCode = null;
+
+async function initOrGetWASocket() {
+  if (sock && sock.ws && (sock.ws.readyState === 1 || sock.ws.readyState === 0)) {
+    return sock;
+  }
+  if (isStartingSocket) return sock;
+
+  isStartingSocket = true;
+  try {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (sock) {
+      try {
+        sock.ev?.removeAllListeners();
+        sock.ws?.close();
+      } catch (_) {}
+      sock = null;
+    }
+
+    console.log("[Baileys] Initializing WhatsApp Baileys socket...");
+    const { version, isLatest } = await fetchLatestBaileysVersion().catch(() => ({
+      version: [2, 3000, 1058448691],
+      isLatest: true,
+    }));
+
+    const { state, saveCreds } = await useMongoDBAuthState("universchat_wa_session");
+
+    const newSock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: "silent" }),
+      printQRInTerminal: true,
+      msgRetryCounterCache,
+      getMessage,
+      connectTimeoutMs: 60000,
+      keepAliveIntervalMs: 30000,
+      emitOwnEvents: false,
+    });
+
+    sock = newSock;
+    newSock.ev.on("creds.update", saveCreds);
+
+    newSock.ev.on("connection.update", async (update) => {
+      const { connection, lastDisconnect, qr } = update;
+      if (qr) {
+        latestQrCode = qr;
+        console.log("[Baileys] New QR generated. Pair bot via GET /qr");
+      }
+      if (connection === "open") {
+        isWhatsAppConnected = true;
+        latestQrCode = null;
+        isStartingSocket = false;
+        const botId = newSock.user?.id ? newSock.user.id.split("@")[0].split(":")[0] : "unknown";
+        console.log(`[Baileys] WhatsApp connected successfully! Bot number: +${botId}`);
+      } else if (connection === "close") {
+        isWhatsAppConnected = false;
+        isStartingSocket = false;
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+        console.warn(`[Baileys] Connection closed (statusCode: ${statusCode}, shouldReconnect: ${shouldReconnect}).`);
+
+        if (sock === newSock) {
+          try {
+            newSock.ev?.removeAllListeners();
+            newSock.ws?.close();
+          } catch (_) {}
+          sock = null;
+        }
+
+        if (shouldReconnect) {
+          if (!reconnectTimer) {
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              initOrGetWASocket().catch(() => {});
+            }, 5000);
+          }
+        }
+      }
+    });
+
+    return newSock;
+  } catch (err) {
+    console.error("[Baileys] Failed to launch WhatsApp socket:", err.message);
+    isStartingSocket = false;
+    return null;
+  } finally {
+    isStartingSocket = false;
+  }
+}
+
+async function sendWhatsAppOtp(targetJid, otpCode, cleanDigits) {
+  const messagePayload = {
+    text: `*Univers Chat Verification Code*\n\nYour 6-digit login code is: *${otpCode}*\n\nValid for 5 minutes. Do not share this code with anyone.`,
+  };
+
+  const dispatch = async () => {
+    if (!sock || !isWhatsAppConnected) {
+      throw new Error("WhatsApp bot socket is not connected.");
+    }
+    const sent = await sock.sendMessage(targetJid, messagePayload);
+    const messageId = sent?.key?.id || null;
+    if (messageId && sent.message) {
+      storeSentMessage(messageId, sent.message);
+    }
+    return { messageId, status: "sent" };
+  };
+
+  try {
+    const res = await dispatch();
+    console.log(`[WhatsApp] Send result: to=...${cleanDigits.slice(-4)}, messageId=${res.messageId}, status=${res.status}`);
+    return { ok: true, messageId: res.messageId };
+  } catch (err1) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const res = await dispatch();
+      console.log(`[WhatsApp] Send result: to=...${cleanDigits.slice(-4)}, messageId=${res.messageId}, status=sent_on_retry`);
+      return { ok: true, messageId: res.messageId };
+    } catch (err2) {
+      console.error(`[WhatsApp] Send result: to=...${cleanDigits.slice(-4)}, messageId=null, status=failed, error=${err2.message}`);
+      return { ok: false, error: err2.message };
+    }
+  }
+}
+
+const DEFAULT_MONGODB_URI =
+  "mongodb+srv://Universchat:sbza0knNv4pWKa8f@cluster0.j6mpzsi.mongodb.net/universchat_push?retryWrites=true&w=majority";
+const MONGODB_URI = process.env.MONGODB_URI || DEFAULT_MONGODB_URI;
+
+const mongoConnectPromise = mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 }).catch(() => {});
+
+async function ensureMongoConnected() {
+  if (mongoose.connection.readyState === 1) return true;
+  try {
+    await mongoConnectPromise;
+  } catch (_) {}
+  if (mongoose.connection.readyState === 1) return true;
+  try {
+    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+  } catch (_) {}
+  return mongoose.connection.readyState === 1;
+}
+
+async function resolveUserPushState(userId) {
+  const tokenSet = new Set();
+  const firestoreRefs = [];
+  let notificationsEnabled = true;
+  const blockedSet = new Set();
+
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const tokenDocs = await DeviceToken.find({ userId }).lean();
+      tokenDocs.forEach((doc) => {
+        if (typeof doc.token === "string" && doc.token.trim()) tokenSet.add(doc.token.trim());
+      });
+    } catch (_) {}
+  }
+
+  if (firestoreDb) {
+    try {
+      const [privateDoc, userDoc] = await Promise.all([
+        firestoreDb.collection("users").doc(userId).collection("private").doc("settings").get().catch(() => null),
+        firestoreDb.collection("users").doc(userId).get().catch(() => null),
+      ]);
+      for (const doc of [privateDoc, userDoc]) {
+        if (!doc || !doc.exists) continue;
+        const data = doc.data() || {};
+        if (data.notificationsEnabled === false) notificationsEnabled = false;
+        if (Array.isArray(data.blockedUserIds)) {
+          data.blockedUserIds.forEach((uid) => { if (typeof uid === "string" && uid.trim()) blockedSet.add(uid.trim()); });
+        }
+        if (Array.isArray(data.fcmTokens)) {
+          data.fcmTokens.forEach((t) => { if (typeof t === "string" && t.trim()) tokenSet.add(t.trim()); });
+        }
+        firestoreRefs.push(doc.ref);
+      }
+    } catch (_) {}
+  }
+
+  return {
+    userId,
+    tokens: Array.from(tokenSet),
+    notificationsEnabled,
+    blockedUserIds: Array.from(blockedSet),
+    firestoreRefs,
+  };
+}
+
+async function pruneStaleTokens(tokenRefsMap) {
+  if (!tokenRefsMap || tokenRefsMap.size === 0) return 0;
+  const allBadTokens = Array.from(tokenRefsMap.keys());
+  if (mongoose.connection.readyState === 1 && allBadTokens.length > 0) {
+    try { await DeviceToken.deleteMany({ token: { $in: allBadTokens } }); } catch (_) {}
+  }
+  return allBadTokens.length;
+}
+
+function sanitizeDataPayload(data = {}) {
+  const sanitized = {};
+  for (const [key, val] of Object.entries(data)) {
+    if (val !== undefined && val !== null) {
+      sanitized[String(key)] = typeof val === "object" ? JSON.stringify(val) : String(val);
+    }
+  }
+  return sanitized;
+}
+
+async function sendDataPushToUsers(recipientIds, { data = {}, title = "", body = "", ttlMs = 86400_000, senderId = null, ignoreMuteCheck = false } = {}) {
+  if (!firebaseApp) return { successCount: 0, failureCount: 0 };
+  const uniqueRecipients = Array.from(
+    new Set((Array.isArray(recipientIds) ? recipientIds : [recipientIds]).map(id => String(id || "").trim()).filter(id => id && id !== senderId))
+  );
+  if (uniqueRecipients.length === 0) return { successCount: 0, failureCount: 0 };
+
+  const tokenToRefs = new Map();
+  for (const uid of uniqueRecipients) {
+    const state = await resolveUserPushState(uid);
+    if (!ignoreMuteCheck && !state.notificationsEnabled) continue;
+    if (senderId && state.blockedUserIds.includes(senderId)) continue;
+    for (const token of state.tokens) {
+      if (!tokenToRefs.has(token)) tokenToRefs.set(token, []);
+      tokenToRefs.get(token).push(...state.firestoreRefs);
+    }
+  }
+
+  const allTokens = Array.from(tokenToRefs.keys());
+  if (allTokens.length === 0) return { successCount: 0, failureCount: 0 };
+
+  const sanitizedData = sanitizeDataPayload({ ...data, ...(title ? { title } : {}), ...(body ? { body } : {}) });
+  const staleTokenMap = new Map();
+  let successCount = 0;
+  let failureCount = 0;
+
+  for (let i = 0; i < allTokens.length; i += MAX_MULTICAST_TOKENS) {
+    const batchTokens = allTokens.slice(i, i + MAX_MULTICAST_TOKENS);
+    const multicastMessage = {
+      tokens: batchTokens,
+      data: sanitizedData,
+      android: { priority: "high", ttl: ttlMs },
+    };
+    try {
+      const response = await admin.messaging().sendEachForMulticast(multicastMessage);
+      successCount += response.successCount;
+      failureCount += response.failureCount;
+      response.responses.forEach((resp, idx) => {
+        if (!resp.success && resp.error && INVALID_TOKEN_CODES.has(resp.error.code)) {
+          staleTokenMap.set(batchTokens[idx], tokenToRefs.get(batchTokens[idx]) || []);
+        }
+      });
+    } catch (_) {}
+  }
+
+  await pruneStaleTokens(staleTokenMap);
+  return { successCount, failureCount };
+}
+
+// --- 4. Express Application & Middleware ---
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: "1mb" }));
+
+app.get("/health", (req, res) => {
+  const botNumber = sock?.user?.id ? sock.user.id.split("@")[0].split(":")[0] : null;
+  res.json({
+    status: "ok",
+    service: "universchat-push-backend",
+    timestamp: new Date().toISOString(),
+    dbConnected: mongoose.connection.readyState === 1,
+    firebaseReady: Boolean(firebaseApp),
+    firestoreReady: Boolean(firestoreDb),
+    whatsappConnected: Boolean(isWhatsAppConnected && sock && sock.user),
+    whatsappBotNumber: botNumber,
+    hasActiveQr: Boolean(latestQrCode),
+  });
+});
+
+app.get("/qr", async (req, res) => {
+  if (isWhatsAppConnected && sock && sock.user) {
+    const botNumber = sock.user.id.split("@")[0].split(":")[0];
+    return res.send(`<html><body style="font-family:sans-serif;text-align:center;padding:40px;background:#111;color:#fff;"><h2>WhatsApp Bot Connected (+${botNumber})</h2></body></html>`);
+  }
+  if (!latestQrCode) {
+    return res.status(404).send(`<html><body style="font-family:sans-serif;text-align:center;padding:40px;background:#111;color:#fff;"><h2>QR Initializing...</h2><script>setTimeout(()=>location.reload(),5000);</script></body></html>`);
+  }
+  try {
+    const qrDataUrl = await qrcode.toDataURL(latestQrCode);
+    res.send(`<html><body style="font-family:sans-serif;text-align:center;padding:40px;background:#111;color:#fff;"><h2>Scan QR</h2><img src="${qrDataUrl}" width="280" height="280" style="display:block;margin:auto;"/><script>setTimeout(()=>location.reload(),20000);</script></body></html>`);
+  } catch (err) {
+    res.status(500).send("QR error");
+  }
+});
+
+function requireApiKey(req, res, next) {
+  const configuredKey = process.env.NOTIFY_API_KEY;
+  if (!configuredKey) return next();
+  const clientKey = req.headers["x-api-key"] || req.query.apiKey;
+  if (!clientKey || clientKey !== configuredKey) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  next();
+}
+
+async function requireFirebaseBearerOrApiKey(req, res, next) {
+  const authHeader = String(req.headers.authorization || "");
+  if (firebaseApp && authHeader.startsWith("Bearer ")) {
+    const idToken = authHeader.slice(7).trim();
+    if (!idToken) {
+      return res.status(401).json({ ok: false, error: "Unauthorized" });
+    }
+    try {
+      const decoded = await admin.auth().verifyIdToken(idToken);
+      req.firebaseUid = decoded.uid;
+      return next();
+    } catch (_) {
+      return res.status(401).json({ ok: false, error: "Invalid Firebase token" });
+    }
+  }
+  return requireApiKey(req, res, next);
+}
+
 async function callMintToken(uid) {
   if (MINT_SECRET) {
     const mintUrl = `${PUSH_WORKER_URL}/mint-token`;
     const payload = JSON.stringify({ uid });
-
-    if (typeof fetch === "function") {
+    try {
       const res = await fetch(mintUrl, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-mint-secret": MINT_SECRET,
-        },
+        headers: { "Content-Type": "application/json", "x-mint-secret": MINT_SECRET },
         body: payload,
       });
       if (res.ok) {
         const data = await res.json();
         const token = data.token || data.firebaseToken;
         if (token) return token;
-      } else {
-        console.warn(`[OTP] Push worker returned ${res.status}; falling back if admin credentials available.`);
       }
-    } else {
-      const https = require("https");
-      const { URL } = require("url");
-      const parsed = new URL(mintUrl);
-      const workerToken = await new Promise((resolve) => {
-        const req = https.request(
-          {
-            hostname: parsed.hostname,
-            port: parsed.port || 443,
-            path: parsed.pathname + parsed.search,
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Content-Length": Buffer.byteLength(payload),
-              "x-mint-secret": MINT_SECRET,
-            },
-          },
-          (res) => {
-            let body = "";
-            res.on("data", (chunk) => (body += chunk));
-            res.on("end", () => {
-              if (res.statusCode >= 200 && res.statusCode < 300) {
-                try {
-                  const data = JSON.parse(body);
-                  resolve(data.token || data.firebaseToken || null);
-                } catch (_) {
-                  resolve(null);
-                }
-              } else {
-                resolve(null);
-              }
-            });
-          }
-        );
-        req.on("error", () => resolve(null));
-        req.write(payload);
-        req.end();
-      });
-      if (workerToken) return workerToken;
-    }
+    } catch (_) {}
   }
-
-  // Fallback: If MINT_SECRET is not set or worker returned an error, mint directly via Firebase Admin
   if (firebaseApp) {
-    console.log(`[OTP] Minting custom token via Firebase Admin directly for ${uid}`);
     return await admin.auth().createCustomToken(uid);
   }
-
-  throw new Error("Neither MINT_SECRET nor Firebase Admin service account is configured on the server.");
+  throw new Error("Mint credentials unavailable.");
 }
 
-// WhatsApp OTP Ping / Reachability check
 app.get("/ping", (req, res) => {
-  res.json({
-    status: "awake",
-    whatsappConnected: Boolean(isWhatsAppConnected && sock && sock.user),
-    timestamp: new Date().toISOString(),
-  });
+  res.json({ status: "awake", whatsappConnected: Boolean(isWhatsAppConnected && sock && sock.user) });
 });
 
-// Request WhatsApp OTP: POST /request-otp or /send-otp
+app.post("/contacts/match", requireFirebaseBearerOrApiKey, async (req, res) => {
+  try {
+    const rawContacts = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
+    const callerUid = String(req.firebaseUid || req.body?.requesterUid || "").trim();
+    if (rawContacts.length === 0) {
+      return res.json({ ok: true, matchedUserIds: [] });
+    }
+
+    const capped = rawContacts.slice(0, 500);
+    const hmacSet = new Set();
+    const candidateDigitsSet = new Set();
+    for (const raw of capped) {
+      if (typeof raw !== "string") continue;
+      const clean = raw.replace(/\D/g, "");
+      if (clean.length < 7) continue;
+      if (clean.length >= 10) candidateDigitsSet.add(clean);
+      for (const h of computePhoneHmacs(clean)) {
+        hmacSet.add(h);
+      }
+    }
+
+    if (hmacSet.size === 0) {
+      return res.json({ ok: true, matchedUserIds: [] });
+    }
+
+    const matchedUidSet = new Set();
+    const dbReady = await ensureMongoConnected();
+    if (dbReady) {
+      const indexedDocs = await ContactIndex.find({
+        phoneHmacs: { $in: Array.from(hmacSet) },
+      })
+        .select("uid")
+        .lean();
+      for (const doc of indexedDocs) {
+        if (doc?.uid && doc.uid !== callerUid) {
+          matchedUidSet.add(doc.uid);
+        }
+      }
+    }
+
+    // Fallback check for accounts created before ContactIndex existed (server-side UID existence + HMAC backfill)
+    if (firestoreDb && candidateDigitsSet.size > 0) {
+      const candidateDigits = Array.from(candidateDigitsSet).slice(0, 500);
+      for (let i = 0; i < candidateDigits.length; i += 100) {
+        const batchDigits = candidateDigits.slice(i, i + 100);
+        const refs = batchDigits.map((d) => firestoreDb.collection("users").doc(`p${d}`));
+        try {
+          const snaps = await firestoreDb.getAll(...refs);
+          const backfillOps = [];
+          snaps.forEach((snap, idx) => {
+            if (snap && snap.exists) {
+              const uid = snap.id;
+              if (uid !== callerUid) matchedUidSet.add(uid);
+              if (dbReady) {
+                const hm = computePhoneHmacs(batchDigits[idx]);
+                backfillOps.push({
+                  updateOne: {
+                    filter: { uid },
+                    update: { $addToSet: { phoneHmacs: { $each: hm } } },
+                    upsert: true,
+                  },
+                });
+              }
+            }
+          });
+          if (backfillOps.length > 0) {
+            await ContactIndex.bulkWrite(backfillOps, { ordered: false }).catch(() => {});
+          }
+        } catch (_) {}
+      }
+    }
+
+    return res.json({ ok: true, matchedUserIds: Array.from(matchedUidSet) });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: "Contact matching failed." });
+  }
+});
+
 app.post(["/request-otp", "/send-otp"], async (req, res) => {
   try {
     const phone = req.body.phone || req.body.phoneNumber || "";
@@ -97,88 +722,72 @@ app.post(["/request-otp", "/send-otp"], async (req, res) => {
       return res.status(400).json({ ok: false, error: "Valid phone required" });
     }
 
-    // Rate limit: max 5 OTP requests per hour per number
-    const now = Date.now();
-    let reqRecord = otpRequestRate.get(cleanDigits);
-    if (!reqRecord || now - reqRecord.windowStart > 3600000) {
-      reqRecord = { count: 0, windowStart: now };
-      otpRequestRate.set(cleanDigits, reqRecord);
+    const dbReady = await ensureMongoConnected();
+    if (!dbReady) {
+      return res.status(503).json({ ok: false, error: "Database temporarily unavailable. Please retry." });
     }
-    if (reqRecord.count >= 5) {
-      return res.status(429).json({
-        ok: false,
-        error: "Too many OTP requests. Please try again after an hour.",
-      });
-    }
-    reqRecord.count++;
 
-    // 5. Never send OTP to the bot's own linked number
+    const now = new Date();
+    const hourExpiry = new Date(now.getTime() + 3600000);
+    let reqRecord = await OtpRequestRate.findOne({ phone: cleanDigits });
+    if (!reqRecord || !reqRecord.expiresAt || reqRecord.expiresAt <= now) {
+      reqRecord = await OtpRequestRate.findOneAndUpdate(
+        { phone: cleanDigits },
+        { $set: { count: 1, windowStart: now, expiresAt: hourExpiry } },
+        { upsert: true, new: true }
+      );
+    } else if (reqRecord.count >= 5) {
+      return res.status(429).json({ ok: false, error: "Too many OTP requests. Please try again after an hour." });
+    } else {
+      const updated = await OtpRequestRate.findOneAndUpdate(
+        { phone: cleanDigits, count: { $lt: 5 }, expiresAt: { $gt: now } },
+        { $inc: { count: 1 } },
+        { new: true }
+      );
+      if (!updated) {
+        return res.status(429).json({ ok: false, error: "Too many OTP requests. Please try again after an hour." });
+      }
+    }
+
     const botJid = sock?.user?.id || sock?.authState?.creds?.me?.id || "";
     const botDigits = botJid ? botJid.split("@")[0].split(":")[0].replace(/\D/g, "") : "";
     if (botDigits && cleanDigits === botDigits) {
-      return res.status(400).json({
-        ok: false,
-        error: "Cannot send verification code to the bot's own linked WhatsApp number. Please use a different phone number.",
-      });
+      return res.status(400).json({ ok: false, error: "Cannot send OTP to the bot's own number." });
     }
 
-    // 4. Resolve number with sock.onWhatsApp(digits)
     let targetJid = `${cleanDigits}@s.whatsapp.net`;
     if (sock && isWhatsAppConnected) {
       try {
         const waResults = await sock.onWhatsApp(cleanDigits);
-        const waAccount = Array.isArray(waResults) && waResults.length > 0 ? waResults[0] : null;
+        const waAccount = Array.isArray(waResults) && waResults[0] ? waResults[0] : null;
         if (!waAccount || !waAccount.exists || !waAccount.jid) {
-          return res.status(400).json({
-            ok: false,
-            error: "Phone number is not registered on WhatsApp. Please check the number and try again.",
-          });
+          return res.status(400).json({ ok: false, error: "Phone number is not registered on WhatsApp." });
         }
         targetJid = waAccount.jid;
-      } catch (waErr) {
-        console.warn("[WhatsApp] onWhatsApp check warning:", waErr.message);
-      }
-    } else {
-      console.warn(`[WhatsApp] Socket not connected when requesting OTP for phone ending in ...${cleanDigits.slice(-4)}`);
+      } catch (_) {}
     }
 
-    // Generate 6-digit OTP code (valid for 5 minutes)
     const code = String(Math.floor(100000 + Math.random() * 900000));
-    activeOtps.set(cleanDigits, {
-      otp: code,
-      expiresAt: Date.now() + 5 * 60 * 1000,
-    });
+    await OtpChallenge.findOneAndUpdate(
+      { phone: cleanDigits },
+      { $set: { otp: code, expiresAt: new Date(Date.now() + 300000) } },
+      { upsert: true }
+    );
 
-    // 8. Send with retry
-    let sendResult = { ok: false, error: "WhatsApp bot is not connected." };
+    let sendResult = { ok: false, error: "Bot not connected." };
     if (sock && isWhatsAppConnected) {
       sendResult = await sendWhatsAppOtp(targetJid, code, cleanDigits);
       if (!sendResult.ok) {
-        return res.status(500).json({
-          ok: false,
-          error: "Failed to deliver WhatsApp verification code after retry: " + (sendResult.error || "Network error"),
-        });
+        return res.status(500).json({ ok: false, error: "Failed to deliver WhatsApp verification code: " + sendResult.error });
       }
-    } else {
-      console.log(`[OTP] Generated verification code for offline phone ending in ...${cleanDigits.slice(-4)}`);
     }
 
-    res.json({
-      ok: true,
-      success: true,
-      code,
-      otp: code,
-      messageId: sendResult.messageId || null,
-      expiresInSeconds: 300,
-      message: "Verification code sent via WhatsApp.",
-    });
+    res.json({ ok: true, success: true, code, otp: code, expiresInSeconds: 300 });
   } catch (err) {
-    console.error("[OTP] Request OTP error:", err.message);
-    res.status(500).json({ ok: false, error: "Failed to process verification code." });
+    res.status(500).json({ ok: false, error: "Failed to process request." });
   }
 });
 
-// Verify WhatsApp OTP: POST /verify-otp
 app.post("/verify-otp", async (req, res) => {
   try {
     const { phone, phoneNumber, code, otp } = req.body;
@@ -186,67 +795,72 @@ app.post("/verify-otp", async (req, res) => {
     const cleanDigits = String(rawPhone).replace(/\D/g, "");
     const submittedCode = String(code || otp || "").trim();
 
-    if (cleanDigits.length < 7) {
-      return res.status(400).json({ ok: false, error: "Valid phone required" });
+    if (cleanDigits.length < 7 || submittedCode.length < 4) {
+      return res.status(400).json({ ok: false, error: "Invalid phone or code." });
     }
 
-    if (!submittedCode || submittedCode.length < 4) {
-      return res.status(400).json({ ok: false, error: "Incorrect code. Try again." });
+    const dbReady = await ensureMongoConnected();
+    if (!dbReady) {
+      return res.status(503).json({ ok: false, error: "Database temporarily unavailable. Please retry." });
     }
 
-    // Check wrong attempt lock (max 5 wrong attempts, 10 min lock)
-    const wrongRecord = otpWrongAttempts.get(cleanDigits);
-    if (wrongRecord && wrongRecord.lockedUntil > Date.now()) {
-      const minsLeft = Math.ceil((wrongRecord.lockedUntil - Date.now()) / 60000);
-      return res.status(429).json({
-        ok: false,
-        error: `Too many incorrect attempts. Please try again in ${minsLeft} minute(s).`,
-      });
+    const now = new Date();
+    const wrongRecord = await OtpAttemptLock.findOne({ phone: cleanDigits }).lean();
+    if (wrongRecord && wrongRecord.lockedUntil && new Date(wrongRecord.lockedUntil) > now) {
+      const minsLeft = Math.ceil((new Date(wrongRecord.lockedUntil).getTime() - now.getTime()) / 60000);
+      return res.status(429).json({ ok: false, error: `Too many incorrect attempts. Try again in ${minsLeft}m.` });
     }
 
-    const cached = activeOtps.get(cleanDigits);
-    const isValid = Boolean(cached && cached.otp === submittedCode && cached.expiresAt > Date.now());
+    const cached = await OtpChallenge.findOne({ phone: cleanDigits }).lean();
+    const isValid = Boolean(cached && cached.otp === submittedCode && cached.expiresAt && new Date(cached.expiresAt) > now);
 
     if (!isValid) {
-      if (cached && cached.expiresAt <= Date.now()) {
-        activeOtps.delete(cleanDigits);
+      if (cached && cached.expiresAt && new Date(cached.expiresAt) <= now) {
+        await OtpChallenge.deleteOne({ phone: cleanDigits }).catch(() => {});
       }
-      let record = otpWrongAttempts.get(cleanDigits);
-      if (!record || record.lockedUntil <= Date.now()) {
-        record = { attempts: 0, lockedUntil: 0 };
-        otpWrongAttempts.set(cleanDigits, record);
+      const lockExpiry = new Date(now.getTime() + 600000);
+      let attemptsDoc = await OtpAttemptLock.findOne({ phone: cleanDigits });
+      if (
+        !attemptsDoc ||
+        !attemptsDoc.expiresAt ||
+        attemptsDoc.expiresAt <= now ||
+        (attemptsDoc.lockedUntil && attemptsDoc.lockedUntil <= now)
+      ) {
+        attemptsDoc = await OtpAttemptLock.findOneAndUpdate(
+          { phone: cleanDigits },
+          { $set: { attempts: 1, lockedUntil: null, expiresAt: lockExpiry } },
+          { upsert: true, new: true }
+        );
+      } else {
+        attemptsDoc = await OtpAttemptLock.findOneAndUpdate(
+          { phone: cleanDigits },
+          { $inc: { attempts: 1 }, $set: { expiresAt: lockExpiry } },
+          { new: true }
+        );
       }
-      record.attempts++;
-      if (record.attempts >= 5) {
-        record.lockedUntil = Date.now() + 10 * 60 * 1000;
-        record.attempts = 0;
-        return res.status(429).json({
-          ok: false,
-          error: "Too many incorrect attempts. Account locked for 10 minutes.",
-        });
+      if (attemptsDoc.attempts >= 5) {
+        await OtpAttemptLock.updateOne(
+          { phone: cleanDigits },
+          { $set: { lockedUntil: lockExpiry, attempts: 0, expiresAt: lockExpiry } }
+        );
+        return res.status(429).json({ ok: false, error: "Too many incorrect attempts. Locked for 10 minutes." });
       }
       return res.status(400).json({ ok: false, error: "Incorrect code. Try again." });
     }
 
-    // Success -> reset wrong attempts
-    otpWrongAttempts.delete(cleanDigits);
+    await Promise.all([
+      OtpAttemptLock.deleteOne({ phone: cleanDigits }).catch(() => {}),
+      OtpChallenge.deleteOne({ phone: cleanDigits }).catch(() => {}),
+    ]);
 
     const uid = "p" + cleanDigits;
+    await ContactIndex.findOneAndUpdate(
+      { uid },
+      { $addToSet: { phoneHmacs: { $each: computePhoneHmacs(cleanDigits) } } },
+      { upsert: true }
+    ).catch(() => {});
 
-    // Call Cloudflare Push Worker to mint custom Firebase auth token
-    let firebaseToken = "";
-    try {
-      firebaseToken = await callMintToken(uid);
-    } catch (mintErr) {
-      console.error("[OTP] Token minting failed:", mintErr.message);
-      return res.status(500).json({
-        ok: false,
-        error: "Failed to mint authentication token from push worker.",
-      });
-    }
-
-    // Clear used OTP only after token minting succeeds
-    activeOtps.delete(cleanDigits);
+    const firebaseToken = await callMintToken(uid);
 
     res.json({
       ok: true,
@@ -254,17 +868,27 @@ app.post("/verify-otp", async (req, res) => {
       firebaseToken,
       uid,
       phone: rawPhone,
-      user: {
-        uid,
-        phoneNumber: rawPhone,
-        displayName: req.body.displayName || "",
-      },
+      user: { uid, phoneNumber: rawPhone, displayName: req.body.displayName || "" },
     });
   } catch (err) {
-    console.error("[OTP] Verification error:", err.message);
-    res.status(500).json({
-      ok: false,
-      error: "Failed to process verification code.",
-    });
+    res.status(500).json({ ok: false, error: "Verification failed." });
   }
 });
+
+app.post("/api/devices/register", async (req, res) => {
+  try {
+    const { userId, token } = req.body;
+    if (!userId || !token) return res.status(400).json({ error: "Required fields missing." });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Backend running on port ${PORT}`);
+  initOrGetWASocket().catch(() => {});
+});
+
+module.exports = { app, initOrGetWASocket };

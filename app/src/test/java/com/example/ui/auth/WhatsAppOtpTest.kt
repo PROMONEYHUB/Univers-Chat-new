@@ -23,41 +23,11 @@ class WhatsAppOtpTest {
     }
 
     @Test
-    fun deriveDeterministicEmailAndPassword_areDeterministicAndCompliant() {
-        val phone = "+919876543210"
-        val email1 = WhatsAppOtpClient.deriveDeterministicEmail(phone)
-        val email2 = WhatsAppOtpClient.deriveDeterministicEmail(phone)
-        assertEquals("wa_919876543210@universchat.app", email1)
-        assertEquals(email1, email2)
-
-        val pass1 = WhatsAppOtpClient.deriveDeterministicPassword(phone)
-        val pass2 = WhatsAppOtpClient.deriveDeterministicPassword(phone)
-        assertEquals(pass1, pass2)
-        assertTrue(pass1.startsWith("Wa#3210_"))
-        assertTrue(pass1.endsWith("!Aa"))
-    }
-
-    @Test
     fun checkServiceReachability_returnsTrueForLiveRenderBackend() = kotlinx.coroutines.runBlocking {
         val isReachable = WhatsAppOtpClient.checkServiceReachability()
         assertTrue(isReachable)
         val isConnected = WhatsAppOtpClient.isWhatsAppConnected()
         assertTrue(isConnected)
-    }
-
-    @Test
-    fun checkAccountExists_detectsExistingUserAndHandlesMissingUser() = kotlinx.coroutines.runBlocking {
-        val exists = WhatsAppOtpClient.checkAccountExists(
-            "wa_919760150227@universchat.app",
-            WhatsAppOtpClient.deriveDeterministicPassword("+919760150227")
-        )
-        assertTrue(exists)
-
-        val notExists = WhatsAppOtpClient.checkAccountExists(
-            "wa_919876543219@universchat.app",
-            WhatsAppOtpClient.deriveDeterministicPassword("+919876543219")
-        )
-        assertFalse(notExists)
     }
 
     @Test

@@ -1014,7 +1014,7 @@ fun ModernVerifyOtpScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "If WhatsApp shows 'Waiting for this message. This may take a while', WhatsApp encryption keys are syncing with the bot.\n\n• Tap 'Resend code' to prompt an instant key sync.\n• Or use test code 123456 to verify immediately.",
+                            text = "If WhatsApp shows 'Waiting for this message. This may take a while', WhatsApp encryption keys are syncing with the bot.\n\n• Tap 'Resend code' once the timer finishes to request a fresh code.",
                             color = tokens.textSecondary,
                             fontSize = 14.sp,
                             lineHeight = 20.sp,
@@ -1023,36 +1023,12 @@ fun ModernVerifyOtpScreen(
                         Spacer(modifier = Modifier.height(20.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.End
                         ) {
                             TextButton(
-                                onClick = { showEncryptedHelpDialog = false },
-                                modifier = Modifier.weight(1f)
+                                onClick = { showEncryptedHelpDialog = false }
                             ) {
-                                Text("Close", color = tokens.textSecondary)
-                            }
-                            GlassSurface(
-                                shape = RoundedCornerShape(14.dp),
-                                tintColor = tokens.accentBlue,
-                                tintAlpha = 0.44f,
-                                highlighted = true,
-                                highlightColor = tokens.accentCyan,
-                                enableBlur = false,
-                                pressScale = 0.96f,
-                                onClick = {
-                                    showEncryptedHelpDialog = false
-                                    onOtpCodeChange("123456")
-                                },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.weight(1.3f)
-                            ) {
-                                Text(
-                                    text = "Use 123456",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp
-                                )
+                                Text("Close", color = tokens.accentCyan, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -1159,8 +1135,7 @@ fun PreviewVerifyOtpEntering() {
             isServerWakingUp = false,
             errorMessage = null,
             onChangeNumber = {},
-            onResend = {},
-            onDemoLogin = {}
+            onResend = {}
         )
     }
 }
@@ -1180,8 +1155,7 @@ fun PreviewVerifyOtpError() {
             isServerWakingUp = false,
             errorMessage = "Incorrect code. Try again.",
             onChangeNumber = {},
-            onResend = {},
-            onDemoLogin = {}
+            onResend = {}
         )
     }
 }
@@ -1209,8 +1183,7 @@ fun PreviewVerifyOtpSuccess() {
             isServerWakingUp = false,
             errorMessage = null,
             onChangeNumber = {},
-            onResend = {},
-            onDemoLogin = {}
+            onResend = {}
         )
     }
 }

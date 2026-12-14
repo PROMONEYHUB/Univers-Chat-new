@@ -14,6 +14,7 @@ import com.example.data.model.UserProfile
 import com.example.data.repository.CallSignalingRepository
 import com.example.data.repository.MessagingRepository
 import com.example.notifications.MessageNotificationCoordinator
+import com.example.ui.auth.WhatsAppOtpClient
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -60,13 +61,22 @@ class MainMessagingViewModel(
         _conversationsRetryTrigger.value += 1
     }
 
+    private val _hasLoadedProfile = MutableStateFlow(false)
+    val hasLoadedProfile: StateFlow<Boolean> = _hasLoadedProfile.asStateFlow()
+
     val currentUserProfile: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
+        .onEach { profile ->
+            if (profile != null) {
+                _hasLoadedProfile.value = true
+            }
+        }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             Log.w(TAG, "Error observing current user profile", firestoreError ?: error)
+            _hasLoadedProfile.value = true
             emit(null)
         }
         .stateIn(
@@ -200,8 +210,8 @@ class MainMessagingViewModel(
     private val _isUploadingPhoto = MutableStateFlow(false)
     val isUploadingPhoto: StateFlow<Boolean> = _isUploadingPhoto.asStateFlow()
 
-    private val _syncedContactHashes = MutableStateFlow<Set<String>>(emptySet())
-    val syncedContactHashes: StateFlow<Set<String>> = _syncedContactHashes.asStateFlow()
+    private val _matchedContactUserIds = MutableStateFlow<Set<String>>(emptySet())
+    val matchedContactUserIds: StateFlow<Set<String>> = _matchedContactUserIds.asStateFlow()
 
     private val _localContactNamesByHash = MutableStateFlow<Map<String, String>>(emptyMap())
     val localContactNamesByHash: StateFlow<Map<String, String>> = _localContactNamesByHash.asStateFlow()
@@ -211,15 +221,19 @@ class MainMessagingViewModel(
 
     init {
         viewModelScope.launch {
-            val firebaseUser = Firebase.auth.currentUser
-            if (firebaseUser != null && firebaseUser.uid == currentUserId) {
-                repository.syncCurrentUserProfile(
-                    firebaseUser = firebaseUser,
-                    e2eePublicKey = localE2eePublicKey
-                ).onFailure { err ->
-                    Log.w(TAG, "Failed to sync user profile", err)
-                    _actionMessage.value = err.localizedMessage ?: "Failed to sync profile"
+            try {
+                val firebaseUser = Firebase.auth.currentUser
+                if (firebaseUser != null && firebaseUser.uid == currentUserId) {
+                    repository.syncCurrentUserProfile(
+                        firebaseUser = firebaseUser,
+                        e2eePublicKey = localE2eePublicKey
+                    ).onFailure { err ->
+                        Log.w(TAG, "Failed to sync user profile", err)
+                        _actionMessage.value = err.localizedMessage ?: "Failed to sync profile"
+                    }
                 }
+            } finally {
+                _hasLoadedProfile.value = true
             }
         }
     }
@@ -228,26 +242,41 @@ class MainMessagingViewModel(
         viewModelScope.launch {
             if (!DeviceContactsManager.hasContactsPermission(context)) return@launch
             _isSyncingContacts.value = true
-            val contactMap = DeviceContactsManager.readHashedDeviceContacts(context)
-            val hashToName = contactMap.mapValues { it.value.displayName }
-            _localContactNamesByHash.value = hashToName
-            _syncedContactHashes.value = contactMap.keys
-            MessageNotificationCoordinator.updateLocalContactDirectory(hashToName)
+            val contactNumbers = DeviceContactsManager.readDeviceContactNumbers(context)
+            if (contactNumbers.isEmpty()) {
+                _matchedContactUserIds.value = emptySet()
+                _isSyncingContacts.value = false
+                if (showFeedback) {
+                    _actionMessage.value = "No phone contacts found to sync"
+                }
+                return@launch
+            }
 
-            repository.syncContactHashes(contactMap.keys.toList())
-                .onSuccess {
+            WhatsAppOtpClient.matchContacts(contactNumbers)
+                .onSuccess { matchedIds ->
+                    val filteredIds = matchedIds.filter { it.isNotBlank() && it != currentUserId }.toSet()
+                    _matchedContactUserIds.value = filteredIds
+                    DeviceContactsManager.saveKnownJoinedContactIds(context, currentUserId, filteredIds)
+                    if (filteredIds.isNotEmpty()) {
+                        val fetched = withContext(Dispatchers.IO) {
+                            repository.fetchUsersByIds(filteredIds.toList())
+                        }
+                        if (fetched.isNotEmpty()) {
+                            _knownProfilesMap.update { current -> current + fetched }
+                        }
+                    }
                     _isSyncingContacts.value = false
                     if (showFeedback) {
-                        _actionMessage.value = if (contactMap.isEmpty()) {
-                            "No phone contacts found to sync"
+                        _actionMessage.value = if (filteredIds.isEmpty()) {
+                            "Contacts synced — none of your contacts are on Univers Chat yet."
                         } else {
-                            "Contacts synced securely — we'll notify you when friends join Univers Chat!"
+                            "Found ${filteredIds.size} contact(s) on Univers Chat!"
                         }
                     }
                 }
                 .onFailure { err ->
                     _isSyncingContacts.value = false
-                    Log.w(TAG, "Failed to sync contact hashes", err)
+                    Log.w(TAG, "Failed to match contacts on server", err)
                     if (showFeedback) {
                         _actionMessage.value = err.localizedMessage ?: "Failed to sync contacts"
                     }

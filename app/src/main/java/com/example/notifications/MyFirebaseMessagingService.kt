@@ -7,6 +7,7 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.example.FirebaseBootstrap
 import com.example.data.model.Conversation
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -218,16 +219,20 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
             runCatching {
                 db.collection("users")
                     .document(userId)
-                    .update(
+                    .collection("private")
+                    .document("settings")
+                    .set(
                         mapOf(
+                            "userId" to userId,
                             "fcmTokens" to FieldValue.arrayUnion(token),
                             "updatedAt" to FieldValue.serverTimestamp()
-                        )
+                        ),
+                        SetOptions.merge()
                     )
                     .await()
-                Log.d(TAG, "Saved FCM token to users/$userId")
+                Log.d(TAG, "Saved FCM token to users/$userId/private/settings")
             }.onFailure { err ->
-                Log.e(TAG, "Failed saving FCM token to users/$userId: ${err.message}", err)
+                Log.e(TAG, "Failed saving FCM token to users/$userId/private/settings: ${err.message}", err)
             }
         }
     }

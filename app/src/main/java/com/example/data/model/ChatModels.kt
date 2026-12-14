@@ -26,7 +26,6 @@ data class PrivateUser(
     val readReceiptsEnabled: Boolean? = null,
     val notificationsEnabled: Boolean? = null,
     val blockedUserIds: List<String>? = null,
-    val phoneHash: String? = null,
     val contactHashes: List<String>? = null,
     val fcmTokens: List<String>? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -44,7 +43,6 @@ data class UserProfile(
     val bio: String? = null,
     val photoUrl: String? = null,
     val statusVibe: String? = null,
-    val phoneHash: String? = null,
     val e2eeIdentityKey: String? = null,
     @get:PropertyName("isOnline") @field:PropertyName("isOnline")
     val isOnline: Boolean? = null,

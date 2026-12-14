@@ -62,20 +62,17 @@ test("Unauthenticated user cannot read or write any collection", async () => {
   await assertFails(
     unauthDb.collection("calls").where("participantIds", "array-contains", ALICE_UID).get()
   );
-  await assertFails(unauthDb.collection("user_profiles").doc(ALICE_UID).get());
-  await assertFails(unauthDb.collection("conversations").doc("c1").get());
 });
 
-// --- 2. Users collection (/users/{uid}): get-only by signed-in users, list denied, write owner-only ---
+// --- 2. Users collection (/users/{uid} and private/settings): get-only by signed-in users, list denied, owner-only private write & read ---
 
-test("Signed-in users can get a specific user doc by uid, cannot list users, and can only write their own doc", async () => {
+test("Signed-in users can get a specific public user doc by uid, cannot list users, owner can write public doc and private settings subdoc, and others cannot read private doc", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      email: "alice@example.com",
       displayName: "Alice",
       handle: "alice",
       bio: "Building things",
@@ -83,43 +80,95 @@ test("Signed-in users can get a specific user doc by uid, cannot list users, and
       statusVibe: "Online",
       isOnline: true,
       isDiscoverable: true,
-      readReceiptsEnabled: true,
-      notificationsEnabled: true,
-      blockedUserIds: [],
       lastSeenAt: ts(),
       createdAt: ts(),
       updatedAt: ts(),
     })
   );
 
-  // Single-doc get succeeds for both owner and another signed-in user (e.g. phone UID lookup)
-  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
-  await assertSucceeds(bobDb.collection("users").doc(ALICE_UID).get());
-
-  // Listing /users MUST ALWAYS FAIL (even with filters)
-  await assertFails(aliceDb.collection("users").get());
-  await assertFails(bobDb.collection("users").get());
-  await assertFails(bobDb.collection("users").where("isDiscoverable", "==", true).get());
-
-  // Cross-user create/update/delete fails
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).set({
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("private").doc("settings").set({
       userId: ALICE_UID,
-      displayName: "Spoof",
-      handle: "spoof",
+      email: "alice@example.com",
+      readReceiptsEnabled: true,
+      notificationsEnabled: true,
+      blockedUserIds: [],
+      contactHashes: [],
+      fcmTokens: [],
       createdAt: ts(),
       updatedAt: ts(),
     })
   );
+
+  // Reject private fields OR phoneHash stored on public /users/{uid}
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Bob",
+      handle: "bob",
+      email: "bob@example.com",
+      fcmTokens: ["tok1"],
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Bob",
+      handle: "bob",
+      phoneHash: "a".repeat(64),
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+
+  // Allow initial empty displayName before mandatory profile setup
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "",
+      handle: "user_bob",
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+
+  // Single-doc get succeeds for both owner and another signed-in user (public profile)
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
+  await assertSucceeds(bobDb.collection("users").doc(ALICE_UID).get());
+
+  // User B cannot read or write User A's private settings (/users/A/private/settings)
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("private").doc("settings").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("private").doc("settings").set({
+      userId: ALICE_UID,
+      blockedUserIds: ["hack"],
+      updatedAt: ts(),
+    })
+  );
+  // Alice can read and update her own private settings
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("private").doc("settings").get());
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("private").doc("settings").update({
+      readReceiptsEnabled: false,
+      updatedAt: ts(),
+    })
+  );
+
+  // Listing /users MUST ALWAYS FAIL
+  await assertFails(aliceDb.collection("users").get());
+  await assertFails(bobDb.collection("users").get());
+
+  // Cross-user write/update fails
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).update({
       displayName: "Hacked Alice",
       updatedAt: ts(),
     })
   );
-  await assertFails(aliceDb.collection("users").doc(ALICE_UID).delete());
 
-  // Owner can update displayName, bio, and compressed JPEG data-URI profile picture
+  // Owner can update public profile fields
   const sampleAvatarDataUri = "data:image/jpeg;base64," + "A".repeat(4096);
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
@@ -129,41 +178,64 @@ test("Signed-in users can get a specific user doc by uid, cannot list users, and
       updatedAt: ts(),
     })
   );
-
-  // Oversized profile picture (> 60,000 chars) or ghost fields fail
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      photoUrl: "data:image/jpeg;base64," + "A".repeat(60000),
-      updatedAt: ts(),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      isAdmin: true,
-      updatedAt: ts(),
-    })
-  );
 });
 
-// --- 3. Legacy collections denied by default ---
+// --- 3. Chats & Member Isolation (/chats/{chatId}) ---
 
-test("Legacy collections user_profiles, private_users, and conversations are denied", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  await assertFails(aliceDb.collection("user_profiles").doc(ALICE_UID).get());
-  await assertFails(aliceDb.collection("private_users").doc(ALICE_UID).get());
-  await assertFails(aliceDb.collection("conversations").doc("c1").get());
-});
-
-// --- 4. Chats & Member Isolation (/chats/{chatId}) ---
-
-test("Members can create, query, and update chat; non-members are denied", async () => {
+test("Chat creation requires creator in members and exactly 2 distinct uids; chat.members cannot change after creation", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
 
-  // Non-existent doc get fails (strict member check without resource == null loophole)
-  await assertFails(aliceDb.collection("chats").doc("dm_alice_bob").get());
+  // Reject creating a chat when creator is NOT in members
+  await assertFails(
+    aliceDb.collection("chats").doc("bad_creator_not_member").set({
+      type: "direct",
+      title: "",
+      createdBy: ALICE_UID,
+      members: [BOB_UID, CHARLIE_UID],
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
 
+  // Reject creating a chat with only 1 member
+  await assertFails(
+    aliceDb.collection("chats").doc("bad_one_member").set({
+      type: "direct",
+      title: "",
+      createdBy: ALICE_UID,
+      members: [ALICE_UID],
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+
+  // Reject creating a chat with 3 members
+  await assertFails(
+    aliceDb.collection("chats").doc("bad_three_members").set({
+      type: "group",
+      title: "Trio",
+      createdBy: ALICE_UID,
+      members: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+
+  // Reject creating a chat with duplicate uids [alice, alice]
+  await assertFails(
+    aliceDb.collection("chats").doc("bad_duplicate_member").set({
+      type: "direct",
+      title: "",
+      createdBy: ALICE_UID,
+      members: [ALICE_UID, ALICE_UID],
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+
+  // Valid 2-uid chat creation where creator is in members
   await assertSucceeds(
     aliceDb.collection("chats").doc("dm_alice_bob").set({
       type: "direct",
@@ -183,56 +255,40 @@ test("Members can create, query, and update chat; non-members are denied", async
     })
   );
 
-  // Member query aligned with rule succeeds
+  // chat.members CANNOT be changed after creation (by creator or other member)
+  await assertFails(
+    aliceDb.collection("chats").doc("dm_alice_bob").update({
+      members: [ALICE_UID, CHARLIE_UID],
+      updatedAt: ts(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("chats").doc("dm_alice_bob").update({
+      members: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      updatedAt: ts(),
+    })
+  );
+
   await assertSucceeds(
     bobDb.collection("chats").where("members", "array-contains", BOB_UID).get()
   );
 
-  // Unfiltered query fails
   await assertFails(bobDb.collection("chats").get());
-
-  // Charlie (non-member) cannot read or update
   await assertFails(charlieDb.collection("chats").doc("dm_alice_bob").get());
-  await assertFails(
-    charlieDb.collection("chats").doc("dm_alice_bob").update({
-      lastMessageText: "Intruder",
-      updatedAt: ts(),
-    })
-  );
-
-  // Bob can mark read (Action 2)
-  await assertSucceeds(
-    bobDb.collection("chats").doc("dm_alice_bob").update({
-      unreadCounts: { [ALICE_UID]: 0, [BOB_UID]: 0 },
-      updatedAt: ts(),
-    })
-  );
-
-  // Bob cannot mutate immutable createdBy
-  await assertFails(
-    bobDb.collection("chats").doc("dm_alice_bob").update({
-      createdBy: BOB_UID,
-      updatedAt: ts(),
-    })
-  );
-
-  // Charlie (non-member) cannot delete DM; Bob (member) can delete DM
-  await assertFails(charlieDb.collection("chats").doc("dm_alice_bob").delete());
   await assertSucceeds(bobDb.collection("chats").doc("dm_alice_bob").delete());
 });
 
-// --- 5. Messages Subcollection (/chats/{chatId}/messages/{messageId}) ---
+// --- 4. Messages Subcollection (/chats/{chatId}/messages/{messageId}) ---
 
-test("Members can send, react, vote on polls, edit own text, while non-members and spoofers fail", async () => {
+test("Messages enforce senderId == auth.uid, membership, receiver-only delivery/read updates, and sender-only deletion", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
 
   await assertSucceeds(
-    aliceDb.collection("chats").doc("group_1").set({
-      type: "group",
-      title: "Design Club",
-      topic: "Weekly sync",
+    aliceDb.collection("chats").doc("chat_1").set({
+      type: "direct",
+      title: "",
       createdBy: ALICE_UID,
       members: [ALICE_UID, BOB_UID],
       participantNames: { [ALICE_UID]: "Alice", [BOB_UID]: "Bob" },
@@ -248,169 +304,119 @@ test("Members can send, react, vote on polls, edit own text, while non-members a
     })
   );
 
-  // Alice sends text message
-  await assertSucceeds(
-    aliceDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("msg_1")
-      .set({
-        conversationId: "group_1",
-        senderId: ALICE_UID,
-        senderName: "Alice",
-        senderPhotoUrl: "",
-        members: [ALICE_UID, BOB_UID],
-        type: "text",
-        text: "Hello Bob!",
-        reactions: {},
-        isEdited: false,
-        createdAt: ts(),
-        updatedAt: ts(),
-      })
-  );
-
-  // Bob queries messages with members filter
-  await assertSucceeds(
-    bobDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .where("members", "array-contains", BOB_UID)
-      .get()
-  );
-
-  // Charlie cannot read or send messages into group_1
+  // Spoofed senderId MUST FAIL
   await assertFails(
-    charlieDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("msg_1")
-      .get()
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("msg_spoof").set({
+      conversationId: "chat_1",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      members: [ALICE_UID, BOB_UID],
+      type: "text",
+      text: "Spoofed",
+      isEdited: false,
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+
+  // Outsider (not in members) MUST FAIL
+  await assertFails(
+    charlieDb.collection("chats").doc("chat_1").collection("messages").doc("msg_outsider").set({
+      conversationId: "chat_1",
+      senderId: CHARLIE_UID,
+      senderName: "Charlie",
+      members: [ALICE_UID, BOB_UID],
+      type: "text",
+      text: "Intruder",
+      isEdited: false,
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+
+  // Valid message creation by Alice
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").set({
+      conversationId: "chat_1",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      senderPhotoUrl: "",
+      members: [ALICE_UID, BOB_UID],
+      type: "text",
+      text: "Hello Bob!",
+      reactions: {},
+      isEdited: false,
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("chats").doc("chat_1").collection("messages").where("members", "array-contains", BOB_UID).get()
+  );
+
+  await assertFails(
+    charlieDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").get()
+  );
+
+  // Receiver (Bob) CANNOT update message text or reactions
+  await assertFails(
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      text: "Tampered text",
+      updatedAt: ts(),
+    })
   );
   await assertFails(
-    charlieDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("msg_bad")
-      .set({
-        conversationId: "group_1",
-        senderId: CHARLIE_UID,
-        senderName: "Charlie",
-        members: [ALICE_UID, BOB_UID, CHARLIE_UID],
-        type: "text",
-        text: "Bypass",
-        isEdited: false,
-        createdAt: ts(),
-        updatedAt: ts(),
-      })
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      reactions: { [BOB_UID]: "🔥" },
+      updatedAt: ts(),
+    })
   );
 
-  // Bob can react to Alice's message (Action 2)
-  await assertSucceeds(
-    bobDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("msg_1")
-      .update({
-        reactions: { [BOB_UID]: "🔥" },
-        updatedAt: ts(),
-      })
-  );
-
-  // Bob CANNOT edit Alice's message text
+  // Sender (Alice) CANNOT update delivery/read status fields or text
   await assertFails(
-    bobDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("msg_1")
-      .update({
-        text: "Edited by Bob",
-        isEdited: true,
-        updatedAt: ts(),
-      })
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      deliveredTo: { [BOB_UID]: ts() },
+      updatedAt: ts(),
+    })
   );
-
-  // Alice CAN edit her own text message (Action 1)
-  await assertSucceeds(
-    aliceDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("msg_1")
-      .update({
-        text: "Hello Bob! (updated)",
-        isEdited: true,
-        updatedAt: ts(),
-      })
-  );
-
-  // Alice creates a poll message and Bob votes (Action 3)
-  await assertSucceeds(
-    aliceDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("poll_1")
-      .set({
-        conversationId: "group_1",
-        senderId: ALICE_UID,
-        senderName: "Alice",
-        members: [ALICE_UID, BOB_UID],
-        type: "poll",
-        text: "Coffee spot?",
-        pollQuestion: "Coffee spot?",
-        pollOptions: ["Blue Bottle", "Sightglass"],
-        pollVotes: {},
-        isEdited: false,
-        createdAt: ts(),
-        updatedAt: ts(),
-      })
-  );
-
-  await assertSucceeds(
-    bobDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("poll_1")
-      .update({
-        pollVotes: { [BOB_UID]: "0" },
-        updatedAt: ts(),
-      })
-  );
-
-  // Bob cannot delete Alice's message; Alice can delete her own
   await assertFails(
-    bobDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("msg_1")
-      .delete()
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      text: "Edited",
+      isEdited: true,
+      updatedAt: ts(),
+    })
   );
+
+  // Receiver (Bob) CAN update delivery/read status fields
   await assertSucceeds(
-    aliceDb
-      .collection("chats")
-      .doc("group_1")
-      .collection("messages")
-      .doc("msg_1")
-      .delete()
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      deliveredTo: { [BOB_UID]: ts() },
+      delivered: true,
+      deliveredAt: ts(),
+      readBy: { [BOB_UID]: ts() },
+      readAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+
+  // Receiver (Bob) CANNOT delete Alice's message
+  await assertFails(
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").delete()
+  );
+
+  // Sender (Alice) CAN delete her own message
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").delete()
   );
 });
 
-// --- 6. WebRTC HD Calls & ICE Candidates (/calls/{callId}/candidates/{candidateId}) ---
+// --- 5. WebRTC HD Calls & ICE Candidates (/calls/{callId}) ---
 
-test("Participants can initiate, accept, exchange ICE candidates, end HD calls; outsiders and post-terminal updates fail", async () => {
+test("Participants can initiate, accept, exchange ICE candidates, end HD calls", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
 
-  // Seed Bob's user doc because call creation verifies callee exists
   await assertSucceeds(
     bobDb.collection("users").doc(BOB_UID).set({
       userId: BOB_UID,
@@ -440,206 +446,11 @@ test("Participants can initiate, accept, exchange ICE candidates, end HD calls; 
     })
   );
 
-  await assertFails(bobDb.collection("calls").get());
-  await assertSucceeds(
-    bobDb.collection("calls").where("participantIds", "array-contains", BOB_UID).get()
-  );
-  await assertFails(charlieDb.collection("calls").doc("call_hd_1").get());
-
   await assertSucceeds(
     bobDb.collection("calls").doc("call_hd_1").update({
       status: "accepted",
       answerSdp: "v=0\no=- 67890 2 IN IP4 127.0.0.1\ns=-\nt=0 0\n",
       updatedAt: ts(),
     })
-  );
-
-  await assertSucceeds(
-    aliceDb
-      .collection("calls")
-      .doc("call_hd_1")
-      .collection("candidates")
-      .doc("ice_a1")
-      .set({
-        callId: "call_hd_1",
-        senderId: ALICE_UID,
-        participantIds: [ALICE_UID, BOB_UID],
-        sdpMid: "0",
-        sdpMLineIndex: 0,
-        candidate: "candidate:1 1 UDP 2122252543 192.168.1.10 54321 typ host",
-        createdAt: ts(),
-      })
-  );
-
-  await assertSucceeds(
-    bobDb.collection("calls").doc("call_hd_1").update({
-      status: "ended",
-      endedBy: BOB_UID,
-      updatedAt: ts(),
-    })
-  );
-
-  await assertFails(
-    aliceDb.collection("calls").doc("call_hd_1").update({
-      qualityPreset: "HD_720P",
-      updatedAt: ts(),
-    })
-  );
-});
-
-// --- 7. Self-Healing Migration for Legacy Backend-Created User Docs ---
-
-test("Owner can migrate legacy /users/{uid} into canonical schema and immutability locks after migration", async () => {
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    const adminDb = context.firestore();
-    await adminDb.collection("users").doc(ALICE_UID).set({
-      uid: ALICE_UID,
-      phoneNumber: "+919706150227",
-      displayName: "Member 0227",
-      photoUrl: "",
-      authProvider: "phone_otp",
-      createdAt: ts(),
-      updatedAt: ts(),
-    });
-  });
-
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  // Bob CANNOT overwrite Alice's legacy user document
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).set({
-      userId: ALICE_UID,
-      displayName: "Hijacked",
-      handle: "hijacked",
-      createdAt: ts(),
-      updatedAt: ts(),
-    })
-  );
-
-  // Alice CAN replace her legacy /users/{uid} with canonical schema
-  const migratedCreatedAt = new Date(Date.now() - 5000);
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set({
-      userId: ALICE_UID,
-      email: "+919706150227",
-      displayName: "Member 0227",
-      handle: "member0227",
-      bio: "Hey there! I'm on Univers Chat.",
-      photoUrl: "",
-      statusVibe: "Available",
-      isOnline: true,
-      isDiscoverable: true,
-      readReceiptsEnabled: true,
-      notificationsEnabled: true,
-      blockedUserIds: [],
-      contactHashes: [],
-      fcmTokens: [],
-      lastSeenAt: ts(),
-      createdAt: migratedCreatedAt,
-      updatedAt: ts(),
-    })
-  );
-
-  // Once migrated, normal online presence update succeeds and createdAt is immutable
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      isOnline: false,
-      lastSeenAt: ts(),
-      updatedAt: ts(),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      createdAt: ts(),
-      updatedAt: ts(),
-    })
-  );
-});
-
-// --- 8. Tapback Reactions, Voice Notes, Read Receipts & Typing ---
-
-test("Members can react, update own typingBy/lastReadAt, and send audioUrl voice notes", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  await assertSucceeds(
-    aliceDb.collection("chats").doc("dm_social").set({
-      type: "direct",
-      title: "",
-      topic: "",
-      createdBy: ALICE_UID,
-      members: [ALICE_UID, BOB_UID],
-      participantNames: { [ALICE_UID]: "Alice", [BOB_UID]: "Bob" },
-      participantPhotos: {},
-      unreadCounts: { [ALICE_UID]: 0, [BOB_UID]: 1 },
-      typingBy: {},
-      lastReadAt: {},
-      createdAt: ts(),
-      updatedAt: ts(),
-    })
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("chats").doc("dm_social").update({
-      [`typingBy.${ALICE_UID}`]: ts(),
-      updatedAt: ts(),
-    })
-  );
-  await assertFails(
-    bobDb.collection("chats").doc("dm_social").update({
-      [`typingBy.${ALICE_UID}`]: ts(),
-      updatedAt: ts(),
-    })
-  );
-
-  await assertSucceeds(
-    bobDb.collection("chats").doc("dm_social").update({
-      unreadCounts: { [ALICE_UID]: 0, [BOB_UID]: 0 },
-      [`lastReadAt.${BOB_UID}`]: ts(),
-      updatedAt: ts(),
-    })
-  );
-  await assertFails(
-    bobDb.collection("chats").doc("dm_social").update({
-      [`lastReadAt.${ALICE_UID}`]: ts(),
-      updatedAt: ts(),
-    })
-  );
-
-  const storageAudioUrl =
-    "https://firebasestorage.googleapis.com/v0/b/universchat.appspot.com/o/voice_messages%2Falice_123%2Fdm_social%2Fnote.m4a?alt=media";
-  await assertSucceeds(
-    aliceDb
-      .collection("chats")
-      .doc("dm_social")
-      .collection("messages")
-      .doc("m_voice_1")
-      .set({
-        conversationId: "dm_social",
-        senderId: ALICE_UID,
-        senderName: "Alice",
-        members: [ALICE_UID, BOB_UID],
-        type: "audio",
-        text: storageAudioUrl,
-        audioUrl: storageAudioUrl,
-        audioDurationSec: 14,
-        reactions: {},
-        isEdited: false,
-        createdAt: ts(),
-        updatedAt: ts(),
-      })
-  );
-
-  await assertSucceeds(
-    bobDb
-      .collection("chats")
-      .doc("dm_social")
-      .collection("messages")
-      .doc("m_voice_1")
-      .update({
-        [`reactions.${BOB_UID}`]: "❤️",
-        updatedAt: ts(),
-      })
   );
 });

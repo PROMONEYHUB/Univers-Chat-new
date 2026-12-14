@@ -129,8 +129,7 @@ class MainActivityStartupTest {
                             isServerWakingUp = false,
                             errorMessage = null,
                             onChangeNumber = {},
-                            onResend = {},
-                            onDemoLogin = {}
+                            onResend = {}
                         )
                     }
                 }

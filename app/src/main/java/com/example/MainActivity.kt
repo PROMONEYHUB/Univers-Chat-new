@@ -160,6 +160,7 @@ import com.example.ui.screens.NotificationHealthCheckScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.PeopleScreen
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.ProfileSetupScreen
 import com.example.ui.screens.TelegramDrawerContent
 import com.example.ui.screens.UserProfileDetailScreen
 import com.example.ui.theme.AppTheme
@@ -440,6 +441,7 @@ private fun AuthenticatedShell(
     )
 
     val currentUserProfile by mainViewModel.currentUserProfile.collectAsStateWithLifecycle()
+    val hasLoadedProfile by mainViewModel.hasLoadedProfile.collectAsStateWithLifecycle()
     val privateUser by mainViewModel.privateUser.collectAsStateWithLifecycle()
     val blockedUserIds by mainViewModel.blockedUserIds.collectAsStateWithLifecycle()
     val callHistory by mainViewModel.callHistory.collectAsStateWithLifecycle()
@@ -451,7 +453,7 @@ private fun AuthenticatedShell(
     val actionMessage by mainViewModel.actionMessage.collectAsStateWithLifecycle()
     val isBusy by mainViewModel.isBusy.collectAsStateWithLifecycle()
     val isUploadingPhoto by mainViewModel.isUploadingPhoto.collectAsStateWithLifecycle()
-    val syncedContactHashes by mainViewModel.syncedContactHashes.collectAsStateWithLifecycle()
+    val serverMatchedContactIds by mainViewModel.matchedContactUserIds.collectAsStateWithLifecycle()
     val localContactNamesByHash by mainViewModel.localContactNamesByHash.collectAsStateWithLifecycle()
     val isSyncingContacts by mainViewModel.isSyncingContacts.collectAsStateWithLifecycle()
     val incomingCall by callViewModel.incomingCall.collectAsStateWithLifecycle()
@@ -524,7 +526,10 @@ private fun AuthenticatedShell(
         }
     }
 
-    LaunchedEffect(currentUserId, hasContactsPermission) {
+    val needsProfileSetup = hasLoadedProfile && currentUserProfile?.displayName?.trim().isNullOrEmpty()
+
+    LaunchedEffect(currentUserId, hasContactsPermission, needsProfileSetup) {
+        if (needsProfileSetup) return@LaunchedEffect
         if (hasContactsPermission) {
             mainViewModel.syncDeviceContacts(context, showFeedback = false)
         } else if (!DeviceContactsManager.hasSeenContactsPrompt(context, currentUserId)) {
@@ -699,26 +704,10 @@ private fun AuthenticatedShell(
         allConversations.sumOf { it.unreadCountFor(currentUserId) }
     }
     val allPeople = (peopleState as? UiState.Success)?.data.orEmpty()
-    val allContactHashes = remember(syncedContactHashes, privateUser?.contactHashes) {
-        syncedContactHashes + privateUser?.contactHashes.orEmpty()
-    }
-    val matchedContactUserIds = remember(allPeople, allContactHashes, currentUserId, blockedUserIds) {
-        if (allContactHashes.isEmpty()) {
-            emptySet()
-        } else {
-            allPeople
-                .filter {
-                    val uid = it.userId.orEmpty()
-                    val hash = it.phoneHash.orEmpty()
-                    uid.isNotBlank() &&
-                        uid != currentUserId &&
-                        uid !in blockedUserIds &&
-                        hash.isNotBlank() &&
-                        hash in allContactHashes
-                }
-                .mapNotNull { it.userId?.takeIf(String::isNotBlank) }
-                .toSet()
-        }
+    val matchedContactUserIds = remember(serverMatchedContactIds, currentUserId, blockedUserIds) {
+        serverMatchedContactIds
+            .filter { it.isNotBlank() && it != currentUserId && it !in blockedUserIds }
+            .toSet()
     }
     val readReceiptsEnabled = privateUser?.readReceiptsEnabled ?: true
     val pendingDeepLinkId by MessageNotificationCoordinator.pendingDeepLinkConversationId.collectAsStateWithLifecycle()
@@ -738,6 +727,34 @@ private fun AuthenticatedShell(
     val glassTokens = LocalGlassTokens.current
 
     LiquidGlassScreenHost(modifier = Modifier.fillMaxSize()) {
+        if (!hasLoadedProfile) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = glassTokens.accentCyan,
+                    strokeWidth = 3.dp
+                )
+            }
+        } else if (needsProfileSetup) {
+            ProfileSetupScreen(
+                isBusy = isBusy,
+                errorMessage = actionMessage?.takeUnless { it == "Profile updated" },
+                onSubmitName = { cleanName ->
+                    val existing = currentUserProfile
+                    mainViewModel.saveProfile(
+                        displayName = cleanName,
+                        handle = existing?.handle.orEmpty(),
+                        bio = existing?.bio ?: "Hey there! I'm on Univers Chat.",
+                        statusVibe = existing?.statusVibe ?: "Available",
+                        isOnline = existing?.isOnline ?: true,
+                        isDiscoverable = existing?.isDiscoverable ?: true
+                    )
+                },
+                onSignOut = performSignOut
+            )
+        } else {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isExpanded = maxWidth >= 840.dp
             val isMedium = maxWidth >= 600.dp && !isExpanded
@@ -1687,7 +1704,7 @@ private fun AuthenticatedShell(
             )
         }
 
-        if (showContactsPromptDialog) {
+        if (showContactsPromptDialog && !needsProfileSetup) {
             ContactsPermissionPromptDialog(
                 onAllowContacts = {
                     showContactsPromptDialog = false
@@ -1699,6 +1716,7 @@ private fun AuthenticatedShell(
                     DeviceContactsManager.markContactsPromptSeen(context, currentUserId)
                 }
             )
+        }
         }
         }
     }
