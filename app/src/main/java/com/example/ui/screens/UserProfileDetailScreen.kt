@@ -88,7 +88,6 @@ import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
-import com.example.ui.components.verticalFadingEdge
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.TelegramGreen
 
@@ -181,7 +180,6 @@ fun UserProfileDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding()
-                .verticalFadingEdge(topFadeHeight = 10.dp, bottomFadeHeight = 24.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)

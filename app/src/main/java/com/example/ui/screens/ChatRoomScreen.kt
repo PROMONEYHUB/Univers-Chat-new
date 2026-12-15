@@ -81,6 +81,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -129,7 +130,6 @@ import com.example.ui.components.isSameCalendarDay
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.components.sharedChatAvatar
 import com.example.ui.components.sharedChatTitle
-import com.example.ui.components.verticalFadingEdge
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
 import com.example.ui.theme.LocalUniversAccent
@@ -138,6 +138,9 @@ import com.example.ui.viewmodel.ChatRoomViewModel
 import com.example.ui.viewmodel.VoiceUploadState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -209,16 +212,19 @@ fun ChatRoomScreen(
 
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
     val voicePlayer = remember(context) { VoiceNotePlayer(context) }
-    val voicePlaybackState by voicePlayer.state.collectAsStateWithLifecycle()
     var isRecordingAudio by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var recordingAmplitude by remember { mutableFloatStateOf(0.18f) }
 
-    LaunchedEffect(voicePlaybackState.errorMessage) {
-        val err = voicePlaybackState.errorMessage
-        if (!err.isNullOrBlank()) {
-            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
-        }
+    LaunchedEffect(voicePlayer) {
+        voicePlayer.state
+            .map { it.errorMessage }
+            .distinctUntilChanged()
+            .collect { err ->
+                if (!err.isNullOrBlank()) {
+                    Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                }
+            }
     }
 
     DisposableEffect(viewModel.conversationId) {
@@ -380,9 +386,11 @@ fun ChatRoomScreen(
     var hasCompletedInitialScroll by remember(viewModel.conversationId) { mutableStateOf(false) }
     val initialMessageKeys = remember(viewModel.conversationId) { mutableSetOf<String>() }
     var hasCapturedInitialKeys by remember(viewModel.conversationId) { mutableStateOf(false) }
-    if (!hasCapturedInitialKeys && messagesState is UiState.Success) {
-        preparedRows.forEach { initialMessageKeys.add(it.key) }
-        hasCapturedInitialKeys = true
+    LaunchedEffect(messagesState is UiState.Success, preparedRows) {
+        if (!hasCapturedInitialKeys && messagesState is UiState.Success) {
+            preparedRows.forEach { initialMessageKeys.add(it.key) }
+            hasCapturedInitialKeys = true
+        }
     }
     val shouldLoadMore by remember(preparedRows.size, hasMoreMessages) {
         derivedStateOf {
@@ -549,63 +557,8 @@ fun ChatRoomScreen(
     } else {
         conversation?.displayTitleFor(viewModel.currentUserId) ?: "Chat"
     }
-    var typingClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val isOtherOnline = !isGroup && !isSelfChat && !isOtherBlocked && otherProfile?.isCurrentlyOnline(typingClockMs) == true
-    LaunchedEffect(conversation?.typingBy, viewModel.currentUserId) {
-        val hasOthersTyping = conversation?.typingBy?.any { it.key != viewModel.currentUserId } == true
-        typingClockMs = System.currentTimeMillis()
-        while (hasOthersTyping) {
-            delay(1500L)
-            typingClockMs = System.currentTimeMillis()
-        }
-    }
     LaunchedEffect(isOtherBlocked) {
         if (isOtherBlocked) viewModel.clearTypingStatus()
-    }
-
-    val activeTypingIds = remember(conversation?.typingBy, blockedUserIds, typingClockMs) {
-        conversation?.activeTypingUserIds(
-            currentUserId = viewModel.currentUserId,
-            blockedUserIds = blockedUserIds,
-            nowMillis = typingClockMs
-        ).orEmpty()
-    }
-    val activeTypingNames = remember(activeTypingIds, peopleMap, conversation?.participantNames) {
-        activeTypingIds.map { uid ->
-            (peopleMap[uid]?.displayName ?: conversation?.participantNames?.get(uid) ?: "Someone")
-                .substringBefore(" ")
-                .ifBlank { "Someone" }
-        }
-    }
-    val typingLeadPhoto = remember(activeTypingIds, peopleMap, conversation?.participantPhotos) {
-        activeTypingIds.firstOrNull()?.let { uid ->
-            peopleMap[uid]?.photoUrl ?: conversation?.participantPhotos?.get(uid)
-        }
-    }
-    val typingHeaderSubtitle = remember(activeTypingNames, isGroup) {
-        when {
-            activeTypingNames.isEmpty() -> null
-            !isGroup -> "typing..."
-            activeTypingNames.size == 1 -> "${activeTypingNames[0]} is typing..."
-            activeTypingNames.size == 2 -> "${activeTypingNames[0]} and ${activeTypingNames[1]} are typing..."
-            else -> "${activeTypingNames[0]}, ${activeTypingNames[1]} +${activeTypingNames.size - 2} typing..."
-        }
-    }
-
-    val subtitle = when {
-        conversation == null -> "connecting..."
-        isOtherBlocked -> "blocked"
-        typingHeaderSubtitle != null -> typingHeaderSubtitle
-        isSelfChat -> "personal notes"
-        isGroup -> {
-            val base = "${conversation.members.orEmpty().size} members"
-            val topicText = conversation.topic.orEmpty()
-            if (topicText.isNotBlank()) "$base, $topicText" else base
-        }
-        otherProfile != null -> {
-            otherProfile.formatLastSeenText(typingClockMs)
-        }
-        else -> "last seen recently"
     }
 
     val triggerCall: (Boolean) -> Unit = { isVideo ->
@@ -653,24 +606,21 @@ fun ChatRoomScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             ) {
-                // Floating Liquid Glass top bar
-                GlassSurface(
-                    shape = RoundedCornerShape(28.dp),
-                    blurRadius = 20.dp,
-                    shadowElevation = 12.dp,
-                    contentPadding = PaddingValues(
-                        start = if (showBackButton) 4.dp else 14.dp,
-                        end = 8.dp,
-                        top = 6.dp,
-                        bottom = 6.dp
-                    ),
+                val topBarBg = if (tokens.isDark) Color(0xFF0D1017) else Color(0xFFFFFFFF)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(topBarBg)
                         .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(58.dp)
+                            .padding(
+                                start = if (showBackButton) 4.dp else 14.dp,
+                                end = 4.dp
+                            ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (showBackButton) {
@@ -691,101 +641,56 @@ fun ChatRoomScreen(
                             }
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable(enabled = conversation != null) {
-                                    haptics.lightTap()
-                                    when {
-                                        isGroup -> showGroupInfoDialog = true
-                                        !isSelfChat && otherId != null && onOpenUserProfile != null -> onOpenUserProfile(otherId)
-                                        else -> showDirectInfoDialog = true
-                                    }
+                        ChatRoomHeaderIdentityRow(
+                            conversationId = viewModel.conversationId,
+                            currentUserId = viewModel.currentUserId,
+                            title = title,
+                            headerTextColor = headerTextColor,
+                            conversation = conversation,
+                            otherId = otherId,
+                            otherProfile = otherProfile,
+                            peopleMap = peopleMap,
+                            blockedUserIds = blockedUserIds,
+                            isGroup = isGroup,
+                            isSelfChat = isSelfChat,
+                            isOtherBlocked = isOtherBlocked,
+                            isConnectingColdStart = isConnectingColdStart,
+                            onClick = {
+                                haptics.lightTap()
+                                when {
+                                    isGroup -> showGroupInfoDialog = true
+                                    !isSelfChat && otherId != null && onOpenUserProfile != null -> onOpenUserProfile(otherId)
+                                    else -> showDirectInfoDialog = true
                                 }
-                                .padding(vertical = 2.dp, horizontal = 2.dp)
-                        ) {
-                            Box(modifier = Modifier.sharedChatAvatar(viewModel.conversationId)) {
-                                UserAvatar(
-                                    name = title,
-                                    photoUrl = if (isGroup || isSelfChat) null else (otherProfile?.photoUrl ?: conversation?.participantPhotos?.get(otherId)),
-                                    size = 44.dp,
-                                    isGroup = isGroup,
-                                    isSavedMessages = isSelfChat,
-                                    showPresence = !isGroup && !isSelfChat && otherProfile != null,
-                                    isOnline = isOtherOnline,
-                                    showGlassRing = true
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = headerTextColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.sharedChatTitle(viewModel.conversationId)
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = when {
-                                        isConnectingColdStart -> "Connecting…"
-                                        isOtherOnline && typingHeaderSubtitle == null -> "Online"
-                                        else -> subtitle
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = when {
-                                        isConnectingColdStart -> Color(0xFFF59E0B)
-                                        typingHeaderSubtitle != null -> tokens.accentCyan
-                                        isOtherOnline -> tokens.successGreen
-                                        else -> tokens.textSecondary
-                                    },
-                                    fontWeight = if (isConnectingColdStart || typingHeaderSubtitle != null || isOtherOnline) FontWeight.Medium else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
 
                         if (canCallInThread) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            GlassSurface(
-                                shape = CircleShape,
-                                enableBlur = false,
-                                pressScale = 0.90f,
+                            IconButton(
                                 onClick = {
                                     haptics.lightTap()
                                     triggerCall(true)
                                 },
-                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(48.dp)
                                     .testTag("video_call_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Videocam,
                                     contentDescription = "Video call",
                                     tint = headerActionTint,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
 
-                            Spacer(modifier = Modifier.width(6.dp))
-
-                            GlassSurface(
-                                shape = CircleShape,
-                                enableBlur = false,
-                                pressScale = 0.90f,
+                            IconButton(
                                 onClick = {
                                     haptics.lightTap()
                                     triggerCall(false)
                                 },
-                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(48.dp)
                                     .testTag("voice_call_button")
                             ) {
                                 Icon(
@@ -804,7 +709,7 @@ fun ChatRoomScreen(
                                     showOverflowMenu = true
                                 },
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .testTag("chat_overflow_menu_button")
                             ) {
                                 Icon(
@@ -878,6 +783,10 @@ fun ChatRoomScreen(
                             }
                         }
                     }
+                    HorizontalDivider(
+                        thickness = 0.6.dp,
+                        color = tokens.borderMid
+                    )
                 }
                 AnimatedVisibility(visible = showSearchBar) {
                     ChatRoomSearchBar(
@@ -994,20 +903,13 @@ fun ChatRoomScreen(
                                     searchQuery = inChatSearchQuery
                                 )
                             } else {
-                                ChatRoomMessageList(
-                                    preparedRows = preparedRows,
-                                    listState = listState,
-                                    isGroup = isGroup,
-                                    currentUserId = viewModel.currentUserId,
-                                    voicePlaybackState = voicePlaybackState,
-                                    initialMessageKeys = initialMessageKeys,
-                                    hasCapturedInitialKeys = hasCapturedInitialKeys,
-                                    onSelectMessageForActions = { selectedMessageForActions = it },
-                                    onToggleReaction = { msg, emoji -> viewModel.toggleReaction(msg, emoji) },
-                                    onInspectReactions = { reactionDetailsMessageId = it },
-                                    onVotePoll = { msg, idx -> viewModel.votePoll(msg, idx) },
-                                    onOpenImage = { bmp, name, text -> lightboxState = Triple(bmp, name, text) },
-                                    onToggleVoicePlayback = { voiceMsg ->
+                                val onSelectMessageAction = remember { { msg: Message -> selectedMessageForActions = msg } }
+                                val onToggleMessageReaction = remember(viewModel) { { msg: Message, emoji: String -> viewModel.toggleReaction(msg, emoji) } }
+                                val onInspectMessageReactions = remember { { msgId: String -> reactionDetailsMessageId = msgId } }
+                                val onVoteMessagePoll = remember(viewModel) { { msg: Message, idx: Int -> viewModel.votePoll(msg, idx) } }
+                                val onOpenLightboxImage = remember { { bmp: Bitmap, name: String, text: String -> lightboxState = Triple(bmp, name, text) } }
+                                val onToggleVoicePlaybackAction = remember(voicePlayer) {
+                                    { voiceMsg: Message ->
                                         val remoteUrl = resolveVoiceAudioUrl(voiceMsg)
                                         val encoded = voiceMsg.audioBase64
                                         if (!remoteUrl.isNullOrBlank() || !encoded.isNullOrBlank()) {
@@ -1018,6 +920,21 @@ fun ChatRoomScreen(
                                             )
                                         }
                                     }
+                                }
+                                ChatRoomMessageList(
+                                    preparedRows = preparedRows,
+                                    listState = listState,
+                                    isGroup = isGroup,
+                                    currentUserId = viewModel.currentUserId,
+                                    voicePlaybackStateFlow = voicePlayer.state,
+                                    initialMessageKeys = initialMessageKeys,
+                                    hasCapturedInitialKeys = hasCapturedInitialKeys,
+                                    onSelectMessageForActions = onSelectMessageAction,
+                                    onToggleReaction = onToggleMessageReaction,
+                                    onInspectReactions = onInspectMessageReactions,
+                                    onVotePoll = onVoteMessagePoll,
+                                    onOpenImage = onOpenLightboxImage,
+                                    onToggleVoicePlayback = onToggleVoicePlaybackAction
                                 )
                             }
                         }
@@ -1058,19 +975,14 @@ fun ChatRoomScreen(
                     )
                 }
 
-                AnimatedVisibility(
-                    visible = activeTypingNames.isNotEmpty() && !isOtherBlocked,
-                    enter = fadeIn(tween(160, easing = UniversMotion.FluidOutEasing)) +
-                        expandVertically(tween(200, easing = UniversMotion.FluidOutEasing)),
-                    exit = fadeOut(tween(130)) +
-                        shrinkVertically(tween(170, easing = UniversMotion.FluidOutEasing))
-                ) {
-                    TypingIndicatorBubble(
-                        typerNames = activeTypingNames,
-                        typerPhotoUrl = typingLeadPhoto,
-                        isGroup = isGroup
-                    )
-                }
+                ChatRoomTypingIndicatorHost(
+                    conversation = conversation,
+                    currentUserId = viewModel.currentUserId,
+                    blockedUserIds = blockedUserIds,
+                    peopleMap = peopleMap,
+                    isGroup = isGroup,
+                    isOtherBlocked = isOtherBlocked
+                )
 
                 val bannerTarget = editingMessage ?: replyingTo
                 AnimatedVisibility(
@@ -1495,11 +1407,16 @@ fun ChatRoomScreen(
 
     val activePeerKey = peerE2eeKey
     if (showE2eeSafetyDialog && isE2eeActive && activePeerKey != null) {
-        val localPubKey = remember(viewModel.currentUserId) {
-            E2eeKeyManager.getPublicIdentityKeyBase64(context, viewModel.currentUserId)
+        val localPubKey by produceState<String?>(
+            initialValue = null,
+            key1 = viewModel.currentUserId
+        ) {
+            value = withContext(Dispatchers.IO) {
+                E2eeKeyManager.getPublicIdentityKeyBase64(context, viewModel.currentUserId)
+            }
         }
         val safetyNumber = remember(localPubKey, activePeerKey) {
-            E2eeKeyManager.computeSafetyNumber(localPubKey, activePeerKey)
+            localPubKey?.let { E2eeKeyManager.computeSafetyNumber(it, activePeerKey) } ?: "Generating…"
         }
         AlertDialog(
             onDismissRequest = { showE2eeSafetyDialog = false },
@@ -1582,12 +1499,193 @@ private fun areClusteredMessages(first: Message?, second: Message?): Boolean {
 }
 
 @Composable
+private fun ChatRoomHeaderIdentityRow(
+    conversationId: String,
+    currentUserId: String,
+    title: String,
+    headerTextColor: Color,
+    conversation: Conversation?,
+    otherId: String?,
+    otherProfile: UserProfile?,
+    peopleMap: Map<String, UserProfile>,
+    blockedUserIds: Set<String>,
+    isGroup: Boolean,
+    isSelfChat: Boolean,
+    isOtherBlocked: Boolean,
+    isConnectingColdStart: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalGlassTokens.current
+    var typingClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(conversation?.typingBy, currentUserId) {
+        typingClockMs = System.currentTimeMillis()
+        while (true) {
+            val now = System.currentTimeMillis()
+            val hasFreshTyping = conversation?.typingBy?.any { (uid, ts) ->
+                uid != currentUserId && (now - ts.toDate().time) in -5_000L..12_000L
+            } == true
+            if (!hasFreshTyping) break
+            delay(1500L)
+            typingClockMs = System.currentTimeMillis()
+        }
+    }
+
+    val isOtherOnline = !isGroup && !isSelfChat && !isOtherBlocked && otherProfile?.isCurrentlyOnline(typingClockMs) == true
+    val activeTypingIds = remember(conversation?.typingBy, blockedUserIds, typingClockMs) {
+        conversation?.activeTypingUserIds(
+            currentUserId = currentUserId,
+            blockedUserIds = blockedUserIds,
+            nowMillis = typingClockMs
+        ).orEmpty()
+    }
+    val activeTypingNames = remember(activeTypingIds, peopleMap, conversation?.participantNames) {
+        activeTypingIds.map { uid ->
+            (peopleMap[uid]?.displayName ?: conversation?.participantNames?.get(uid) ?: "Someone")
+                .substringBefore(" ")
+                .ifBlank { "Someone" }
+        }
+    }
+    val typingHeaderSubtitle = remember(activeTypingNames, isGroup) {
+        when {
+            activeTypingNames.isEmpty() -> null
+            !isGroup -> "typing..."
+            activeTypingNames.size == 1 -> "${activeTypingNames[0]} is typing..."
+            activeTypingNames.size == 2 -> "${activeTypingNames[0]} and ${activeTypingNames[1]} are typing..."
+            else -> "${activeTypingNames[0]}, ${activeTypingNames[1]} +${activeTypingNames.size - 2} typing..."
+        }
+    }
+    val subtitle = when {
+        conversation == null -> "connecting..."
+        isOtherBlocked -> "blocked"
+        typingHeaderSubtitle != null -> typingHeaderSubtitle
+        isSelfChat -> "personal notes"
+        isGroup -> {
+            val base = "${conversation.members.orEmpty().size} members"
+            val topicText = conversation.topic.orEmpty()
+            if (topicText.isNotBlank()) "$base, $topicText" else base
+        }
+        otherProfile != null -> otherProfile.formatLastSeenText(typingClockMs)
+        else -> "last seen recently"
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = conversation != null, onClick = onClick)
+            .padding(vertical = 2.dp, horizontal = 2.dp)
+    ) {
+        Box(modifier = Modifier.sharedChatAvatar(conversationId)) {
+            UserAvatar(
+                name = title,
+                photoUrl = if (isGroup || isSelfChat) null else (otherProfile?.photoUrl ?: conversation?.participantPhotos?.get(otherId)),
+                size = 40.dp,
+                isGroup = isGroup,
+                isSavedMessages = isSelfChat,
+                showPresence = !isGroup && !isSelfChat && otherProfile != null,
+                isOnline = isOtherOnline,
+                showGlassRing = false
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = headerTextColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.sharedChatTitle(conversationId)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = when {
+                    isConnectingColdStart -> "Connecting…"
+                    isOtherOnline && typingHeaderSubtitle == null -> "Online"
+                    else -> subtitle
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = when {
+                    isConnectingColdStart -> Color(0xFFF59E0B)
+                    typingHeaderSubtitle != null -> tokens.accentCyan
+                    isOtherOnline -> tokens.successGreen
+                    else -> tokens.textSecondary
+                },
+                fontWeight = if (isConnectingColdStart || typingHeaderSubtitle != null || isOtherOnline) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatRoomTypingIndicatorHost(
+    conversation: Conversation?,
+    currentUserId: String,
+    blockedUserIds: Set<String>,
+    peopleMap: Map<String, UserProfile>,
+    isGroup: Boolean,
+    isOtherBlocked: Boolean
+) {
+    var typingClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(conversation?.typingBy, currentUserId) {
+        typingClockMs = System.currentTimeMillis()
+        while (true) {
+            val now = System.currentTimeMillis()
+            val hasFreshTyping = conversation?.typingBy?.any { (uid, ts) ->
+                uid != currentUserId && (now - ts.toDate().time) in -5_000L..12_000L
+            } == true
+            if (!hasFreshTyping) break
+            delay(1500L)
+            typingClockMs = System.currentTimeMillis()
+        }
+    }
+
+    val activeTypingIds = remember(conversation?.typingBy, blockedUserIds, typingClockMs) {
+        conversation?.activeTypingUserIds(
+            currentUserId = currentUserId,
+            blockedUserIds = blockedUserIds,
+            nowMillis = typingClockMs
+        ).orEmpty()
+    }
+    val activeTypingNames = remember(activeTypingIds, peopleMap, conversation?.participantNames) {
+        activeTypingIds.map { uid ->
+            (peopleMap[uid]?.displayName ?: conversation?.participantNames?.get(uid) ?: "Someone")
+                .substringBefore(" ")
+                .ifBlank { "Someone" }
+        }
+    }
+    val typingLeadPhoto = remember(activeTypingIds, peopleMap, conversation?.participantPhotos) {
+        activeTypingIds.firstOrNull()?.let { uid ->
+            peopleMap[uid]?.photoUrl ?: conversation?.participantPhotos?.get(uid)
+        }
+    }
+
+    AnimatedVisibility(
+        visible = activeTypingNames.isNotEmpty() && !isOtherBlocked,
+        enter = fadeIn(tween(160, easing = UniversMotion.FluidOutEasing)) +
+            expandVertically(tween(200, easing = UniversMotion.FluidOutEasing)),
+        exit = fadeOut(tween(130)) +
+            shrinkVertically(tween(170, easing = UniversMotion.FluidOutEasing))
+    ) {
+        TypingIndicatorBubble(
+            typerNames = activeTypingNames,
+            typerPhotoUrl = typingLeadPhoto,
+            isGroup = isGroup
+        )
+    }
+}
+
+@Composable
 private fun ChatRoomMessageList(
     preparedRows: List<PreparedChatRoomRow>,
     listState: LazyListState,
     isGroup: Boolean,
     currentUserId: String,
-    voicePlaybackState: VoicePlaybackState,
+    voicePlaybackStateFlow: StateFlow<VoicePlaybackState>,
     initialMessageKeys: Set<String>,
     hasCapturedInitialKeys: Boolean,
     onSelectMessageForActions: (Message) -> Unit,
@@ -1601,9 +1699,7 @@ private fun ChatRoomMessageList(
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(top = 12.dp, bottom = 14.dp),
-        modifier = modifier
-            .fillMaxSize()
-            .verticalFadingEdge(topFadeHeight = 14.dp, bottomFadeHeight = 14.dp)
+        modifier = modifier.fillMaxSize()
     ) {
         items(
             items = preparedRows,
@@ -1623,12 +1719,6 @@ private fun ChatRoomMessageList(
                     DayDividerPill(label = row.dayHeaderLabel)
                 }
 
-                val bubblePlaybackState = if (!msg.id.isNullOrBlank() && voicePlaybackState.activeMessageId == msg.id) {
-                    voicePlaybackState
-                } else {
-                    IdleVoicePlaybackState
-                }
-
                 MessageBubble(
                     message = row.displayMessage,
                     isOwnMessage = row.isOwnMessage,
@@ -1643,7 +1733,7 @@ private fun ChatRoomMessageList(
                     onInspectReactions = { onInspectReactions(msg.id.orEmpty()) },
                     onVotePoll = { optionIdx -> onVotePoll(msg, optionIdx) },
                     onOpenImage = { bmp -> onOpenImage(bmp, msg.senderName.orEmpty(), msg.text.orEmpty()) },
-                    voicePlaybackState = bubblePlaybackState,
+                    voicePlaybackStateFlow = voicePlaybackStateFlow,
                     onToggleVoicePlayback = onToggleVoicePlayback,
                     animateEntrance = shouldAnimateEntrance
                 )

@@ -17,11 +17,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.ln
 import kotlin.math.max
 
+@Immutable
 data class RecordedVoiceFile(
     val file: File,
     val durationSec: Int
@@ -152,6 +154,7 @@ class VoiceNotePlayer(context: Context) {
     private var mediaPlayer: MediaPlayer? = null
     private var tempFile: File? = null
     private var progressJob: Job? = null
+    private var prepareJob: Job? = null
 
     private val _state = MutableStateFlow(VoicePlaybackState())
     val state: StateFlow<VoicePlaybackState> = _state.asStateFlow()
@@ -246,43 +249,66 @@ class VoiceNotePlayer(context: Context) {
     }
 
     private fun playLegacyBase64(messageId: String, audioBase64: String) {
-        runCatching {
-            val bytes = Base64.decode(audioBase64, Base64.DEFAULT)
-            val file = File(appContext.cacheDir, "play_${messageId.take(12)}.m4a")
-            FileOutputStream(file).use { it.write(bytes) }
-            tempFile = file
-
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                setDataSource(file.absolutePath)
-                prepare()
-                setOnCompletionListener {
-                    stop()
+        _state.value = VoicePlaybackState(
+            activeMessageId = messageId,
+            isPlaying = false,
+            isBuffering = true,
+            progress = 0f,
+            positionSec = 0
+        )
+        prepareJob?.cancel()
+        prepareJob = scope.launch {
+            runCatching {
+                val file = withContext(Dispatchers.IO) {
+                    val bytes = Base64.decode(audioBase64, Base64.DEFAULT)
+                    val outFile = File(appContext.cacheDir, "play_${messageId.take(12)}.m4a")
+                    FileOutputStream(outFile).use { it.write(bytes) }
+                    outFile
                 }
-                setOnErrorListener { _, _, _ ->
+                if (!isActive || _state.value.activeMessageId != messageId) {
+                    withContext(Dispatchers.IO) { file.delete() }
+                    return@launch
+                }
+                tempFile = file
+
+                val mp = withContext(Dispatchers.IO) {
+                    MediaPlayer().apply {
+                        setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        setDataSource(file.absolutePath)
+                        prepare()
+                    }
+                }
+                if (!isActive || _state.value.activeMessageId != messageId) {
+                    runCatching { mp.release() }
+                    return@launch
+                }
+                mp.setOnCompletionListener { stop() }
+                mp.setOnErrorListener { _, _, _ ->
                     stop(errorMessage = "Unable to play audio message")
                     true
                 }
-                start()
+                mp.start()
+                mediaPlayer = mp
+                val totalSec = (mp.duration / 1000).coerceAtLeast(1)
+                _state.value = VoicePlaybackState(
+                    activeMessageId = messageId,
+                    isPlaying = true,
+                    isBuffering = false,
+                    progress = 0f,
+                    positionSec = 0,
+                    durationSec = totalSec
+                )
+                startProgressLoop(messageId, mp)
+            }.onFailure {
+                if (isActive) {
+                    stop(errorMessage = "Unable to play audio message")
+                }
             }
-            mediaPlayer = mp
-            val totalSec = (mp.duration / 1000).coerceAtLeast(1)
-            _state.value = VoicePlaybackState(
-                activeMessageId = messageId,
-                isPlaying = true,
-                isBuffering = false,
-                progress = 0f,
-                positionSec = 0,
-                durationSec = totalSec
-            )
-            startProgressLoop(messageId, mp)
-        }.onFailure {
-            stop(errorMessage = "Unable to play audio message")
         }
     }
 
@@ -302,20 +328,26 @@ class VoiceNotePlayer(context: Context) {
                     durationSec = (duration / 1000).coerceAtLeast(1)
                 )
                 if (!playing) break
-                delay(65L)
+                delay(180L)
             }
         }
     }
 
     fun stop(errorMessage: String? = null) {
+        prepareJob?.cancel()
+        prepareJob = null
         progressJob?.cancel()
         progressJob = null
-        runCatching { mediaPlayer?.stop() }
-        runCatching { mediaPlayer?.release() }
+        val oldPlayer = mediaPlayer
         mediaPlayer = null
-        tempFile?.delete()
+        val fileToDelete = tempFile
         tempFile = null
         _state.value = VoicePlaybackState(errorMessage = errorMessage)
+        scope.launch(Dispatchers.IO) {
+            runCatching { oldPlayer?.stop() }
+            runCatching { oldPlayer?.release() }
+            runCatching { fileToDelete?.delete() }
+        }
     }
 
     fun release() {

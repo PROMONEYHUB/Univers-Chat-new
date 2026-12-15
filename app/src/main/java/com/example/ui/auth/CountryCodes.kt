@@ -1,7 +1,9 @@
 package com.example.ui.auth
 
+import androidx.compose.runtime.Immutable
 import java.util.Locale
 
+@Immutable
 data class CountryDialCode(
     val iso: String,
     val name: String,

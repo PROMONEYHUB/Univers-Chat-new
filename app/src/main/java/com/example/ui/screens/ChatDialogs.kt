@@ -514,7 +514,7 @@ fun GroupInfoDialog(
                     }
 
                     LazyColumn(modifier = Modifier.heightIn(max = 170.dp)) {
-                        items(memberIds, key = { it }) { uid ->
+                        items(memberIds, key = { it }, contentType = { "group_member" }) { uid ->
                             val name = conversation.participantNames?.get(uid) ?: "Member"
                             val photo = conversation.participantPhotos?.get(uid)
                             Row(
@@ -602,7 +602,7 @@ fun GroupInfoDialog(
                     }
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
-                        items(nonMembers, key = { it.userId.orEmpty() }) { person ->
+                        items(nonMembers, key = { it.userId.orEmpty() }, contentType = { "invite_member" }) { person ->
                             val uid = person.userId.orEmpty()
                             val displayName = person.displayName.orEmpty().ifBlank { "Member" }
                             val handle = person.handle.orEmpty()
@@ -726,7 +726,7 @@ fun GroupCallMemberPickerDialog(
                     )
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
-                        items(callableMemberIds, key = { it }) { memberId ->
+                        items(callableMemberIds, key = { it }, contentType = { "callable_member" }) { memberId ->
                             val memberName = conversation.participantNames?.get(memberId) ?: "Member"
                             val memberPhoto = conversation.participantPhotos?.get(memberId)
                             Row(

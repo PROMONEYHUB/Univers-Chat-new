@@ -621,10 +621,14 @@ async function callMintToken(uid) {
       });
       if (res.ok) {
         const data = await res.json();
-        const token = data.token || data.firebaseToken;
+        const token = data.token || data.firebaseToken || data.customToken;
         if (token) return token;
+      } else {
+        console.warn(`[Auth] Worker /mint-token returned HTTP ${res.status}`);
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn("[Auth] Worker /mint-token request failed:", err?.message || err);
+    }
   }
   if (firebaseApp) {
     return await admin.auth().createCustomToken(uid);

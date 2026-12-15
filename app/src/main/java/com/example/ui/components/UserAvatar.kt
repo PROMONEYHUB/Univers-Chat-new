@@ -40,6 +40,7 @@ import com.example.ui.theme.AvatarToneSage
 import com.example.ui.theme.AvatarToneSlate
 import com.example.ui.theme.AvatarToneSteelBlue
 import com.example.ui.theme.AvatarToneTeal
+import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.OnlinePresenceGreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,6 +69,7 @@ fun UserAvatar(
     @Suppress("UNUSED_PARAMETER") showStoryRing: Boolean = false
 ) {
     val context = LocalContext.current
+    val tokens = LocalGlassTokens.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val fallbackTone = remember(name, isSavedMessages, primaryColor) {
         if (isSavedMessages) {
@@ -86,14 +88,21 @@ fun UserAvatar(
             .ifEmpty { "U" }
     }
 
+    val density = LocalDensity.current
+    val sizePx = remember(size, density) {
+        with(density) { size.roundToPx().coerceAtLeast(1) }
+    }
+    val decodeTargetPx = remember(sizePx) { (sizePx * 2).coerceIn(96, 512) }
+
     val isDataUriPhoto = remember(photoUrl) { ImageUtils.isDataUri(photoUrl) }
-    val cachedBitmap = remember(photoUrl, isDataUriPhoto) {
-        if (isDataUriPhoto) ImageUtils.getCachedDataUriImageBitmap(photoUrl) else null
+    val cachedBitmap = remember(photoUrl, isDataUriPhoto, decodeTargetPx) {
+        if (isDataUriPhoto) ImageUtils.getCachedDataUriImageBitmap(photoUrl, maxTargetPx = decodeTargetPx) else null
     }
     val decodedDataUriBitmap: ImageBitmap? by produceState(
         initialValue = cachedBitmap,
         key1 = photoUrl,
-        key2 = isDataUriPhoto
+        key2 = isDataUriPhoto,
+        key3 = decodeTargetPx
     ) {
         if (!isDataUriPhoto || photoUrl == null) {
             value = null
@@ -101,14 +110,9 @@ fun UserAvatar(
         }
         if (value == null) {
             value = withContext(Dispatchers.Default) {
-                ImageUtils.decodeDataUriToImageBitmap(photoUrl)
+                ImageUtils.decodeDataUriToImageBitmap(photoUrl, maxTargetPx = decodeTargetPx)
             }
         }
-    }
-
-    val density = LocalDensity.current
-    val sizePx = remember(size, density) {
-        with(density) { size.roundToPx().coerceAtLeast(1) }
     }
     val remoteRequest = remember(photoUrl, isDataUriPhoto, context, sizePx) {
         if (!photoUrl.isNullOrBlank() && !isDataUriPhoto) {
@@ -118,49 +122,24 @@ fun UserAvatar(
                 .scale(Scale.FILL)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
-                .crossfade(160)
+                .crossfade(140)
                 .build()
         } else {
             null
         }
     }
 
-    val glassRingBrush = remember(showGlassRing) {
-        if (showGlassRing) {
-            androidx.compose.ui.graphics.Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.72f),
-                    Color.White.copy(alpha = 0.24f),
-                    Color.White.copy(alpha = 0.08f)
-                )
-            )
-        } else {
-            null
-        }
-    }
-
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        if (glassRingBrush != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(width = 1.25.dp, brush = glassRingBrush, shape = CircleShape)
-            )
-        }
-
-        val innerScale = if (showGlassRing) 0.87f else 1f
         Box(
             modifier = Modifier
-                .size(size * innerScale)
+                .fillMaxSize()
                 .clip(CircleShape)
                 .background(fallbackTone)
                 .then(
                     if (showGlassRing) {
                         Modifier.border(
-                            width = 0.8.dp,
-                            color = Color.White.copy(alpha = 0.22f),
+                            width = 0.75.dp,
+                            color = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
                             shape = CircleShape
                         )
                     } else {
@@ -218,7 +197,7 @@ fun UserAvatar(
         }
 
         if (showPresence && isOnline && !isSavedMessages) {
-            val dotSize = (size * 0.26f).coerceAtLeast(10.dp).coerceAtMost(15.dp)
+            val dotSize = (size * 0.25f).coerceAtLeast(10.dp).coerceAtMost(14.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -226,7 +205,7 @@ fun UserAvatar(
                     .size(dotSize)
                     .clip(CircleShape)
                     .background(OnlinePresenceGreen)
-                    .border(2.dp, Color.Black, CircleShape)
+                    .border(2.dp, tokens.canvasBase, CircleShape)
             )
         }
     }

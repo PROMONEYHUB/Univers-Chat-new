@@ -11,6 +11,7 @@ import com.example.data.model.Conversation
 import com.example.data.model.Message
 import com.example.data.model.UserProfile
 import com.example.data.model.buildDirectConversationId
+import com.example.data.model.toMillisSafe
 import com.example.data.repository.CallSignalingRepository
 import com.example.data.repository.MessagingRepository
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +42,11 @@ object MessageNotificationCoordinator {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var observerJob: Job? = null
+    @Volatile
     private var observedUserId: String? = null
+    @Volatile
+    private var observedDirectly: Boolean = true
+    private val snapshotLock = Any()
 
     @Volatile
     private var notificationsEnabled: Boolean = true
@@ -128,12 +133,20 @@ object MessageNotificationCoordinator {
         }
     }
 
-    fun startObservingForUser(context: Context, userId: String) {
+    fun startObservingForUser(
+        context: Context,
+        userId: String,
+        observeConversationsDirectly: Boolean = true
+    ) {
         val appContext = context.applicationContext
-        if (observedUserId == userId && observerJob?.isActive == true) return
+        if (observedUserId == userId &&
+            observedDirectly == observeConversationsDirectly &&
+            observerJob?.isActive == true
+        ) return
 
         stopObserving()
         observedUserId = userId
+        observedDirectly = observeConversationsDirectly
         hasSeededInitialConversations = false
         lastSeenMessageTimestamps.clear()
         lastNotifiedEventKeys.clear()
@@ -163,12 +176,14 @@ object MessageNotificationCoordinator {
                     }
             }
 
-            launch {
-                repository.observeConversations(userId)
-                    .catch { err -> Log.w(TAG, "Realtime conversation notification error", err) }
-                    .collect { conversations ->
-                        handleConversationSnapshot(appContext, userId, conversations)
-                    }
+            if (observeConversationsDirectly) {
+                launch {
+                    repository.observeConversations(userId)
+                        .catch { err -> Log.w(TAG, "Realtime conversation notification error", err) }
+                        .collect { conversations ->
+                            handleConversationSnapshot(appContext, userId, conversations)
+                        }
+                }
             }
 
             val callRepo = CallSignalingRepository(appContext)
@@ -182,10 +197,20 @@ object MessageNotificationCoordinator {
         }
     }
 
+    fun onConversationsSnapshot(
+        context: Context,
+        userId: String,
+        conversations: List<Conversation>
+    ) {
+        if (observedUserId != userId || observedDirectly) return
+        handleConversationSnapshot(context.applicationContext, userId, conversations)
+    }
+
     fun stopObserving() {
         observerJob?.cancel()
         observerJob = null
         observedUserId = null
+        observedDirectly = true
         hasSeededInitialConversations = false
         lastSeenMessageTimestamps.clear()
         lastNotifiedEventKeys.clear()
@@ -238,12 +263,12 @@ object MessageNotificationCoordinator {
         context: Context,
         currentUserId: String,
         conversations: List<Conversation>
-    ) {
+    ) = synchronized(snapshotLock) {
         if (!hasSeededInitialConversations) {
             conversations.forEach { conv ->
                 val convId = conv.id.orEmpty()
                 if (convId.isNotBlank()) {
-                    val ts = conv.lastMessageAt?.toDate()?.time ?: 0L
+                    val ts = conv.lastMessageAt?.toMillisSafe() ?: 0L
                     lastSeenMessageTimestamps[convId] = ts
                 }
             }
@@ -254,7 +279,7 @@ object MessageNotificationCoordinator {
         for (conv in conversations) {
             val convId = conv.id.orEmpty()
             if (convId.isBlank()) continue
-            val latestTs = conv.lastMessageAt?.toDate()?.time ?: continue
+            val latestTs = conv.lastMessageAt?.toMillisSafe() ?: continue
             val previousTs = lastSeenMessageTimestamps[convId] ?: 0L
             if (latestTs <= previousTs) continue
 

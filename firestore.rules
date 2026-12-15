@@ -326,6 +326,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
+                       resource != null &&
                        request.auth.uid == userId &&
                        isValidPublicUser(incoming()) &&
                        (
@@ -374,6 +375,7 @@ service cloud.firestore {
 
         allow update: if isSignedIn() &&
                          isValidId(userId) &&
+                         resource != null &&
                          request.auth.uid == userId &&
                          incoming().userId == request.auth.uid &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
@@ -413,6 +415,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(chatId) &&
+                       resource != null &&
                        request.auth.uid in existing().members &&
                        incoming().members == existing().members &&
                        incoming().createdBy == existing().createdBy &&
@@ -422,6 +425,7 @@ service cloud.firestore {
                        canUpdateChat(incoming().diff(existing()).affectedKeys());
 
       allow delete: if isSignedIn() && isValidId(chatId) &&
+                       resource != null &&
                        request.auth.uid in existing().members &&
                        (existing().createdBy == request.auth.uid || existing().type == 'direct');
 
@@ -462,6 +466,7 @@ service cloud.firestore {
         allow update: if isSignedIn() &&
                          isValidId(chatId) &&
                          isValidId(messageId) &&
+                         resource != null &&
                          request.auth.uid in existing().members &&
                          request.auth.uid != existing().senderId &&
                          incoming().conversationId == existing().conversationId &&
@@ -473,6 +478,7 @@ service cloud.firestore {
                          canUpdateMessage(incoming().diff(existing()).affectedKeys());
 
         allow delete: if isSignedIn() && isValidId(chatId) && isValidId(messageId) &&
+                         resource != null &&
                          request.auth.uid in existing().members &&
                          existing().senderId == request.auth.uid;
       }
@@ -510,6 +516,7 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(callId) &&
+                       resource != null &&
                        isValidCallSession(incoming()) &&
                        request.auth.uid in existing().participantIds &&
                        incoming().callerId == existing().callerId &&
@@ -538,6 +545,7 @@ service cloud.firestore {
                        );
 
       allow delete: if isSignedIn() && isValidId(callId) &&
+                       resource != null &&
                        existing().callerId == request.auth.uid &&
                        existing().status in ['declined', 'ended', 'missed'];
 

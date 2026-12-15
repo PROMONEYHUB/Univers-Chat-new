@@ -4,11 +4,12 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ConversationDao {
-    @Query("SELECT * FROM cached_conversations ORDER BY isPinned DESC, lastMessageAtMillis DESC, updatedAtMillis DESC")
+    @Query("SELECT * FROM cached_conversations ORDER BY isPinned DESC, lastMessageAtMillis DESC, updatedAtMillis DESC LIMIT 250")
     fun observeConversations(): Flow<List<CachedConversationEntity>>
 
     @Query("SELECT * FROM cached_conversations WHERE id = :id LIMIT 1")
@@ -20,6 +21,21 @@ interface ConversationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(conversation: CachedConversationEntity)
 
+    @Query(
+        "DELETE FROM cached_conversations WHERE id NOT IN " +
+            "(SELECT id FROM cached_conversations ORDER BY isPinned DESC, lastMessageAtMillis DESC, updatedAtMillis DESC LIMIT :keepLimit)"
+    )
+    suspend fun pruneOlderThanTop(keepLimit: Int = 250)
+
+    @Transaction
+    suspend fun replaceTopConversations(conversations: List<CachedConversationEntity>, keepLimit: Int = 250) {
+        val bounded = conversations.take(keepLimit)
+        bounded.chunked(100).forEach { chunk ->
+            insertAll(chunk)
+        }
+        pruneOlderThanTop(keepLimit)
+    }
+
     @Query("DELETE FROM cached_conversations WHERE id = :id")
     suspend fun deleteById(id: String)
 
@@ -29,7 +45,7 @@ interface ConversationDao {
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM cached_messages WHERE conversationId = :conversationId ORDER BY createdAtMillis ASC")
+    @Query("SELECT * FROM cached_messages WHERE conversationId = :conversationId ORDER BY createdAtMillis ASC LIMIT 200")
     fun observeAllMessages(conversationId: String): Flow<List<CachedMessageEntity>>
 
     @Query("SELECT * FROM cached_messages WHERE conversationId = :conversationId ORDER BY createdAtMillis DESC LIMIT :limit")
@@ -46,6 +62,20 @@ interface MessageDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: CachedMessageEntity)
+
+    @Query(
+        "DELETE FROM cached_messages WHERE conversationId = :conversationId AND id NOT IN " +
+            "(SELECT id FROM cached_messages WHERE conversationId = :conversationId ORDER BY createdAtMillis DESC LIMIT :keepLimit)"
+    )
+    suspend fun pruneMessagesForConversation(conversationId: String, keepLimit: Int = 200)
+
+    @Transaction
+    suspend fun upsertAndPrune(conversationId: String, messages: List<CachedMessageEntity>, keepLimit: Int = 200) {
+        messages.chunked(50).forEach { chunk ->
+            insertAll(chunk)
+        }
+        pruneMessagesForConversation(conversationId, keepLimit)
+    }
 
     @Query("UPDATE cached_messages SET syncStatus = :newStatus WHERE id = :messageId")
     suspend fun updateSyncStatus(messageId: String, newStatus: String)

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -74,11 +75,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.CallSession
 import com.example.ui.components.GlassSurface
@@ -90,21 +93,18 @@ import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.cinematicBreathing
 import com.example.ui.components.rememberIosHaptics
-import com.example.ui.theme.DynamicIslandDarkBorder
 import com.example.ui.theme.DynamicIslandDarkSurface
 import com.example.ui.theme.IosGreen
 import com.example.ui.theme.IosRed
-import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.viewmodel.ActiveCallUiState
 import com.example.ui.viewmodel.CallConnectionPhase
+import kotlinx.coroutines.flow.StateFlow
 import org.webrtc.SurfaceViewRenderer
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
 
-private val CallStageBgTop = Color(0xFF0A0A0C)
 private val CallStageBgBottom = Color(0xFF000000)
-private val CallHudSurface = Color(0xE0121214)
 private val CallControlSurface = Color(0xFF202024)
 
 @Composable
@@ -112,6 +112,8 @@ fun CallHostOverlay(
     currentUserId: String,
     incomingCall: CallSession?,
     callState: ActiveCallUiState,
+    durationSecondsFlow: StateFlow<Long>? = null,
+    audioLevelFlow: StateFlow<Float>? = null,
     onAcceptIncoming: (CallSession) -> Unit,
     onDeclineIncoming: (CallSession) -> Unit,
     onHangUp: () -> Unit,
@@ -133,7 +135,7 @@ fun CallHostOverlay(
         AnimatedVisibility(
             visible = activeSession != null && !callState.isMinimized,
             enter = fadeIn(tween(220, easing = UniversMotion.FluidOutEasing)) +
-                slideInVertically(tween(260, easing = UniversMotion.FluidOutEasing)) { it / 12 },
+                slideInVertically(tween(240, easing = UniversMotion.FluidOutEasing)) { it / 12 },
             exit = fadeOut(tween(180, easing = UniversMotion.FluidOutEasing)) +
                 slideOutVertically(tween(200, easing = UniversMotion.FluidOutEasing)) { it / 12 }
         ) {
@@ -145,6 +147,8 @@ fun CallHostOverlay(
                     currentUserId = currentUserId,
                     session = activeSession,
                     callState = callState,
+                    durationSecondsFlow = durationSecondsFlow,
+                    audioLevelFlow = audioLevelFlow,
                     onHangUp = onHangUp,
                     onToggleMute = onToggleMute,
                     onToggleSpeaker = onToggleSpeaker,
@@ -176,6 +180,8 @@ fun CallHostOverlay(
                     currentUserId = currentUserId,
                     session = activeSession,
                     callState = callState,
+                    durationSecondsFlow = durationSecondsFlow,
+                    audioLevelFlow = audioLevelFlow,
                     onExpand = { onSetMinimized(false) },
                     onHangUp = onHangUp
                 )
@@ -184,8 +190,8 @@ fun CallHostOverlay(
 
         AnimatedVisibility(
             visible = incomingCall != null && activeSession == null,
-            enter = fadeIn(tween(240, easing = UniversMotion.FluidOutEasing)) +
-                slideInVertically(tween(260, easing = UniversMotion.FluidOutEasing)) { -it / 8 },
+            enter = fadeIn(tween(220, easing = UniversMotion.FluidOutEasing)) +
+                slideInVertically(tween(240, easing = UniversMotion.FluidOutEasing)) { -it / 8 },
             exit = fadeOut(tween(180, easing = UniversMotion.FluidOutEasing)) +
                 slideOutVertically(tween(200, easing = UniversMotion.FluidOutEasing)) { -it / 8 }
         ) {
@@ -224,6 +230,8 @@ private fun ActiveCallFullScreen(
     currentUserId: String,
     session: CallSession,
     callState: ActiveCallUiState,
+    durationSecondsFlow: StateFlow<Long>?,
+    audioLevelFlow: StateFlow<Float>?,
     onHangUp: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
@@ -273,7 +281,9 @@ private fun ActiveCallFullScreen(
                     CalmAvatarCallStage(
                         name = peerName,
                         photoUrl = peerPhoto,
-                        statusLine = callState.phase.label,
+                        phase = callState.phase,
+                        durationSecondsFlow = durationSecondsFlow,
+                        audioLevelFlow = audioLevelFlow,
                         showVoiceEqualizer = false
                     )
                 }
@@ -287,11 +297,9 @@ private fun ActiveCallFullScreen(
                 CalmAvatarCallStage(
                     name = peerName,
                     photoUrl = peerPhoto,
-                    statusLine = if (callState.phase == CallConnectionPhase.CONNECTED) {
-                        formatCallDuration(callState.durationSeconds)
-                    } else {
-                        callState.phase.label
-                    },
+                    phase = callState.phase,
+                    durationSecondsFlow = durationSecondsFlow,
+                    audioLevelFlow = audioLevelFlow,
                     showVoiceEqualizer = callState.phase == CallConnectionPhase.CONNECTED && !callState.isMuted
                 )
             }
@@ -345,12 +353,9 @@ private fun ActiveCallFullScreen(
                         tint = Color.White.copy(alpha = 0.65f),
                         modifier = Modifier.size(12.dp)
                     )
-                    Text(
-                        text = if (callState.phase == CallConnectionPhase.CONNECTED) {
-                            formatCallDuration(callState.durationSeconds)
-                        } else {
-                            callState.phase.label
-                        },
+                    CallPhaseOrDurationText(
+                        phase = callState.phase,
+                        durationSecondsFlow = durationSecondsFlow,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.72f)
                     )
@@ -450,8 +455,8 @@ private fun ActiveCallFullScreen(
             shape = RoundedCornerShape(30.dp),
             tintColor = Color(0xFF101012),
             tintAlpha = 0.56f,
-            blurRadius = 20.dp,
-            shadowElevation = 16.dp,
+            enableBlur = false,
+            shadowElevation = 0.dp,
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -536,20 +541,6 @@ private fun IncomingCallFullOverlay(
 ) {
     val haptics = rememberIosHaptics()
     val reduceMotion = LocalReduceMotion.current
-    val acceptHaloProgress = if (reduceMotion) {
-        0f
-    } else {
-        val haloTransition = rememberInfiniteTransition(label = "accept_halo")
-        haloTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1500, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "accept_halo_progress"
-        ).value
-    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         NeutralCallBackdrop()
@@ -579,7 +570,7 @@ private fun IncomingCallFullOverlay(
                     tintColor = Color(0xFF141418),
                     tintAlpha = 0.54f,
                     enableBlur = false,
-                    shadowElevation = 4.dp,
+                    shadowElevation = 0.dp,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Row(
@@ -604,8 +595,11 @@ private fun IncomingCallFullOverlay(
             CalmAvatarCallStage(
                 name = callSession.callerName.orEmpty().ifBlank { "Member" },
                 photoUrl = callSession.callerPhotoUrl,
-                statusLine = "Ringing…",
-                showVoiceEqualizer = false
+                phase = CallConnectionPhase.RINGING_OUTGOING,
+                durationSecondsFlow = null,
+                audioLevelFlow = null,
+                showVoiceEqualizer = false,
+                staticLabelOverride = "Ringing…"
             )
 
             Row(
@@ -656,17 +650,7 @@ private fun IncomingCallFullOverlay(
                         contentAlignment = Alignment.Center
                     ) {
                         if (!reduceMotion) {
-                            Box(
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .graphicsLayer {
-                                        val s = 1f + acceptHaloProgress * 0.36f
-                                        scaleX = s
-                                        scaleY = s
-                                        alpha = (1f - acceptHaloProgress) * 0.55f
-                                    }
-                                    .border(2.dp, IosGreen, CircleShape)
-                            )
+                            AcceptCallPulsingHalo()
                         }
                         Box(
                             modifier = Modifier
@@ -704,37 +688,51 @@ private fun IncomingCallFullOverlay(
 }
 
 @Composable
+private fun AcceptCallPulsingHalo() {
+    val haloTransition = rememberInfiniteTransition(label = "accept_halo")
+    val acceptHaloProgress = haloTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "accept_halo_progress"
+    )
+    Box(
+        modifier = Modifier
+            .size(68.dp)
+            .graphicsLayer {
+                val p = acceptHaloProgress.value
+                val s = 1f + p * 0.36f
+                scaleX = s
+                scaleY = s
+                alpha = (1f - p) * 0.55f
+            }
+            .border(2.dp, IosGreen, CircleShape)
+    )
+}
+
+@Composable
 private fun MinimizedCallIslandBar(
     currentUserId: String,
     session: CallSession,
     callState: ActiveCallUiState,
+    durationSecondsFlow: StateFlow<Long>?,
+    audioLevelFlow: StateFlow<Float>?,
     onExpand: () -> Unit,
     onHangUp: () -> Unit
 ) {
     val haptics = rememberIosHaptics()
     val reduceMotion = LocalReduceMotion.current
     val isConnected = callState.phase == CallConnectionPhase.CONNECTED
-    val liveDotAlpha = if (reduceMotion) {
-        1f
-    } else {
-        val pulseTransition = rememberInfiniteTransition(label = "island_live_dot")
-        pulseTransition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900, easing = Motion.SoftInOutEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "dot_alpha"
-        ).value
-    }
 
     GlassSurface(
         shape = CircleShape,
         tintColor = Color(0xFF101012),
-        tintAlpha = 0.76f,
-        blurRadius = 18.dp,
-        shadowElevation = 14.dp,
+        tintAlpha = 0.82f,
+        enableBlur = false,
+        shadowElevation = 0.dp,
         pressScale = 0.97f,
         onClick = {
             haptics.lightTap()
@@ -768,29 +766,16 @@ private fun MinimizedCallIslandBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .graphicsLayer { alpha = liveDotAlpha }
-                            .clip(CircleShape)
-                            .background(IosGreen)
-                    )
-                    Text(
-                        text = if (isConnected) {
-                            "${formatCallDuration(callState.durationSeconds)} · Tap to return"
-                        } else {
-                            "${callState.phase.label} · Tap to return"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = IosGreen,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    PulsingLiveGreenDot(reduceMotion = reduceMotion)
+                    MinimizedCallStatusText(
+                        phase = callState.phase,
+                        durationSecondsFlow = durationSecondsFlow
                     )
                 }
             }
             if (isConnected && !callState.isMuted && !reduceMotion) {
                 Box(modifier = Modifier.padding(end = 10.dp)) {
-                    LiveVoiceEqualizerBars()
+                    LiveVoiceEqualizerBars(audioLevelFlow = audioLevelFlow)
                 }
             }
             Surface(
@@ -820,27 +805,89 @@ private fun MinimizedCallIslandBar(
 }
 
 @Composable
+private fun PulsingLiveGreenDot(reduceMotion: Boolean) {
+    if (reduceMotion) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(IosGreen)
+        )
+        return
+    }
+    val pulseTransition = rememberInfiniteTransition(label = "island_live_dot")
+    val dotAlpha = pulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = Motion.SoftInOutEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dot_alpha"
+    )
+    Box(
+        modifier = Modifier
+            .size(7.dp)
+            .graphicsLayer { alpha = dotAlpha.value }
+            .clip(CircleShape)
+            .background(IosGreen)
+    )
+}
+
+@Composable
+private fun CallPhaseOrDurationText(
+    phase: CallConnectionPhase,
+    durationSecondsFlow: StateFlow<Long>?,
+    style: TextStyle,
+    color: Color,
+    staticLabelOverride: String? = null
+) {
+    val label = if (staticLabelOverride != null) {
+        staticLabelOverride
+    } else if (phase == CallConnectionPhase.CONNECTED && durationSecondsFlow != null) {
+        val durationSec by durationSecondsFlow.collectAsStateWithLifecycle()
+        formatCallDuration(durationSec)
+    } else {
+        phase.label
+    }
+    Text(
+        text = label,
+        style = style,
+        color = color
+    )
+}
+
+@Composable
+private fun MinimizedCallStatusText(
+    phase: CallConnectionPhase,
+    durationSecondsFlow: StateFlow<Long>?
+) {
+    val prefix = if (phase == CallConnectionPhase.CONNECTED && durationSecondsFlow != null) {
+        val durationSec by durationSecondsFlow.collectAsStateWithLifecycle()
+        formatCallDuration(durationSec)
+    } else {
+        phase.label
+    }
+    Text(
+        text = "$prefix · Tap to return",
+        style = MaterialTheme.typography.labelSmall,
+        color = IosGreen,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
 private fun CalmAvatarCallStage(
     name: String,
     photoUrl: String?,
-    statusLine: String,
-    showVoiceEqualizer: Boolean
+    phase: CallConnectionPhase,
+    durationSecondsFlow: StateFlow<Long>?,
+    audioLevelFlow: StateFlow<Float>?,
+    showVoiceEqualizer: Boolean,
+    staticLabelOverride: String? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val waveProgress = if (reduceMotion) {
-        0f
-    } else {
-        val transition = rememberInfiniteTransition(label = "call_ripple")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2700, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "wave"
-        ).value
-    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -848,35 +895,7 @@ private fun CalmAvatarCallStage(
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(220.dp)) {
             if (!reduceMotion) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val baseRadius = 60.dp.toPx()
-                    val strokeWidthPx = 1.1.dp.toPx()
-                    // 3 harmonic expanding sonar waves
-                    for (i in 0..2) {
-                        val progress = (waveProgress + i / 3f) % 1f
-                        val ringRadius = baseRadius * (1f + progress * 0.72f)
-                        val ringAlpha = (1f - progress) * (1f - progress) * 0.26f
-                        drawCircle(
-                            color = Color.White.copy(alpha = ringAlpha),
-                            radius = ringRadius,
-                            center = center,
-                            style = Stroke(width = strokeWidthPx)
-                        )
-                    }
-                    // Soft ambient monochrome halo directly behind avatar
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.08f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = baseRadius * 1.38f
-                        ),
-                        radius = baseRadius * 1.38f,
-                        center = center
-                    )
-                }
+                CallSonarRippleCanvas(modifier = Modifier.fillMaxSize())
             }
 
             UserAvatar(
@@ -907,21 +926,65 @@ private fun CalmAvatarCallStage(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        Text(
-            text = statusLine,
+        CallPhaseOrDurationText(
+            phase = phase,
+            durationSecondsFlow = durationSecondsFlow,
             style = MaterialTheme.typography.bodyLarge,
-            color = Color.White.copy(alpha = 0.72f)
+            color = Color.White.copy(alpha = 0.72f),
+            staticLabelOverride = staticLabelOverride
         )
 
         if (showVoiceEqualizer) {
             Spacer(modifier = Modifier.height(16.dp))
-            LiveVoiceEqualizerBars()
+            LiveVoiceEqualizerBars(audioLevelFlow = audioLevelFlow)
         }
     }
 }
 
 @Composable
-private fun LiveVoiceEqualizerBars() {
+private fun CallSonarRippleCanvas(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "call_ripple")
+    val waveProgressState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2700, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave"
+    )
+    Canvas(modifier = modifier) {
+        val waveProgress = waveProgressState.value
+        val baseRadius = 60.dp.toPx()
+        val strokeWidthPx = 1.1.dp.toPx()
+        for (i in 0..2) {
+            val progress = (waveProgress + i / 3f) % 1f
+            val ringRadius = baseRadius * (1f + progress * 0.72f)
+            val ringAlpha = (1f - progress) * (1f - progress) * 0.26f
+            drawCircle(
+                color = Color.White.copy(alpha = ringAlpha),
+                radius = ringRadius,
+                center = center,
+                style = Stroke(width = strokeWidthPx)
+            )
+        }
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.08f),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = baseRadius * 1.38f
+            ),
+            radius = baseRadius * 1.38f,
+            center = center
+        )
+    }
+}
+
+@Composable
+private fun LiveVoiceEqualizerBars(audioLevelFlow: StateFlow<Float>? = null) {
     val transition = rememberInfiniteTransition(label = "voice_eq")
     val phaseState = transition.animateFloat(
         initialValue = 0f,
@@ -932,6 +995,16 @@ private fun LiveVoiceEqualizerBars() {
         ),
         label = "eq_phase"
     )
+    val sampledAudioLevel = if (audioLevelFlow != null) {
+        audioLevelFlow.collectAsStateWithLifecycle().value
+    } else {
+        0.4f
+    }
+    val smoothedGainState = animateFloatAsState(
+        targetValue = (0.35f + sampledAudioLevel * 1.15f).coerceIn(0.35f, 1.0f),
+        animationSpec = tween(durationMillis = 180),
+        label = "eq_audio_gain"
+    )
     val offsets = remember { floatArrayOf(0.0f, 0.9f, 1.8f, 2.7f, 3.6f) }
     val barColor = remember { Color.White.copy(alpha = 0.65f) }
 
@@ -941,10 +1014,11 @@ private fun LiveVoiceEqualizerBars() {
             .height(20.dp)
     ) {
         val phase = phaseState.value
+        val gain = smoothedGainState.value
         val barWidth = 3.5.dp.toPx()
         val gap = 4.5.dp.toPx()
         val minH = 6.dp.toPx()
-        val extraH = 12.dp.toPx()
+        val extraH = 12.dp.toPx() * gain
         val corner = CornerRadius(barWidth / 2f, barWidth / 2f)
         val totalW = offsets.size * barWidth + (offsets.size - 1) * gap
         val startX = (size.width - totalW) / 2f
@@ -987,12 +1061,7 @@ private fun CallControlCircleButton(
                 .clip(CircleShape)
                 .border(
                     width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (active) 0.55f else 0.24f),
-                            Color.White.copy(alpha = 0.04f)
-                        )
-                    ),
+                    color = Color.White.copy(alpha = if (active) 0.55f else 0.20f),
                     shape = CircleShape
                 )
                 .clickable(onClick = onClick)
@@ -1046,7 +1115,11 @@ private fun LocalVideoRendererSurface(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val renderer = remember { SurfaceViewRenderer(context) }
+    val renderer = remember {
+        SurfaceViewRenderer(context).apply {
+            setZOrderMediaOverlay(true)
+        }
+    }
 
     DisposableEffect(renderer) {
         onAttach(renderer)
@@ -1066,3 +1139,4 @@ fun formatCallDuration(totalSeconds: Long): String {
     val secs = totalSeconds % 60L
     return String.format(Locale.US, "%02d:%02d", mins, secs)
 }
+

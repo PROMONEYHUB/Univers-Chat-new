@@ -92,7 +92,6 @@ import com.example.ui.components.ImageUtils
 import com.example.ui.components.Motion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
-import com.example.ui.components.verticalFadingEdge
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
 import kotlinx.coroutines.Dispatchers
@@ -206,68 +205,64 @@ fun ProfileScreen(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            val topBarBg = if (tokens.isDark) Color(0xFF0D1017) else Color(0xFFFFFFFF)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(topBarBg)
                     .statusBarsPadding()
-                    .padding(top = 6.dp)
             ) {
-                GlassSurface(
-                    shape = RoundedCornerShape(28.dp),
-                    blurRadius = 20.dp,
-                    shadowElevation = 12.dp,
-                    contentPadding = PaddingValues(
-                        start = if (showBackButton) 6.dp else 18.dp,
-                        end = 10.dp,
-                        top = 10.dp,
-                        bottom = 10.dp
-                    ),
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
+                        .height(58.dp)
+                        .padding(
+                            start = if (showBackButton) 4.dp else 16.dp,
+                            end = 8.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (showBackButton) {
-                            IconButton(
-                                onClick = {
-                                    haptics.lightTap()
-                                    onBack()
-                                },
-                                modifier = Modifier.testTag("settings_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = tokens.textPrimary
-                                )
-                            }
-                        }
-                        Text(
-                            text = stringResource(R.string.my_profile_title),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
+                    if (showBackButton) {
+                        IconButton(
                             onClick = {
                                 haptics.lightTap()
-                                isEditProfileExpanded = !isEditProfileExpanded
+                                onBack()
                             },
-                            modifier = Modifier.testTag("toggle_edit_profile_button")
+                            modifier = Modifier.testTag("settings_back_button")
                         ) {
-                            Text(
-                                text = if (isEditProfileExpanded) "Done" else "Edit",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.accentCyan
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = tokens.textPrimary
                             )
                         }
                     }
+                    Text(
+                        text = stringResource(R.string.my_profile_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            haptics.lightTap()
+                            isEditProfileExpanded = !isEditProfileExpanded
+                        },
+                        modifier = Modifier.testTag("toggle_edit_profile_button")
+                    ) {
+                        Text(
+                            text = if (isEditProfileExpanded) "Done" else "Edit",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.accentCyan
+                        )
+                    }
                 }
+                HorizontalDivider(
+                    thickness = 0.6.dp,
+                    color = tokens.borderMid
+                )
             }
         }
     ) { innerPadding ->
@@ -276,21 +271,19 @@ fun ProfileScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding()
-                .verticalFadingEdge(topFadeHeight = 10.dp, bottomFadeHeight = 28.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(top = 12.dp, bottom = 114.dp)
         ) {
-            // Floating Liquid Glass Profile Hero Card
             GlassSurface(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(20.dp),
                 blurRadius = 18.dp,
-                shadowElevation = 10.dp,
+                shadowElevation = 2.dp,
                 pressScale = 0.98f,
                 onClick = {
                     haptics.lightTap()
                     isEditProfileExpanded = !isEditProfileExpanded
                 },
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
@@ -427,8 +420,8 @@ fun ProfileScreen(
                     cursorColor = tokens.accentBlue
                 )
                 GlassSurface(
-                    shape = RoundedCornerShape(26.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -514,17 +507,13 @@ fun ProfileScreen(
                         )
 
                         GlassSurface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             tintColor = tokens.accentBlue,
-                            tintAlpha = if (canSave) {
-                                if (tokens.isDark) 0.56f else 0.88f
-                            } else {
-                                if (tokens.isDark) 0.16f else 0.25f
-                            },
-                            highlighted = canSave,
-                            highlightColor = tokens.accentCyan,
+                            tintAlpha = if (canSave) 1f else 0.35f,
+                            highlighted = false,
+                            borderWidth = 0.dp,
                             enableBlur = false,
-                            shadowElevation = if (canSave) 8.dp else 0.dp,
+                            shadowElevation = 0.dp,
                             pressScale = if (canSave) 0.97f else null,
                             enabled = canSave,
                             onClick = {
@@ -572,8 +561,8 @@ fun ProfileScreen(
             SettingsSectionLabel("General")
 
             GlassSurface(
-                shape = RoundedCornerShape(26.dp),
-                shadowElevation = 8.dp,
+                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
@@ -653,8 +642,8 @@ fun ProfileScreen(
             SettingsSectionLabel("Privacy & Contacts")
 
             GlassSurface(
-                shape = RoundedCornerShape(26.dp),
-                shadowElevation = 8.dp,
+                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
@@ -731,7 +720,7 @@ fun ProfileScreen(
             }
 
             GlassSurface(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(18.dp),
                 enableBlur = false,
                 contentPadding = PaddingValues(14.dp),
                 modifier = Modifier
@@ -760,8 +749,8 @@ fun ProfileScreen(
             SettingsSectionLabel("Account")
 
             GlassSurface(
-                shape = RoundedCornerShape(26.dp),
-                shadowElevation = 8.dp,
+                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
@@ -864,7 +853,7 @@ private fun SettingsRowDivider() {
     val tokens = LocalGlassTokens.current
     HorizontalDivider(
         thickness = 0.55.dp,
-        color = tokens.borderMid.copy(alpha = 0.35f),
+        color = tokens.borderMid,
         modifier = Modifier.padding(start = 54.dp, end = 16.dp)
     )
 }
@@ -993,7 +982,10 @@ private fun SettingsSwitchRow(
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = tokens.accentBlue,
-                checkedBorderColor = tokens.accentCyan
+                checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = tokens.textSecondary,
+                uncheckedTrackColor = if (tokens.isDark) Color(0xFF1F2633) else Color(0xFFE2E8F0),
+                uncheckedBorderColor = tokens.borderMid
             )
         )
     }

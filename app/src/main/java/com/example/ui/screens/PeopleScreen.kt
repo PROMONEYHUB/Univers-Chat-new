@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,8 +54,6 @@ import com.example.ui.components.Motion
 import com.example.ui.components.UniversPeopleSkeletonLoading
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
-import com.example.ui.components.staggeredEntrance
-import com.example.ui.components.verticalFadingEdge
 import com.example.ui.theme.LocalGlassTokens
 
 import androidx.compose.foundation.text.KeyboardActions
@@ -146,59 +147,55 @@ fun PeopleScreen(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            val topBarBg = if (tokens.isDark) Color(0xFF0D1017) else Color(0xFFFFFFFF)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(topBarBg)
                     .statusBarsPadding()
-                    .padding(top = 6.dp)
             ) {
-                GlassSurface(
-                    shape = RoundedCornerShape(28.dp),
-                    blurRadius = 20.dp,
-                    shadowElevation = 12.dp,
-                    contentPadding = PaddingValues(
-                        start = if (showBackButton) 6.dp else 18.dp,
-                        end = 16.dp,
-                        top = 10.dp,
-                        bottom = 10.dp
-                    ),
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
+                        .height(58.dp)
+                        .padding(
+                            start = if (showBackButton) 4.dp else 16.dp,
+                            end = 16.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (showBackButton) {
-                            IconButton(
-                                onClick = onBack,
-                                modifier = Modifier.testTag("contacts_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = tokens.textPrimary
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Contacts",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.textPrimary
+                    if (showBackButton) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("contacts_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = tokens.textPrimary
                             )
-                            if (contactCount > 0) {
-                                Text(
-                                    text = "$contactCount contact${if (contactCount == 1) "" else "s"}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = tokens.textSecondary
-                                )
-                            }
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Contacts",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.textPrimary
+                        )
+                        if (contactCount > 0) {
+                            Text(
+                                text = "$contactCount contact${if (contactCount == 1) "" else "s"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.textSecondary
+                            )
                         }
                     }
                 }
+                HorizontalDivider(
+                    thickness = 0.6.dp,
+                    color = tokens.borderMid
+                )
             }
         }
     ) { innerPadding ->
@@ -255,9 +252,7 @@ fun PeopleScreen(
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(top = 4.dp, bottom = 122.dp),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalFadingEdge(topFadeHeight = 10.dp, bottomFadeHeight = 28.dp)
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         if (trimmedQuery.isEmpty()) {
                             item(key = "add_contact_by_phone_card", contentType = "phone_lookup") {
@@ -314,13 +309,11 @@ fun PeopleScreen(
                                             onMessageClick = { onMessagePerson(person) },
                                             onVoiceCallClick = { onCallPerson(person, false) },
                                             onVideoCallClick = { onCallPerson(person, true) },
-                                            modifier = Modifier
-                                                .animateItem(
-                                                    fadeInSpec = Motion.fastTween(),
-                                                    fadeOutSpec = Motion.fastTween(),
-                                                    placementSpec = Motion.defaultSpring()
-                                                )
-                                                .staggeredEntrance(idx)
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = Motion.fastTween(),
+                                                fadeOutSpec = Motion.fastTween(),
+                                                placementSpec = Motion.defaultSpring()
+                                            )
                                         )
                                     }
                                 }
@@ -343,13 +336,11 @@ fun PeopleScreen(
                                             onMessageClick = { onMessagePerson(person) },
                                             onVoiceCallClick = { onCallPerson(person, false) },
                                             onVideoCallClick = { onCallPerson(person, true) },
-                                            modifier = Modifier
-                                                .animateItem(
-                                                    fadeInSpec = Motion.fastTween(),
-                                                    fadeOutSpec = Motion.fastTween(),
-                                                    placementSpec = Motion.defaultSpring()
-                                                )
-                                                .staggeredEntrance(idx)
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = Motion.fastTween(),
+                                                fadeOutSpec = Motion.fastTween(),
+                                                placementSpec = Motion.defaultSpring()
+                                            )
                                         )
                                     }
                                 }
@@ -374,13 +365,11 @@ fun PeopleScreen(
                                         onMessageClick = { onMessagePerson(person) },
                                         onVoiceCallClick = { onCallPerson(person, false) },
                                         onVideoCallClick = { onCallPerson(person, true) },
-                                        modifier = Modifier
-                                            .animateItem(
-                                                fadeInSpec = Motion.fastTween(),
-                                                fadeOutSpec = Motion.fastTween(),
-                                                placementSpec = Motion.defaultSpring()
-                                            )
-                                            .staggeredEntrance(idx)
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = Motion.fastTween(),
+                                            fadeOutSpec = Motion.fastTween(),
+                                            placementSpec = Motion.defaultSpring()
+                                        )
                                     )
                                 }
                             }
@@ -415,13 +404,11 @@ fun PeopleScreen(
                                         onMessageClick = { onMessagePerson(person) },
                                         onVoiceCallClick = { onCallPerson(person, false) },
                                         onVideoCallClick = { onCallPerson(person, true) },
-                                        modifier = Modifier
-                                            .animateItem(
-                                                fadeInSpec = Motion.fastTween(),
-                                                fadeOutSpec = Motion.fastTween(),
-                                                placementSpec = Motion.defaultSpring()
-                                            )
-                                            .staggeredEntrance(idx)
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = Motion.fastTween(),
+                                            fadeOutSpec = Motion.fastTween(),
+                                            placementSpec = Motion.defaultSpring()
+                                        )
                                     )
                                 }
                             }
@@ -500,10 +487,9 @@ private fun SyncContactsInlineRow(
 ) {
     val tokens = LocalGlassTokens.current
     GlassSurface(
-        shape = RoundedCornerShape(24.dp),
-        highlighted = true,
-        highlightColor = tokens.accentCyan,
-        pressScale = 0.97f,
+        shape = RoundedCornerShape(18.dp),
+        highlighted = false,
+        pressScale = 0.98f,
         onClick = if (!isSyncing) onSyncClick else null,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         modifier = Modifier
@@ -609,11 +595,11 @@ private fun PrivateContactsEmptyState(
             if (!hasContactsPermission) {
                 Spacer(modifier = Modifier.height(20.dp))
                 GlassSurface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(16.dp),
                     tintColor = tokens.accentBlue,
-                    tintAlpha = if (tokens.isDark) 0.34f else 0.78f,
-                    highlighted = true,
-                    highlightColor = tokens.accentCyan,
+                    tintAlpha = 1f,
+                    highlighted = false,
+                    borderWidth = 0.dp,
                     enableBlur = false,
                     pressScale = 0.96f,
                     enabled = !isSyncing,
@@ -675,23 +661,19 @@ private fun ContactListRow(
         }
     }
 
-    GlassSurface(
-        shape = RoundedCornerShape(24.dp),
-        blurRadius = 14.dp,
-        shadowElevation = 6.dp,
-        pressScale = 0.97f,
-        onClick = {
-            haptics.lightTap()
-            onRowClick()
-        },
-        contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .clickable {
+                haptics.lightTap()
+                onRowClick()
+            }
             .testTag("contact_profile_$profileUserId")
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(
@@ -701,7 +683,7 @@ private fun ContactListRow(
                 showPresence = true,
                 isOnline = isOnline,
                 showStoryRing = false,
-                showGlassRing = true
+                showGlassRing = false
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -774,6 +756,13 @@ private fun ContactListRow(
                 }
             }
         }
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.55.dp,
+                color = tokens.borderMid.copy(alpha = 0.7f),
+                modifier = Modifier.padding(start = 74.dp, end = 16.dp)
+            )
+        }
     }
 }
 
@@ -789,9 +778,9 @@ private fun AddByPhoneCard(
     val tokens = LocalGlassTokens.current
     val hasMinDigits = phoneInput.count { it.isDigit() } >= 7
     GlassSurface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(18.dp),
         blurRadius = 16.dp,
-        shadowElevation = 8.dp,
+        shadowElevation = 2.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -846,11 +835,11 @@ private fun AddByPhoneCard(
                         .testTag("add_contact_phone_input")
                 )
                 GlassSurface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(14.dp),
                     tintColor = tokens.accentBlue,
-                    tintAlpha = if (hasMinDigits) (if (tokens.isDark) 0.42f else 0.85f) else 0.16f,
-                    highlighted = hasMinDigits,
-                    highlightColor = tokens.accentCyan,
+                    tintAlpha = if (hasMinDigits) 1f else 0.25f,
+                    highlighted = false,
+                    borderWidth = 0.dp,
                     enableBlur = false,
                     enabled = hasMinDigits && !isSearching,
                     pressScale = 0.95f,
@@ -859,7 +848,7 @@ private fun AddByPhoneCard(
                         onSubmit()
                     },
                     contentAlignment = Alignment.Center,
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("add_contact_phone_button")

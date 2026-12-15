@@ -88,11 +88,9 @@ fun ProfileSetupScreen(
         GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp),
-            shape = RoundedCornerShape(30.dp),
-            blurRadius = 20.dp,
-            shadowElevation = 20.dp,
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp)
+                .widthIn(max = 440.dp),
+            shape = RoundedCornerShape(24.dp),
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 26.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -101,12 +99,12 @@ fun ProfileSetupScreen(
                 UserAvatar(
                     name = trimmedName.ifBlank { "?" },
                     photoUrl = null,
-                    size = 76.dp,
+                    size = 72.dp,
                     showPresence = false,
                     showGlassRing = true
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
                     text = "Set up your profile",
@@ -125,7 +123,7 @@ fun ProfileSetupScreen(
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(22.dp))
 
                 OutlinedTextField(
                     value = nameInput,
@@ -172,10 +170,10 @@ fun ProfileSetupScreen(
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = tokens.accentBlue,
-                        unfocusedBorderColor = tokens.borderMid.copy(alpha = 0.6f),
+                        unfocusedBorderColor = tokens.borderMid,
                         errorBorderColor = tokens.errorRed,
                         focusedLabelColor = tokens.accentCyan,
                         unfocusedLabelColor = tokens.textSecondary,
@@ -188,22 +186,15 @@ fun ProfileSetupScreen(
                         .testTag("setup_profile_name_input")
                 )
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 val canContinue = isNameValid && !isBusy
                 GlassSurface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     tintColor = tokens.accentBlue,
-                    tintAlpha = if (canContinue) {
-                        if (tokens.isDark) 0.56f else 0.88f
-                    } else {
-                        if (tokens.isDark) 0.16f else 0.25f
-                    },
-                    highlighted = canContinue,
-                    highlightColor = tokens.accentCyan,
-                    enableBlur = false,
-                    shadowElevation = if (canContinue) 8.dp else 0.dp,
-                    pressScale = if (canContinue) 0.97f else null,
+                    tintAlpha = if (canContinue) 1f else 0.35f,
+                    borderWidth = 0.dp,
+                    pressScale = if (canContinue) 0.98f else null,
                     enabled = canContinue,
                     onClick = { submit() },
                     contentAlignment = Alignment.Center,

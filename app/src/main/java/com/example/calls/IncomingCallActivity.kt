@@ -271,36 +271,6 @@ fun IncomingCallContent(
     val haptics = rememberIosHaptics()
     val reduceMotion = LocalReduceMotion.current
 
-    val waveProgress = if (reduceMotion) {
-        0f
-    } else {
-        val rippleTransition = rememberInfiniteTransition(label = "incoming_ripple")
-        rippleTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2700, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "waveProgress"
-        ).value
-    }
-
-    val acceptHaloProgress = if (reduceMotion) {
-        0f
-    } else {
-        val haloTransition = rememberInfiniteTransition(label = "incoming_accept_halo")
-        haloTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1500, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "acceptHaloProgress"
-        ).value
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -370,33 +340,7 @@ fun IncomingCallContent(
                     modifier = Modifier.size(220.dp)
                 ) {
                     if (!reduceMotion) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val baseRadius = 62.dp.toPx()
-                            val strokeWidthPx = 1.1.dp.toPx()
-                            for (i in 0..2) {
-                                val progress = (waveProgress + i / 3f) % 1f
-                                val ringRadius = baseRadius * (1f + progress * 0.72f)
-                                val ringAlpha = (1f - progress) * (1f - progress) * 0.26f
-                                drawCircle(
-                                    color = Color.White.copy(alpha = ringAlpha),
-                                    radius = ringRadius,
-                                    center = center,
-                                    style = Stroke(width = strokeWidthPx)
-                                )
-                            }
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.08f),
-                                        Color.Transparent
-                                    ),
-                                    center = center,
-                                    radius = baseRadius * 1.38f
-                                ),
-                                radius = baseRadius * 1.38f,
-                                center = center
-                            )
-                        }
+                        IncomingSonarRippleCanvas(modifier = Modifier.fillMaxSize())
                     }
 
                     UserAvatar(
@@ -486,17 +430,7 @@ fun IncomingCallContent(
                         contentAlignment = Alignment.Center
                     ) {
                         if (!reduceMotion) {
-                            Box(
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .graphicsLayer {
-                                        val s = 1f + acceptHaloProgress * 0.36f
-                                        scaleX = s
-                                        scaleY = s
-                                        alpha = (1f - acceptHaloProgress) * 0.55f
-                                    }
-                                    .border(2.dp, IosGreen, CircleShape)
-                            )
+                            IncomingAcceptPulsingHalo()
                         }
                         FilledIconButton(
                             onClick = {
@@ -531,4 +465,72 @@ fun IncomingCallContent(
             }
         }
     }
+}
+
+@Composable
+private fun IncomingSonarRippleCanvas(modifier: Modifier = Modifier) {
+    val rippleTransition = rememberInfiniteTransition(label = "incoming_ripple")
+    val waveProgressState = rippleTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2700, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "waveProgress"
+    )
+    Canvas(modifier = modifier) {
+        val waveProgress = waveProgressState.value
+        val baseRadius = 62.dp.toPx()
+        val strokeWidthPx = 1.1.dp.toPx()
+        for (i in 0..2) {
+            val progress = (waveProgress + i / 3f) % 1f
+            val ringRadius = baseRadius * (1f + progress * 0.72f)
+            val ringAlpha = (1f - progress) * (1f - progress) * 0.26f
+            drawCircle(
+                color = Color.White.copy(alpha = ringAlpha),
+                radius = ringRadius,
+                center = center,
+                style = Stroke(width = strokeWidthPx)
+            )
+        }
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.08f),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = baseRadius * 1.38f
+            ),
+            radius = baseRadius * 1.38f,
+            center = center
+        )
+    }
+}
+
+@Composable
+private fun IncomingAcceptPulsingHalo() {
+    val haloTransition = rememberInfiniteTransition(label = "incoming_accept_halo")
+    val acceptHaloProgress = haloTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "acceptHaloProgress"
+    )
+    Box(
+        modifier = Modifier
+            .size(68.dp)
+            .graphicsLayer {
+                val p = acceptHaloProgress.value
+                val s = 1f + p * 0.36f
+                scaleX = s
+                scaleY = s
+                alpha = (1f - p) * 0.55f
+            }
+            .border(2.dp, IosGreen, CircleShape)
+    )
 }

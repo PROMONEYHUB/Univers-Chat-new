@@ -25,6 +25,7 @@ class CallAudioController(context: Context) {
     private var isAudioActive: Boolean = false
     private var activeRingtone: Ringtone? = null
 
+    @Synchronized
     fun startCallAudio(speakerOnByDefault: Boolean) {
         runCatching {
             if (!isAudioActive) {
@@ -39,6 +40,7 @@ class CallAudioController(context: Context) {
         }
     }
 
+    @Synchronized
     fun setSpeakerphone(enabled: Boolean) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -63,6 +65,7 @@ class CallAudioController(context: Context) {
         }
     }
 
+    @Synchronized
     fun stopCallAudio() {
         stopRinging()
         if (!isAudioActive) return
@@ -79,6 +82,7 @@ class CallAudioController(context: Context) {
         abandonFocus()
     }
 
+    @Synchronized
     fun startRinging() {
         if (activeRingtone?.isPlaying == true) return
         runCatching {
@@ -93,6 +97,7 @@ class CallAudioController(context: Context) {
         triggerVibrationPulse()
     }
 
+    @Synchronized
     fun stopRinging() {
         runCatching {
             activeRingtone?.stop()

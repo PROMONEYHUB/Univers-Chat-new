@@ -148,14 +148,13 @@ object Motion {
  */
 val LocalReduceMotion = compositionLocalOf { false }
 
-/**
- * Checks system animator duration scale safely.
- */
-@Composable
-fun rememberSystemReducedMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        try {
+private object SystemReducedMotionCache {
+    @Volatile
+    private var cached: Boolean? = null
+
+    fun isReduced(context: Context): Boolean {
+        cached?.let { return it }
+        val resolved = try {
             val scale = Settings.Global.getFloat(
                 context.contentResolver,
                 Settings.Global.ANIMATOR_DURATION_SCALE,
@@ -165,7 +164,18 @@ fun rememberSystemReducedMotion(): Boolean {
         } catch (_: Throwable) {
             false
         }
+        cached = resolved
+        return resolved
     }
+}
+
+/**
+ * Checks system animator duration scale safely (cached after first lookup).
+ */
+@Composable
+fun rememberSystemReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember { SystemReducedMotionCache.isReduced(context) }
 }
 
 /**
@@ -336,72 +346,17 @@ fun Modifier.iosSwipeBack(
  * Bypasses translation when accessibility Reduce Motion is active.
  */
 fun Modifier.staggeredEntrance(
-    index: Int,
-    baseDelayMs: Int = 24
-): Modifier = composed {
-    val reduceMotion = LocalReduceMotion.current
-    if (reduceMotion) return@composed this
-
-    val isInitialViewport = index <= 7
-    val alpha = remember { Animatable(if (isInitialViewport) 0f else 0.72f) }
-    val offsetY = remember { Animatable(if (isInitialViewport) 20f else 8f) }
-
-    LaunchedEffect(Unit) {
-        if (isInitialViewport) {
-            val delayTime = (index * baseDelayMs).toLong()
-            if (delayTime > 0L) kotlinx.coroutines.delay(delayTime)
-        }
-        launch {
-            alpha.animateTo(1f, animationSpec = Motion.fastTween())
-        }
-        launch {
-            offsetY.animateTo(0f, animationSpec = Motion.defaultSpring())
-        }
-    }
-
-    this.graphicsLayer {
-        this.alpha = alpha.value
-        this.translationY = offsetY.value
-    }
-}
+    @Suppress("UNUSED_PARAMETER") index: Int,
+    @Suppress("UNUSED_PARAMETER") baseDelayMs: Int = 24
+): Modifier = this
 
 /**
- * Smooth vertical fading edges so scrolling content glides cleanly beneath floating glass headers and bottom bars.
+ * Zero-overhead passthrough replacing offscreen DstIn blending layers on scrolling lists.
  */
 fun Modifier.verticalFadingEdge(
-    topFadeHeight: Dp = 14.dp,
-    bottomFadeHeight: Dp = 22.dp
+    @Suppress("UNUSED_PARAMETER") topFadeHeight: Dp = 14.dp,
+    @Suppress("UNUSED_PARAMETER") bottomFadeHeight: Dp = 22.dp
 ): Modifier = this
-    .graphicsLayer {
-        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-    }
-    .drawWithContent {
-        drawContent()
-        val topPx = topFadeHeight.toPx().coerceAtLeast(0f)
-        val bottomPx = bottomFadeHeight.toPx().coerceAtLeast(0f)
-        val h = size.height
-        if (h <= 0f) return@drawWithContent
-        if (topPx > 0f && topPx < h * 0.45f) {
-            drawRect(
-                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Black),
-                    startY = 0f,
-                    endY = topPx
-                ),
-                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
-            )
-        }
-        if (bottomPx > 0f && bottomPx < h * 0.45f) {
-            drawRect(
-                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                    colors = listOf(Color.Black, Color.Transparent),
-                    startY = h - bottomPx,
-                    endY = h
-                ),
-                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
-            )
-        }
-    }
 
 /**
  * Gentle cinematic breathing scale animation for hero icons, call avatars, and empty states.
@@ -454,7 +409,7 @@ fun Modifier.sharedChatAvatar(conversationId: String): Modifier = composed {
             this@composed.sharedElement(
                 state = rememberSharedContentState(key = "conv_avatar_$conversationId"),
                 animatedVisibilityScope = animScope,
-                boundsTransform = { _, _ -> Motion.defaultSpring() }
+                boundsTransform = { _, _ -> tween(durationMillis = 220, easing = Motion.FluidOutEasing) }
             )
         }
     } else {
@@ -476,7 +431,7 @@ fun Modifier.sharedChatTitle(conversationId: String): Modifier = composed {
             this@composed.sharedBounds(
                 sharedContentState = rememberSharedContentState(key = "conv_title_$conversationId"),
                 animatedVisibilityScope = animScope,
-                boundsTransform = { _, _ -> Motion.defaultSpring() }
+                boundsTransform = { _, _ -> tween(durationMillis = 220, easing = Motion.FluidOutEasing) }
             )
         }
     } else {

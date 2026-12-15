@@ -100,12 +100,13 @@ class PresenceCoordinator(
     }
 
     private fun evaluatePresenceState() {
-        val shouldBeOnline = isAppInForeground && isNetworkAvailable && Firebase.auth.currentUser != null
+        val currentUser = runCatching { com.example.FirebaseBootstrap.auth(context).currentUser }.getOrNull()
+        val shouldBeOnline = isAppInForeground && isNetworkAvailable && currentUser != null
         if (shouldBeOnline) {
             startHeartbeat()
         } else {
             cancelHeartbeat()
-            if (Firebase.auth.currentUser != null) {
+            if (currentUser != null) {
                 scope.launch {
                     try {
                         repository.setOnlinePresence(isOnline = false)

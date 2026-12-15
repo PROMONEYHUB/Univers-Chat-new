@@ -33,10 +33,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,6 +68,7 @@ object CrashCatcher {
     private const val KEY_STACK_TRACE = "stack_trace"
     private const val KEY_HAS_CRASH = "has_crash"
 
+    @Immutable
     data class SavedCrash(
         val exceptionClass: String,
         val message: String,
@@ -123,7 +130,13 @@ fun DebugCrashDialogHost() {
     if (!BuildConfig.DEBUG) return
 
     val context = LocalContext.current
-    var savedCrash by remember { mutableStateOf(CrashCatcher.getSavedCrash(context)) }
+    val scope = rememberCoroutineScope()
+    var savedCrash by remember { mutableStateOf<CrashCatcher.SavedCrash?>(null) }
+    LaunchedEffect(context) {
+        savedCrash = withContext(Dispatchers.IO) {
+            CrashCatcher.getSavedCrash(context)
+        }
+    }
 
     if (savedCrash != null) {
         val crash = savedCrash!!
@@ -237,8 +250,10 @@ fun DebugCrashDialogHost() {
 
                         Button(
                             onClick = {
-                                CrashCatcher.clearSavedCrash(context)
                                 savedCrash = null
+                                scope.launch(Dispatchers.IO) {
+                                    CrashCatcher.clearSavedCrash(context)
+                                }
                             },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(

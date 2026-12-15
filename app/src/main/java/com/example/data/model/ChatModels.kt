@@ -57,7 +57,7 @@ data class UserProfile(
         staleAfterMillis: Long = 65_000L
     ): Boolean {
         if (isOnline != true) return false
-        val seen = lastSeenAt?.toDate()?.time ?: return false
+        val seen = lastSeenAt?.toMillisSafe() ?: return false
         return (nowMillis - seen) <= staleAfterMillis
     }
 
@@ -138,11 +138,11 @@ data class Conversation(
 
     fun isMessageReadByOthers(message: Message, currentUserId: String): Boolean {
         if (message.senderId != currentUserId) return false
-        val msgMillis = message.createdAt?.toDate()?.time ?: return false
+        val msgMillis = message.createdAt?.toMillisSafe() ?: return false
         val otherIds = members.orEmpty().filter { it != currentUserId }
         if (otherIds.isEmpty()) return true
         return otherIds.any { peerId ->
-            val peerReadMillis = lastReadAt?.get(peerId)?.toDate()?.time ?: 0L
+            val peerReadMillis = lastReadAt?.get(peerId)?.toMillisSafe() ?: 0L
             peerReadMillis >= msgMillis
         }
     }
@@ -160,9 +160,9 @@ data class Conversation(
                 uid != currentUserId &&
                     uid !in blockedUserIds &&
                     uid in currentMembers &&
-                    (nowMillis - ts.toDate().time) <= staleAfterMillis
+                    (nowMillis - ts.toMillisSafe()) <= staleAfterMillis
             }
-            .sortedByDescending { it.value.toDate().time }
+            .sortedByDescending { it.value.toMillisSafe() }
             .map { it.key }
             .toList()
     }
@@ -295,3 +295,5 @@ fun buildDirectConversationId(uidA: String, uidB: String): String {
     val sorted = listOf(uidA, uidB).sorted()
     return "dm_${sorted[0]}_${sorted[1]}"
 }
+
+fun Timestamp.toMillisSafe(): Long = seconds * 1000L + nanoseconds / 1_000_000L

@@ -22,16 +22,28 @@ object ImageUtils {
     private const val AVATAR_MAX_DIMENSION_PX = 256
     private const val AVATAR_MAX_RAW_BYTES = 32_000
 
-    private val bitmapCache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(16 * 1024) {
+    private val bitmapCache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(8 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
 
-    private val imageBitmapCache: LruCache<String, ImageBitmap> = object : LruCache<String, ImageBitmap>(120) {}
+    private val imageBitmapCache: LruCache<String, ImageBitmap> = object : LruCache<String, ImageBitmap>(10 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            val kb = (value.width.toLong() * value.height.toLong() * 4L) / 1024L
+            return kb.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        }
+    }
 
-    private fun cacheKey(payload: String): String {
-        val prefix = if (payload.length > 24) payload.substring(0, 24) else payload
-        val suffix = if (payload.length > 24) payload.substring(payload.length - 24) else ""
-        return "${payload.length}:${payload.hashCode()}:$prefix:$suffix"
+    private fun cacheKey(payload: String, maxTargetPx: Int? = null): String {
+        val len = payload.length
+        val prefix = if (len > 24) payload.substring(0, 24) else payload
+        val middle = if (len > 72) payload.substring(len / 2 - 12, len / 2 + 12) else ""
+        val suffix = if (len > 24) payload.substring(len - 24) else ""
+        return "${maxTargetPx ?: 0}:$len:$prefix:$middle:$suffix"
+    }
+
+    fun clearCachesOnMemoryPressure() {
+        bitmapCache.evictAll()
+        imageBitmapCache.evictAll()
     }
 
     fun encodeUriToCompressedBase64(context: Context, uri: Uri): String? {
@@ -94,50 +106,79 @@ object ImageUtils {
         return !value.isNullOrBlank() && value.startsWith("data:image/")
     }
 
-    fun decodeDataUriToBitmap(dataUri: String): Bitmap? {
+    fun decodeDataUriToBitmap(dataUri: String, maxTargetPx: Int? = null): Bitmap? {
         val commaIndex = dataUri.indexOf(',')
         if (commaIndex < 0 || commaIndex >= dataUri.lastIndex) return null
         val payload = dataUri.substring(commaIndex + 1)
-        return decodeBase64ToBitmap(payload)
+        return decodeBase64ToBitmap(payload, maxTargetPx)
     }
 
-    fun getCachedDataUriImageBitmap(dataUri: String?): ImageBitmap? {
+    fun getCachedDataUriImageBitmap(dataUri: String?, maxTargetPx: Int? = null): ImageBitmap? {
         if (dataUri.isNullOrBlank()) return null
         val commaIndex = dataUri.indexOf(',')
         if (commaIndex < 0 || commaIndex >= dataUri.lastIndex) return null
-        return getCachedBase64ImageBitmap(dataUri.substring(commaIndex + 1))
+        return getCachedBase64ImageBitmap(dataUri.substring(commaIndex + 1), maxTargetPx)
     }
 
-    fun getCachedBase64ImageBitmap(base64: String?): ImageBitmap? {
+    fun getCachedBase64ImageBitmap(base64: String?, maxTargetPx: Int? = null): ImageBitmap? {
         if (base64.isNullOrBlank()) return null
-        return imageBitmapCache.get(cacheKey(base64))
+        return imageBitmapCache.get(cacheKey(base64, maxTargetPx))
     }
 
-    fun decodeDataUriToImageBitmap(dataUri: String): ImageBitmap? {
+    fun decodeDataUriToImageBitmap(dataUri: String, maxTargetPx: Int? = null): ImageBitmap? {
         val commaIndex = dataUri.indexOf(',')
         if (commaIndex < 0 || commaIndex >= dataUri.lastIndex) return null
         val payload = dataUri.substring(commaIndex + 1)
-        return decodeBase64ToImageBitmap(payload)
+        return decodeBase64ToImageBitmap(payload, maxTargetPx)
     }
 
-    fun decodeBase64ToImageBitmap(base64: String): ImageBitmap? {
-        val key = cacheKey(base64)
-        imageBitmapCache.get(key)?.let { return it }
-        val bitmap = decodeBase64ToBitmap(base64) ?: return null
-        val imageBitmap = bitmap.asImageBitmap()
-        imageBitmapCache.put(key, imageBitmap)
-        return imageBitmap
+    fun decodeBase64ToImageBitmap(base64: String, maxTargetPx: Int? = null): ImageBitmap? {
+        return try {
+            val key = cacheKey(base64, maxTargetPx)
+            imageBitmapCache.get(key)?.let { return it }
+            val bitmap = decodeBase64ToBitmap(base64, maxTargetPx) ?: return null
+            val imageBitmap = bitmap.asImageBitmap()
+            imageBitmapCache.put(key, imageBitmap)
+            imageBitmap
+        } catch (_: OutOfMemoryError) {
+            clearCachesOnMemoryPressure()
+            null
+        } catch (_: Throwable) {
+            null
+        }
     }
 
-    fun decodeBase64ToBitmap(base64: String): Bitmap? {
-        val key = cacheKey(base64)
+    fun decodeBase64ToBitmap(base64: String, maxTargetPx: Int? = null): Bitmap? {
+        val key = cacheKey(base64, maxTargetPx)
         bitmapCache.get(key)?.takeIf { !it.isRecycled }?.let { return it }
         return try {
             val bytes = Base64.decode(base64, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { decoded ->
-                bitmapCache.put(key, decoded)
+            val decoded = if (maxTargetPx != null && maxTargetPx > 0) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sampleSize = 1
+                val maxSide = max(bounds.outWidth, bounds.outHeight)
+                while (maxSide > 0 && (maxSide / (sampleSize * 2)) >= maxTargetPx && sampleSize < 32) {
+                    sampleSize *= 2
+                }
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            } else {
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             }
-        } catch (_: Exception) {
+            decoded?.also { bmp ->
+                bitmapCache.put(key, bmp)
+            }
+        } catch (_: OutOfMemoryError) {
+            clearCachesOnMemoryPressure()
+            null
+        } catch (_: Throwable) {
             null
         }
     }

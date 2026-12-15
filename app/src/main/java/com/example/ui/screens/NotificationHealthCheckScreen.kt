@@ -52,12 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,73 +61,42 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.Conversation
-import com.example.notifications.FcmTokenManager
 import com.example.notifications.NotificationHelper
-import com.example.notifications.PushBackendHealthStatus
-import com.example.notifications.PushNotificationDispatcher
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.LocalGlassTokens
-import kotlinx.coroutines.launch
+import com.example.ui.viewmodel.NotificationHealthViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationHealthCheckScreen(
     currentUserId: String,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    healthViewModel: NotificationHealthViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
+    val uiState by healthViewModel.uiState.collectAsStateWithLifecycle()
 
-    var hasNotifPermission by remember {
-        mutableStateOf(NotificationHelper.hasNotificationPermission(context))
-    }
-    var pushBackendHealth by remember {
-        mutableStateOf<PushBackendHealthStatus?>(null)
-    }
-    var isCheckingPushServer by remember { mutableStateOf(false) }
-    var fcmToken by remember {
-        mutableStateOf<String?>(FcmTokenManager.getLastSyncedToken(context))
-    }
-    var isRefreshingToken by remember { mutableStateOf(false) }
-    var testFeedback by remember { mutableStateOf<String?>(null) }
+    val hasNotifPermission = uiState.hasNotifPermission
+    val pushBackendHealth = uiState.pushBackendHealth
+    val isCheckingPushServer = uiState.isCheckingPushServer
+    val fcmToken = uiState.fcmToken
+    val isRefreshingToken = uiState.isRefreshingToken
+    val isMessagesChannelEnabled = uiState.isMessagesChannelEnabled
+    val isCallsChannelEnabled = uiState.isCallsChannelEnabled
+    val testFeedback = uiState.testFeedback
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        hasNotifPermission = granted || NotificationHelper.hasNotificationPermission(context)
-    }
-
-    LaunchedEffect(Unit) {
-        if (fcmToken == null) {
-            fcmToken = FcmTokenManager.fetchCurrentToken()
-        }
-        isCheckingPushServer = true
-        pushBackendHealth = PushNotificationDispatcher.checkBackendHealth()
-        isCheckingPushServer = false
-    }
-
-    val notificationManager = remember(context) {
-        context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-    }
-
-    val isMessagesChannelEnabled = remember(notificationManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && notificationManager != null) {
-            val channel = notificationManager.getNotificationChannel(NotificationHelper.CHANNEL_MESSAGES)
-            channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
-        } else true
-    }
-
-    val isCallsChannelEnabled = remember(notificationManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && notificationManager != null) {
-            val channel = notificationManager.getNotificationChannel(NotificationHelper.CHANNEL_CALLS)
-            channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
-        } else true
+        healthViewModel.onPermissionResult(granted)
     }
 
     val isPushBackendHealthy = pushBackendHealth?.let {
@@ -197,12 +161,12 @@ fun NotificationHealthCheckScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
+            item(key = "health_status_banner", contentType = "status_banner") {
                 // Overall Status Banner
                 HealthStatusBanner(allOptimal = allOptimal)
             }
 
-            item {
+            item(key = "delivery_diagnostics_header", contentType = "section_header") {
                 Text(
                     text = "Delivery Diagnostics",
                     style = MaterialTheme.typography.labelLarge,
@@ -212,7 +176,7 @@ fun NotificationHealthCheckScreen(
             }
 
             // 1. Notification Permission
-            item {
+            item(key = "check_notif_permission", contentType = "health_card") {
                 HealthCheckCard(
                     icon = Icons.Rounded.Notifications,
                     title = "System Notification Permission",
@@ -235,7 +199,7 @@ fun NotificationHealthCheckScreen(
             }
 
             // 2. Push Notification Server (Killed-State Wakeup)
-            item {
+            item(key = "check_push_server", contentType = "health_card") {
                 val health = pushBackendHealth
                 val serverStatus = when {
                     isCheckingPushServer || health == null -> HealthStatus.WARNING
@@ -262,17 +226,13 @@ fun NotificationHealthCheckScreen(
                     actionText = if (isCheckingPushServer) "Checking..." else "Re-check Server",
                     onAction = {
                         haptics.lightTap()
-                        isCheckingPushServer = true
-                        coroutineScope.launch {
-                            pushBackendHealth = PushNotificationDispatcher.checkBackendHealth()
-                            isCheckingPushServer = false
-                        }
+                        healthViewModel.recheckPushServer()
                     }
                 )
             }
 
             // 3. Message Notification Channel
-            item {
+            item(key = "check_messages_channel", contentType = "health_card") {
                 HealthCheckCard(
                     icon = Icons.Rounded.NotificationsActive,
                     title = "Messages Channel",
@@ -291,7 +251,7 @@ fun NotificationHealthCheckScreen(
             }
 
             // 4. Calls Notification Channel
-            item {
+            item(key = "check_calls_channel", contentType = "health_card") {
                 HealthCheckCard(
                     icon = Icons.Rounded.PhoneInTalk,
                     title = "Voice & Video Calls Channel",
@@ -310,7 +270,7 @@ fun NotificationHealthCheckScreen(
             }
 
             // 5. FCM Push Token
-            item {
+            item(key = "check_fcm_token", contentType = "health_card") {
                 HealthCheckCard(
                     icon = Icons.Rounded.VpnKey,
                     title = "FCM Registration Token",
@@ -323,17 +283,12 @@ fun NotificationHealthCheckScreen(
                     actionText = if (isRefreshingToken) "Syncing..." else "Refresh Token",
                     onAction = {
                         haptics.lightTap()
-                        isRefreshingToken = true
-                        coroutineScope.launch {
-                            FcmTokenManager.syncDeviceToken(context, currentUserId)
-                            fcmToken = FcmTokenManager.fetchCurrentToken()
-                            isRefreshingToken = false
-                        }
+                        healthViewModel.refreshFcmToken(currentUserId)
                     }
                 )
             }
 
-            item {
+            item(key = "live_push_suite_header", contentType = "section_header") {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "Live Push Testing Suite",
@@ -344,7 +299,7 @@ fun NotificationHealthCheckScreen(
             }
 
             // Live Test Message
-            item {
+            item(key = "test_message_push_card", contentType = "test_action_card") {
                 GlassSurface(
                     shape = RoundedCornerShape(24.dp),
                     shadowElevation = 8.dp,
@@ -389,7 +344,7 @@ fun NotificationHealthCheckScreen(
                                     messageText = "Push test confirmed! High-priority delivery is functioning properly.",
                                     timestampMillis = System.currentTimeMillis()
                                 )
-                                testFeedback = "Test message notification dispatched."
+                                healthViewModel.setTestFeedback("Test message notification dispatched.")
                             },
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             modifier = Modifier
@@ -420,7 +375,7 @@ fun NotificationHealthCheckScreen(
             }
 
             // Live Test Call
-            item {
+            item(key = "test_call_push_card", contentType = "test_action_card") {
                 GlassSurface(
                     shape = RoundedCornerShape(24.dp),
                     shadowElevation = 8.dp,
@@ -457,7 +412,7 @@ fun NotificationHealthCheckScreen(
                                     callerPhotoUrl = null,
                                     isVideoCall = false
                                 )
-                                testFeedback = "Test call alert triggered. Tap Decline or swipe away to dismiss."
+                                healthViewModel.setTestFeedback("Test call alert triggered. Tap Decline or swipe away to dismiss.")
                             },
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             modifier = Modifier
@@ -488,7 +443,7 @@ fun NotificationHealthCheckScreen(
             }
 
             if (testFeedback != null) {
-                item {
+                item(key = "test_feedback_message", contentType = "feedback_text") {
                     Text(
                         text = testFeedback.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
@@ -498,7 +453,7 @@ fun NotificationHealthCheckScreen(
                 }
             }
 
-            item {
+            item(key = "health_bottom_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(28.dp))
             }
         }

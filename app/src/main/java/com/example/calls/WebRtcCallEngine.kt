@@ -1,6 +1,7 @@
 package com.example.calls
 
 import android.content.Context
+import android.os.Looper
 import android.util.Log
 import com.example.data.model.CallQualityPreset
 import com.example.data.model.IceCandidateSignal
@@ -299,7 +300,9 @@ class WebRtcCallEngine(
         renderer.setMirror(mirror)
         renderer.setEnableHardwareScaler(true)
         renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-        renderer.setZOrderMediaOverlay(overlay)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            renderer.setZOrderMediaOverlay(overlay)
+        }
     }
 
     suspend fun createOfferSdp(): String {
@@ -403,6 +406,33 @@ class WebRtcCallEngine(
                     Log.w(TAG, "Camera switch error: $errorDescription")
                 }
             })
+        }
+    }
+
+    fun sampleAudioLevel(onSample: (Float) -> Unit) {
+        if (isDisposed) {
+            onSample(0f)
+            return
+        }
+        val pc = peerConnection ?: run {
+            onSample(0f)
+            return
+        }
+        runCatching {
+            pc.getStats { report ->
+                var maxLevel = 0f
+                report?.statsMap?.values?.forEach { stats ->
+                    val type = stats.type
+                    if (type == "media-source" || type == "inbound-rtp") {
+                        val raw = stats.members["audioLevel"] as? Number
+                        val level = raw?.toFloat()?.coerceIn(0f, 1f) ?: 0f
+                        if (level > maxLevel) maxLevel = level
+                    }
+                }
+                onSample(maxLevel)
+            }
+        }.onFailure {
+            onSample(0f)
         }
     }
 

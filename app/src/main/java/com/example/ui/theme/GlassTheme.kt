@@ -17,8 +17,7 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 
 /**
- * Pure Liquid Glass (iOS 26-inspired) visual token set.
- * Dark-first high-contrast palette with optional frosted light palette.
+ * Refined tonal surface & accent tokens for Dark (Obsidian Slate) and Light (Porcelain) modes.
  */
 @Immutable
 data class GlassTokens(
@@ -52,71 +51,66 @@ data class GlassTokens(
 
 val DarkGlassTokens = GlassTokens(
     isDark = true,
-    canvasBase = Color(0xFF000000),
-    blobBlue = Color(0xFF151518),
-    blobViolet = Color(0xFF101013),
-    blobCyan = Color(0xFF1B1B1F),
-    blobPink = Color(0xFF0B0B0D),
-    whiteTintMin = 0.07f,
-    whiteTintMax = 0.13f,
-    fallbackGlassTop = Color(0xEB121214),
-    fallbackGlassBottom = Color(0xE008080A),
-    borderBrightTopLeft = Color.White.copy(alpha = 0.36f),
-    borderMid = Color.White.copy(alpha = 0.13f),
-    borderFadeBottomRight = Color.White.copy(alpha = 0.04f),
-    innerTopHighlight = Color.White.copy(alpha = 0.15f),
-    textPrimary = Color.White,
-    textSecondary = Color.White.copy(alpha = 0.65f),
+    canvasBase = Color(0xFF0A0C10),
+    blobBlue = Color(0xFF141D2E),
+    blobViolet = Color(0xFF101521),
+    blobCyan = Color(0xFF162033),
+    blobPink = Color(0xFF0D1017),
+    whiteTintMin = 0.05f,
+    whiteTintMax = 0.10f,
+    fallbackGlassTop = Color(0xFF141822),
+    fallbackGlassBottom = Color(0xFF11151E),
+    borderBrightTopLeft = Color.White.copy(alpha = 0.10f),
+    borderMid = Color.White.copy(alpha = 0.08f),
+    borderFadeBottomRight = Color.White.copy(alpha = 0.05f),
+    innerTopHighlight = Color.White.copy(alpha = 0.04f),
+    textPrimary = Color(0xFFF8FAFC),
+    textSecondary = Color(0xFF94A3B8),
     accentBlue = Color(0xFF2563EB),
-    accentCyan = Color(0xFFE4E4E7),
-    accentViolet = Color(0xFFD4D4D8),
+    accentCyan = Color(0xFF60A5FA),
+    accentViolet = Color(0xFF818CF8),
     successGreen = Color(0xFF22C55E),
-    errorRed = Color(0xFFFF453A),
-    defaultCornerRadius = 28.dp,
-    cardCornerRadius = 26.dp,
-    pillCornerRadius = 28.dp,
-    defaultBlurRadius = 18.dp,
-    shadowColor = Color.Black.copy(alpha = 0.65f)
+    errorRed = Color(0xFFF87171),
+    defaultCornerRadius = 22.dp,
+    cardCornerRadius = 20.dp,
+    pillCornerRadius = 24.dp,
+    defaultBlurRadius = 16.dp,
+    shadowColor = Color.Black.copy(alpha = 0.40f)
 )
 
 val LightGlassTokens = GlassTokens(
     isDark = false,
-    canvasBase = Color(0xFFF4F6F9),
-    blobBlue = Color(0xFFE2E6EE),
-    blobViolet = Color(0xFFE9ECF2),
-    blobCyan = Color(0xFFDCE1EA),
-    blobPink = Color(0xFFEEF1F6),
-    whiteTintMin = 0.42f,
-    whiteTintMax = 0.58f,
-    fallbackGlassTop = Color(0xEBFFFFFF),
-    fallbackGlassBottom = Color(0xD9F4F6FA),
-    borderBrightTopLeft = Color.White.copy(alpha = 0.92f),
-    borderMid = Color.White.copy(alpha = 0.48f),
-    borderFadeBottomRight = Color(0xFF64748B).copy(alpha = 0.16f),
-    innerTopHighlight = Color.White.copy(alpha = 0.68f),
-    textPrimary = Color(0xFF0B1220),
-    textSecondary = Color(0xFF0B1220).copy(alpha = 0.65f),
+    canvasBase = Color(0xFFF4F6FA),
+    blobBlue = Color(0xFFE6ECF7),
+    blobViolet = Color(0xFFEDF1F8),
+    blobCyan = Color(0xFFE2E9F5),
+    blobPink = Color(0xFFF1F4F9),
+    whiteTintMin = 0.60f,
+    whiteTintMax = 0.85f,
+    fallbackGlassTop = Color(0xFFFFFFFF),
+    fallbackGlassBottom = Color(0xFFFAFBFE),
+    borderBrightTopLeft = Color(0xFF0F172A).copy(alpha = 0.08f),
+    borderMid = Color(0xFF0F172A).copy(alpha = 0.07f),
+    borderFadeBottomRight = Color(0xFF0F172A).copy(alpha = 0.05f),
+    innerTopHighlight = Color.White.copy(alpha = 0.50f),
+    textPrimary = Color(0xFF0F172A),
+    textSecondary = Color(0xFF64748B),
     accentBlue = Color(0xFF2563EB),
-    accentCyan = Color(0xFF1F2937),
-    accentViolet = Color(0xFF4B5563),
+    accentCyan = Color(0xFF2563EB),
+    accentViolet = Color(0xFF4F46E5),
     successGreen = Color(0xFF16A34A),
     errorRed = Color(0xFFDC2626),
-    defaultCornerRadius = 28.dp,
-    cardCornerRadius = 26.dp,
-    pillCornerRadius = 28.dp,
-    defaultBlurRadius = 18.dp,
-    shadowColor = Color(0xFF1E293B).copy(alpha = 0.16f)
+    defaultCornerRadius = 22.dp,
+    cardCornerRadius = 20.dp,
+    pillCornerRadius = 24.dp,
+    defaultBlurRadius = 16.dp,
+    shadowColor = Color(0xFF0F172A).copy(alpha = 0.08f)
 )
 
 val LocalGlassTokens = compositionLocalOf { DarkGlassTokens }
 val LocalHazeState = compositionLocalOf<HazeState?> { null }
-val LocalGlassBlurSupported = staticCompositionLocalOf { true }
+val LocalGlassBlurSupported = staticCompositionLocalOf { false }
 
-/**
- * Checks whether real-time backdrop blur should be enabled on this device:
- * - Requires Android 12 (API 31+) where RenderEffect backdrop blur is hardware-accelerated
- * - Disables live blur on low-RAM / constrained devices, falling back to frosted gradients
- */
 fun isDeviceGlassBlurSupported(context: Context): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
     return runCatching {
@@ -137,10 +131,6 @@ fun rememberGlassBlurSupported(): Boolean {
     return remember(context) { isDeviceGlassBlurSupported(context) }
 }
 
-/**
- * Reusable Liquid Glass theme provider wrapping MaterialTheme and providing
- * GlassTokens, HazeState backdrop blur reference, and device blur capabilities.
- */
 @Composable
 fun GlassTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

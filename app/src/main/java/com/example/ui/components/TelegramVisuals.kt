@@ -31,40 +31,70 @@ import com.example.ui.theme.LocalIsTelegramDark
 import com.example.ui.theme.TelegramDarkChatCanvas
 import com.example.ui.theme.TelegramLightBackground
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
 @Stable
 class UniversPreferencesState(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefs by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
-    // Default to Dark (true); users can switch Dark / Light anytime in Settings
-    var nightModeOverride by mutableStateOf<Boolean?>(
-        when (prefs.getInt(KEY_NIGHT_MODE, 1)) {
-            1 -> true
-            0 -> false
-            -1 -> null
-            else -> true
+    // Default to Dark (true); hydrated asynchronously off the Main thread via loadFromDisk()
+    var nightModeOverride by mutableStateOf<Boolean?>(true)
+        private set
+
+    var inAppBannersEnabled by mutableStateOf(true)
+        private set
+
+    var showMessagePreviews by mutableStateOf(true)
+        private set
+
+    var vibrateEnabled by mutableStateOf(true)
+        private set
+
+    var strictContactPrivacy by mutableStateOf(true)
+        private set
+
+    var allowStrangerCalls by mutableStateOf(false)
+        private set
+
+    suspend fun loadFromDisk() {
+        val loaded = withContext(Dispatchers.IO) {
+            val night = when (prefs.getInt(KEY_NIGHT_MODE, 1)) {
+                1 -> true
+                0 -> false
+                -1 -> null
+                else -> true
+            }
+            LoadedPrefs(
+                nightMode = night,
+                banners = prefs.getBoolean(KEY_IN_APP_BANNERS, true),
+                previews = prefs.getBoolean(KEY_MESSAGE_PREVIEWS, true),
+                vibrate = prefs.getBoolean(KEY_VIBRATE, true),
+                strictContacts = prefs.getBoolean(KEY_STRICT_CONTACTS, true),
+                strangerCalls = prefs.getBoolean(KEY_STRANGER_CALLS, false)
+            )
         }
-    )
-        private set
-
-    var inAppBannersEnabled by mutableStateOf(prefs.getBoolean(KEY_IN_APP_BANNERS, true))
-        private set
-
-    var showMessagePreviews by mutableStateOf(prefs.getBoolean(KEY_MESSAGE_PREVIEWS, true))
-        private set
-
-    var vibrateEnabled by mutableStateOf(prefs.getBoolean(KEY_VIBRATE, true))
-        private set
-
-    var strictContactPrivacy by mutableStateOf(prefs.getBoolean(KEY_STRICT_CONTACTS, true))
-        private set
-
-    var allowStrangerCalls by mutableStateOf(prefs.getBoolean(KEY_STRANGER_CALLS, false))
-        private set
+        nightModeOverride = loaded.nightMode
+        inAppBannersEnabled = loaded.banners
+        showMessagePreviews = loaded.previews
+        vibrateEnabled = loaded.vibrate
+        strictContactPrivacy = loaded.strictContacts
+        allowStrangerCalls = loaded.strangerCalls
+    }
 
     fun toggleNightMode(currentlyDark: Boolean) {
         val next = !currentlyDark
         nightModeOverride = next
-        prefs.edit().putInt(KEY_NIGHT_MODE, if (next) 1 else 0).apply()
+        ioScope.launch {
+            prefs.edit().putInt(KEY_NIGHT_MODE, if (next) 1 else 0).apply()
+        }
     }
 
     fun setNightMode(night: Boolean?) {
@@ -74,33 +104,54 @@ class UniversPreferencesState(context: Context) {
             false -> 0
             null -> -1
         }
-        prefs.edit().putInt(KEY_NIGHT_MODE, stored).apply()
+        ioScope.launch {
+            prefs.edit().putInt(KEY_NIGHT_MODE, stored).apply()
+        }
     }
 
     fun updateInAppBanners(enabled: Boolean) {
         inAppBannersEnabled = enabled
-        prefs.edit().putBoolean(KEY_IN_APP_BANNERS, enabled).apply()
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_IN_APP_BANNERS, enabled).apply()
+        }
     }
 
     fun updateShowMessagePreviews(enabled: Boolean) {
         showMessagePreviews = enabled
-        prefs.edit().putBoolean(KEY_MESSAGE_PREVIEWS, enabled).apply()
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_MESSAGE_PREVIEWS, enabled).apply()
+        }
     }
 
     fun updateVibrate(enabled: Boolean) {
         vibrateEnabled = enabled
-        prefs.edit().putBoolean(KEY_VIBRATE, enabled).apply()
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_VIBRATE, enabled).apply()
+        }
     }
 
     fun updateStrictContactPrivacy(enabled: Boolean) {
         strictContactPrivacy = enabled
-        prefs.edit().putBoolean(KEY_STRICT_CONTACTS, enabled).apply()
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_STRICT_CONTACTS, enabled).apply()
+        }
     }
 
     fun updateAllowStrangerCalls(enabled: Boolean) {
         allowStrangerCalls = enabled
-        prefs.edit().putBoolean(KEY_STRANGER_CALLS, enabled).apply()
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_STRANGER_CALLS, enabled).apply()
+        }
     }
+
+    private data class LoadedPrefs(
+        val nightMode: Boolean?,
+        val banners: Boolean,
+        val previews: Boolean,
+        val vibrate: Boolean,
+        val strictContacts: Boolean,
+        val strangerCalls: Boolean
+    )
 
     private companion object {
         const val PREFS_NAME = "univers_chat_prefs"

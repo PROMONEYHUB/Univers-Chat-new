@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 
 // =====================================================================
-// Single Restrained Brand Accent — Zero Gradients, Zero Rainbow Themes
+// Restrained Sapphire Brand Accent
 // =====================================================================
 @Immutable
 enum class UniversAccentTheme(
@@ -21,13 +21,13 @@ enum class UniversAccentTheme(
 ) {
     OCEAN(
         label = "Default",
-        primaryLight = Color(0xFF2B5CD9),
-        primaryDark = Color(0xFF4C82F7),
-        secondaryAccent = Color(0xFF5E6673),
-        containerLight = Color(0xFFEBEEF2),
-        onContainerLight = Color(0xFF111318),
-        containerDark = Color(0xFF1D2129),
-        onContainerDark = Color(0xFFF4F5F7)
+        primaryLight = Color(0xFF2563EB),
+        primaryDark = Color(0xFF4F8BFF),
+        secondaryAccent = Color(0xFF64748B),
+        containerLight = Color(0xFFE8EFFC),
+        onContainerLight = Color(0xFF0F172A),
+        containerDark = Color(0xFF1A2234),
+        onContainerDark = Color(0xFFF1F5F9)
     );
 
     fun primary(isDark: Boolean): Color = if (isDark) primaryDark else primaryLight
@@ -40,11 +40,11 @@ enum class UniversAccentTheme(
 }
 
 // =====================================================================
-// Modern Premium Light Palette — Warm Off-White & Crisp Cards
+// Crisp Porcelain Light Palette
 // =====================================================================
 val TelegramBlue = Color(0xFF2563EB)
 val TelegramBlueDeep = Color(0xFF1D4ED8)
-val TelegramBlueBright = Color(0xFF3B82F6)
+val TelegramBlueBright = Color(0xFF4F8BFF)
 val TelegramSteelBlue = Color(0xFF3A5A80)
 val TelegramSteelBlueDark = Color(0xFF28415E)
 
@@ -64,41 +64,41 @@ val TelegramOnRedContainerLight = Color(0xFF991B1B)
 val TelegramGreenContainerLight = Color(0xFFDCFCE7)
 val TelegramOnGreenContainerLight = Color(0xFF166534)
 
-val TelegramLightBackground = Color(0xFFEBF0FA)
-val TelegramLightGroupedBackground = Color(0xFFEBF0FA)
-val TelegramLightCardSurface = Color(0xCCFFFFFF)
-val TelegramLightFill = Color(0x99FFFFFF)
-val TelegramLightLabel = Color(0xFF0B1220)
-val TelegramLightSecondaryLabel = Color(0xA60B1220)
-val TelegramLightDivider = Color(0x33FFFFFF)
+val TelegramLightBackground = Color(0xFFF4F6FA)
+val TelegramLightGroupedBackground = Color(0xFFF4F6FA)
+val TelegramLightCardSurface = Color(0xFFFFFFFF)
+val TelegramLightFill = Color(0xFFEBEEF5)
+val TelegramLightLabel = Color(0xFF0F172A)
+val TelegramLightSecondaryLabel = Color(0xFF64748B)
+val TelegramLightDivider = Color(0x140F172A)
 
 val TelegramOutgoingBubbleLight = Color(0xFF2563EB)
 val TelegramOutgoingTextLight = Color(0xFFFFFFFF)
 val TelegramOutgoingSubtleLight = Color(0xD9FFFFFF)
-val TelegramIncomingBubbleLight = Color(0xD9FFFFFF)
-val TelegramIncomingTextLight = Color(0xFF0B1220)
-val TelegramIncomingSubtleLight = Color(0xA60B1220)
+val TelegramIncomingBubbleLight = Color(0xFFFFFFFF)
+val TelegramIncomingTextLight = Color(0xFF0F172A)
+val TelegramIncomingSubtleLight = Color(0xFF64748B)
 
 // =====================================================================
-// Pure Black Liquid Glass Dark Palette — OLED Black (#000000) & Crisp White Ink
+// Obsidian Slate Dark Palette — Deep Charcoal-Obsidian & Crisp Contrast
 // =====================================================================
-val TelegramDarkBlue = Color(0xFF2563EB)
-val TelegramDarkBlueDeep = Color(0xFF1D4ED8)
-val TelegramDarkBar = Color(0xFF0A0A0C)
-val TelegramDarkBackground = Color(0xFF000000)
-val TelegramDarkCardSurface = Color(0x1CFFFFFF)
-val TelegramDarkChatCanvas = Color(0xFF000000)
-val TelegramDarkFill = Color(0x1FFFFFFF)
-val TelegramDarkLabel = Color(0xFFFFFFFF)
-val TelegramDarkSecondaryLabel = Color(0xA6FFFFFF)
-val TelegramDarkDivider = Color(0x24FFFFFF)
+val TelegramDarkBlue = Color(0xFF3B82F6)
+val TelegramDarkBlueDeep = Color(0xFF2563EB)
+val TelegramDarkBar = Color(0xFF0E1117)
+val TelegramDarkBackground = Color(0xFF0A0C10)
+val TelegramDarkCardSurface = Color(0xFF131720)
+val TelegramDarkChatCanvas = Color(0xFF0A0C10)
+val TelegramDarkFill = Color(0xFF1A1F2B)
+val TelegramDarkLabel = Color(0xFFF8FAFC)
+val TelegramDarkSecondaryLabel = Color(0xFF94A3B8)
+val TelegramDarkDivider = Color(0x14FFFFFF)
 
 val TelegramOutgoingBubbleDark = Color(0xFF2563EB)
 val TelegramOutgoingTextDark = Color(0xFFFFFFFF)
 val TelegramOutgoingSubtleDark = Color(0xD9FFFFFF)
-val TelegramIncomingBubbleDark = Color(0x1FFFFFFF)
-val TelegramIncomingTextDark = Color(0xFFFFFFFF)
-val TelegramIncomingSubtleDark = Color(0xA6FFFFFF)
+val TelegramIncomingBubbleDark = Color(0xFF181D27)
+val TelegramIncomingTextDark = Color(0xFFF8FAFC)
+val TelegramIncomingSubtleDark = Color(0xFF94A3B8)
 
 // =====================================================================
 // Token Aliases (Semantic & Compatibility)
@@ -134,12 +134,12 @@ val IosDarkBlueDeep = TelegramDarkBlueDeep
 val IosDarkIndigo = TelegramIndigo
 val IosDarkTeal = TelegramTeal
 val IosDarkGreen = TelegramGreen
-val IosDarkRed = Color(0xFFE5484D)
+val IosDarkRed = Color(0xFFF87171)
 val IosDarkOrange = Color(0xFFF59E0B)
 val IosDarkPink = Color(0xFF71717A)
 
-val IosBlueContainerDark = Color(0xFF18181B)
-val IosOnBlueContainerDark = Color(0xFFF4F5F7)
+val IosBlueContainerDark = Color(0xFF172238)
+val IosOnBlueContainerDark = Color(0xFFEFF6FF)
 val IosRedContainerDark = Color(0xFF2D1618)
 val IosOnRedContainerDark = Color(0xFFFFC9C9)
 val IosGreenContainerDark = Color(0xFF13261A)
@@ -162,10 +162,10 @@ val ErrorContainerLight = TelegramRedContainerLight
 val ErrorContainerDark = IosRedContainerDark
 
 // Call Stage Neutral Surfaces
-val DynamicIslandDarkSurface = Color(0xFF121214)
-val DynamicIslandDarkBorder = Color(0xFF27272A)
-val AuroraCyan = Color(0xFFE4E4E7)
-val AuroraViolet = Color(0xFF3F3F46)
+val DynamicIslandDarkSurface = Color(0xFF131720)
+val DynamicIslandDarkBorder = Color(0x1FFFFFFF)
+val AuroraCyan = Color(0xFF60A5FA)
+val AuroraViolet = Color(0xFF334155)
 
 // Muted Neutral Fallback Avatar Palette (Flat Solid Tones)
 val AvatarToneSlate = Color(0xFF475569)
@@ -175,7 +175,7 @@ val AvatarToneClay = Color(0xFF7A564C)
 val AvatarToneIndigo = Color(0xFF4B5580)
 val AvatarToneTeal = Color(0xFF366670)
 
-// Neutralized Badge Aliases (Only used if referenced externally)
+// Neutralized Badge Aliases
 val BadgeSapphire = TelegramBlue
 val BadgeCoral = IosRed
 val BadgeEmerald = TelegramGreen

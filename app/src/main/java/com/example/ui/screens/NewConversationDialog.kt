@@ -340,7 +340,8 @@ fun NewConversationDialog(
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(
                                             items = selectedPeople.distinctBy { it.userId.orEmpty() },
-                                            key = { it.userId.orEmpty() }
+                                            key = { it.userId.orEmpty() },
+                                            contentType = { "selected_member_chip" }
                                         ) { member ->
                                             val memberId = member.userId.orEmpty()
                                             val memberName = member.displayName.orEmpty().ifBlank { "Member" }
@@ -513,7 +514,7 @@ fun NewConversationDialog(
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
                             if (contactMatches.isNotEmpty()) {
-                                item(key = "contacts_header") {
+                                item(key = "contacts_header", contentType = "section_header") {
                                     Text(
                                         text = if (isSearchActive) "Contacts (${contactMatches.size})" else "Contacts",
                                         style = MaterialTheme.typography.labelMedium,
@@ -525,7 +526,8 @@ fun NewConversationDialog(
 
                                 items(
                                     items = contactMatches.distinctBy { it.userId.orEmpty() },
-                                    key = { "contact_${it.userId.orEmpty()}" }
+                                    key = { "contact_${it.userId.orEmpty()}" },
+                                    contentType = { "contact_row" }
                                 ) { person ->
                                     val personId = person.userId.orEmpty()
                                     val personName = person.displayName.orEmpty().ifBlank { "Member" }

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -12,17 +13,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -65,6 +60,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -98,12 +94,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.diagnostics.DebugJankMonitor
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -143,9 +142,7 @@ import com.example.ui.components.ContactsPermissionPromptDialog
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.IosInAppNotificationBanner
 import com.example.ui.components.LiquidGlassScreenHost
-import com.example.ui.components.LocalNavAnimatedVisibilityScope
 import com.example.ui.components.LocalReduceMotion
-import com.example.ui.components.LocalSharedTransitionScope
 import com.example.ui.components.Motion
 import com.example.ui.components.TelegramChatWallpaper
 import com.example.ui.components.TelegramLogoMark
@@ -165,16 +162,18 @@ import com.example.ui.screens.TelegramDrawerContent
 import com.example.ui.screens.UserProfileDetailScreen
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.viewmodel.CallConnectionPhase
 import com.example.ui.viewmodel.CallViewModel
 import com.example.ui.viewmodel.ChatRoomViewModel
 import com.example.ui.viewmodel.MainMessagingViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 object Routes {
     const val CHATS = "chats"
@@ -190,6 +189,8 @@ object Routes {
 }
 
 class MainActivity : ComponentActivity() {
+    private var jankMonitor: DebugJankMonitor? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Guard against corrupted or incompatible savedInstanceState across app updates
         val safeInstanceState = runCatching {
@@ -202,7 +203,7 @@ class MainActivity : ComponentActivity() {
         try {
             super.onCreate(safeInstanceState)
         } catch (e: Throwable) {
-            android.util.Log.e("MainActivity", "super.onCreate(savedInstanceState) failed; falling back to clean state", e)
+            Log.e("MainActivity", "super.onCreate(savedInstanceState) failed; falling back to clean state", e)
             super.onCreate(null)
         }
 
@@ -214,6 +215,9 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val themePrefs = remember(context) {
                 runCatching { TelegramPreferencesState(context) }.getOrElse { TelegramPreferencesState(context) }
+            }
+            LaunchedEffect(themePrefs) {
+                themePrefs.loadFromDisk()
             }
             val resolvedDark = themePrefs.nightModeOverride ?: isSystemInDarkTheme()
 
@@ -255,6 +259,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+
+        if (BuildConfig.DEBUG) {
+            jankMonitor = DebugJankMonitor.attach(window)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (BuildConfig.DEBUG) {
+            jankMonitor?.setTrackingEnabled(true)
+        }
+    }
+
+    override fun onPause() {
+        if (BuildConfig.DEBUG) {
+            jankMonitor?.setTrackingEnabled(false)
+        }
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -382,6 +404,12 @@ fun PulseChatApp(
     val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = auth?.currentUser)
     val user = currentUser
     val isReduceMotion = rememberSystemReducedMotion()
+    val view = LocalView.current
+    LaunchedEffect(user == null, view) {
+        if (BuildConfig.DEBUG && user == null) {
+            DebugJankMonitor.setScreenState(view, "AuthScreen")
+        }
+    }
     CompositionLocalProvider(LocalReduceMotion provides isReduceMotion) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (user == null) {
@@ -422,8 +450,8 @@ private fun AuthenticatedShell(
                 MainMessagingViewModel(
                     repository = MessagingRepository(db = db, auth = auth, localDb = localDb),
                     currentUserId = currentUserId,
-                    callSignalingRepository = CallSignalingRepository(db),
-                    localE2eePublicKey = E2eeKeyManager.getPublicIdentityKeyBase64(app, currentUserId)
+                    callSignalingRepository = CallSignalingRepository(db = db, auth = auth),
+                    applicationContext = app.applicationContext
                 )
             }
         }
@@ -435,10 +463,15 @@ private fun AuthenticatedShell(
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val db = FirebaseBootstrap.firestore(app)
-                CallViewModel(app, CallSignalingRepository(db), currentUserId)
+                val auth = FirebaseBootstrap.auth(app)
+                CallViewModel(app, CallSignalingRepository(db = db, auth = auth), currentUserId)
             }
         }
     )
+
+    LaunchedEffect(currentUserId) {
+        mainViewModel.ensureSessionActive()
+    }
 
     val currentUserProfile by mainViewModel.currentUserProfile.collectAsStateWithLifecycle()
     val hasLoadedProfile by mainViewModel.hasLoadedProfile.collectAsStateWithLifecycle()
@@ -478,7 +511,9 @@ private fun AuthenticatedShell(
     var requestedNotificationOnce by rememberSaveable(currentUserId) { mutableStateOf(false) }
 
     LaunchedEffect(currentUserId) {
-        FcmTokenManager.setSigningOut(false)
+        withContext(Dispatchers.IO) {
+            FcmTokenManager.setSigningOut(false)
+        }
         NotificationHelper.ensureChannels(context)
         if (currentUserId.isNotBlank()) {
             FcmTokenManager.syncDeviceToken(context, currentUserId)
@@ -532,18 +567,25 @@ private fun AuthenticatedShell(
         if (needsProfileSetup) return@LaunchedEffect
         if (hasContactsPermission) {
             mainViewModel.syncDeviceContacts(context, showFeedback = false)
-        } else if (!DeviceContactsManager.hasSeenContactsPrompt(context, currentUserId)) {
-            delay(1100L)
-            DeviceContactsManager.markContactsPromptSeen(context, currentUserId)
-            showContactsPromptDialog = true
+        } else {
+            val hasSeen = withContext(Dispatchers.IO) {
+                DeviceContactsManager.hasSeenContactsPrompt(context, currentUserId)
+            }
+            if (!hasSeen) {
+                delay(1100L)
+                withContext(Dispatchers.IO) {
+                    DeviceContactsManager.markContactsPromptSeen(context, currentUserId)
+                }
+                showContactsPromptDialog = true
+            }
         }
     }
 
     val presenceCoordinator = remember(context, currentUserId) {
         val app = context.applicationContext
         val db = FirebaseBootstrap.firestore(app)
-        val auth = runCatching { Firebase.auth }.getOrNull()
-        val repo = MessagingRepository(db = db, auth = auth ?: Firebase.auth, localDb = UniversDatabase.getInstance(app))
+        val auth = FirebaseBootstrap.auth(app)
+        val repo = MessagingRepository(db = db, auth = auth, localDb = UniversDatabase.getInstance(app))
         PresenceCoordinator(app, repo)
     }
 
@@ -554,7 +596,11 @@ private fun AuthenticatedShell(
                     presenceCoordinator.onAppForeground()
                     MessageNotificationCoordinator.setAppForegroundState(true)
                     if (currentUserId.isNotBlank()) {
-                        MessageNotificationCoordinator.startObservingForUser(context, currentUserId)
+                        MessageNotificationCoordinator.startObservingForUser(
+                            context = context,
+                            userId = currentUserId,
+                            observeConversationsDirectly = false
+                        )
                         callViewModel.startIncomingCallListener()
                     }
                     hasNotificationPermission = NotificationHelper.hasNotificationPermission(context)
@@ -679,29 +725,36 @@ private fun AuthenticatedShell(
     }
     val performSignOut: () -> Unit = {
         callViewModel.hangUp()
+        callViewModel.stopIncomingCallListener()
         MessageNotificationCoordinator.stopObserving()
         NotificationHelper.syncPrivacySnapshot(context, true, emptySet())
         WhatsAppOtpClient.clearSavedSessionJwt(context)
         presenceCoordinator.onUserSignOut {
             signOut(
                 scope = coroutineScope,
+                firebaseAuth = FirebaseBootstrap.auth(context.applicationContext),
                 beforeSignOut = {
                     mainViewModel.setOnlineStatusSuspend(false)
                     FcmTokenManager.removeDeviceToken(context, currentUserId)
+                    mainViewModel.prepareForSignOut()
                 }
             )
         }
     }
 
     val allConversations = (conversationsState as? UiState.Success)?.data.orEmpty()
-    val connectedUserIds = remember(allConversations, currentUserId, blockedUserIds) {
-        allConversations
-            .flatMap { it.members.orEmpty() }
-            .filter { it.isNotBlank() && it != currentUserId && it !in blockedUserIds }
-            .toSet()
-    }
-    val totalUnread = remember(allConversations, currentUserId) {
-        allConversations.sumOf { it.unreadCountFor(currentUserId) }
+    val (connectedUserIds, totalUnread) = remember(allConversations, currentUserId, blockedUserIds) {
+        val partnerIds = HashSet<String>(allConversations.size)
+        var unreadSum = 0L
+        for (conv in allConversations) {
+            unreadSum += conv.unreadCountFor(currentUserId)
+            for (uid in conv.members.orEmpty()) {
+                if (uid.isNotBlank() && uid != currentUserId && uid !in blockedUserIds) {
+                    partnerIds.add(uid)
+                }
+            }
+        }
+        partnerIds.toSet() to unreadSum
     }
     val allPeople = (peopleState as? UiState.Success)?.data.orEmpty()
     val matchedContactUserIds = remember(serverMatchedContactIds, currentUserId, blockedUserIds) {
@@ -725,19 +778,22 @@ private fun AuthenticatedShell(
     var callHistoryTrigger by remember { mutableIntStateOf(0) }
 
     val glassTokens = LocalGlassTokens.current
+    val hostView = LocalView.current
+    val jankScreenName = when {
+        callState.phase != CallConnectionPhase.IDLE && !callState.isMinimized -> "CallOverlayScreen"
+        incomingCall != null -> "IncomingCallOverlay"
+        needsProfileSetup -> "ProfileSetupScreen"
+        currentRoute != null -> currentRoute
+        else -> activeTab
+    }
+    LaunchedEffect(jankScreenName, hostView) {
+        if (BuildConfig.DEBUG) {
+            DebugJankMonitor.setScreenState(hostView, jankScreenName)
+        }
+    }
 
     LiquidGlassScreenHost(modifier = Modifier.fillMaxSize()) {
-        if (!hasLoadedProfile) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    color = glassTokens.accentCyan,
-                    strokeWidth = 3.dp
-                )
-            }
-        } else if (needsProfileSetup) {
+        if (needsProfileSetup) {
             ProfileSetupScreen(
                 isBusy = isBusy,
                 errorMessage = actionMessage?.takeUnless { it == "Profile updated" },
@@ -967,7 +1023,11 @@ private fun AuthenticatedShell(
                                                 val localDb = UniversDatabase.getInstance(app)
                                                 val initialConv = allConversations.firstOrNull { it.id == selectedId }
                                                 ChatRoomViewModel(
-                                                    repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
+                                                    repository = MessagingRepository(
+                                                        db = db,
+                                                        auth = FirebaseBootstrap.auth(app),
+                                                        localDb = localDb
+                                                    ),
                                                     conversationId = selectedId,
                                                     currentUserId = currentUserId,
                                                     applicationContext = app.applicationContext,
@@ -1154,24 +1214,25 @@ private fun AuthenticatedShell(
                         Box(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
-                            @OptIn(ExperimentalSharedTransitionApi::class)
-                            SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-                                CompositionLocalProvider(LocalSharedTransitionScope provides this) {
                                     NavHost(
                                         navController = navController,
                                         startDestination = Routes.CHATS,
                                         enterTransition = {
                                             if (isReduceMotion) {
-                                                fadeIn(Motion.fastTween())
+                                                fadeIn(tween(120))
                                             } else {
                                                 val initialRoute = initialState.destination.route
                                                 val targetRoute = targetState.destination.route
                                                 val pushingDetail = targetRoute in pushingDetailRoutes
+                                                val animSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                                                    durationMillis = 220,
+                                                    easing = UniversMotion.FluidOutEasing
+                                                )
                                                 if (pushingDetail) {
                                                     slideIntoContainer(
                                                         AnimatedContentTransitionScope.SlideDirection.Start,
-                                                        animationSpec = Motion.defaultSpring()
-                                                    ) + fadeIn(tween(180))
+                                                        animationSpec = animSpec
+                                                    ) + fadeIn(tween(200))
                                                 } else {
                                                     val tabOrder = mapOf(
                                                         Routes.CHATS to 0,
@@ -1183,36 +1244,31 @@ private fun AuthenticatedShell(
                                                     if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
                                                         val forward = toIdx > fromIdx
                                                         slideInHorizontally(
-                                                            initialOffsetX = { if (forward) (it * 0.14f).toInt() else -(it * 0.14f).toInt() },
-                                                            animationSpec = Motion.defaultSpring()
-                                                        ) + scaleIn(
-                                                            initialScale = 0.97f,
-                                                            animationSpec = Motion.defaultSpring()
+                                                            initialOffsetX = { if (forward) (it * 0.10f).toInt() else -(it * 0.10f).toInt() },
+                                                            animationSpec = animSpec
                                                         ) + fadeIn(tween(200))
                                                     } else {
-                                                        fadeIn(Motion.fastTween())
+                                                        fadeIn(tween(200))
                                                     }
                                                 }
                                             }
                                         },
                                         exitTransition = {
                                             if (isReduceMotion) {
-                                                fadeOut(Motion.fastTween())
+                                                fadeOut(tween(120))
                                             } else {
                                                 val initialRoute = initialState.destination.route
                                                 val targetRoute = targetState.destination.route
                                                 val pushingDetail = targetRoute in pushingDetailRoutes
+                                                val animSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                                                    durationMillis = 220,
+                                                    easing = UniversMotion.FluidOutEasing
+                                                )
                                                 if (pushingDetail) {
                                                     slideOutHorizontally(
-                                                        targetOffsetX = { -(it * 0.24f).toInt() },
-                                                        animationSpec = Motion.defaultSpring()
-                                                    ) + scaleOut(
-                                                        targetScale = 0.94f,
-                                                        animationSpec = Motion.defaultSpring()
-                                                    ) + fadeOut(
-                                                        targetAlpha = 0.58f,
-                                                        animationSpec = Motion.fastTween()
-                                                    )
+                                                        targetOffsetX = { -(it * 0.18f).toInt() },
+                                                        animationSpec = animSpec
+                                                    ) + fadeOut(tween(200))
                                                 } else {
                                                     val tabOrder = mapOf(
                                                         Routes.CHATS to 0,
@@ -1224,58 +1280,48 @@ private fun AuthenticatedShell(
                                                     if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
                                                         val forward = toIdx > fromIdx
                                                         slideOutHorizontally(
-                                                            targetOffsetX = { if (forward) -(it * 0.10f).toInt() else (it * 0.10f).toInt() },
-                                                            animationSpec = Motion.defaultSpring()
-                                                        ) + scaleOut(
-                                                            targetScale = 0.98f,
-                                                            animationSpec = Motion.defaultSpring()
-                                                        ) + fadeOut(tween(140))
+                                                            targetOffsetX = { if (forward) -(it * 0.08f).toInt() else (it * 0.08f).toInt() },
+                                                            animationSpec = animSpec
+                                                        ) + fadeOut(tween(180))
                                                     } else {
-                                                        fadeOut(Motion.fastTween())
+                                                        fadeOut(tween(180))
                                                     }
                                                 }
                                             }
                                         },
                                         popEnterTransition = {
                                             if (isReduceMotion) {
-                                                fadeIn(Motion.fastTween())
+                                                fadeIn(tween(120))
                                             } else {
                                                 val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
                                                 if (poppingFromDetail) {
                                                     slideInHorizontally(
-                                                        initialOffsetX = { -(it * 0.24f).toInt() },
-                                                        animationSpec = Motion.defaultSpring()
-                                                    ) + scaleIn(
-                                                        initialScale = 0.94f,
-                                                        animationSpec = Motion.defaultSpring()
-                                                    ) + fadeIn(
-                                                        initialAlpha = 0.58f,
-                                                        animationSpec = Motion.fastTween()
-                                                    )
+                                                        initialOffsetX = { -(it * 0.18f).toInt() },
+                                                        animationSpec = tween(220, easing = UniversMotion.FluidOutEasing)
+                                                    ) + fadeIn(tween(200))
                                                 } else {
-                                                    fadeIn(Motion.fastTween())
+                                                    fadeIn(tween(200))
                                                 }
                                             }
                                         },
                                         popExitTransition = {
                                             if (isReduceMotion) {
-                                                fadeOut(Motion.fastTween())
+                                                fadeOut(tween(120))
                                             } else {
                                                 val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
                                                 if (poppingFromDetail) {
                                                     slideOutOfContainer(
                                                         AnimatedContentTransitionScope.SlideDirection.End,
-                                                        animationSpec = Motion.defaultSpring()
-                                                    ) + fadeOut(tween(170))
+                                                        animationSpec = tween(220, easing = UniversMotion.FluidOutEasing)
+                                                    ) + fadeOut(tween(200))
                                                 } else {
-                                                    fadeOut(Motion.fastTween())
+                                                    fadeOut(tween(180))
                                                 }
                                             }
                                         },
                                         modifier = Modifier.fillMaxSize()
                                     ) {
                                         composable(Routes.CHATS) {
-                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
                                                 ChatsScreen(
                                                     currentUserId = currentUserId,
                                                     currentUserProfile = currentUserProfile,
@@ -1324,11 +1370,9 @@ private fun AuthenticatedShell(
                                                     onRetry = mainViewModel::retryConversations,
                                                     hasFloatingBottomBar = showFloatingBottomBar
                                                 )
-                                            }
                                         }
 
                                         composable(Routes.PEOPLE) {
-                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
                                                 PeopleScreen(
                                                     currentUserId = currentUserId,
                                                     currentUserProfile = currentUserProfile,
@@ -1372,11 +1416,9 @@ private fun AuthenticatedShell(
                                                     showBackButton = false,
                                                     onBack = { navController.popBackStack() }
                                                 )
-                                            }
                                         }
 
                                         composable(Routes.PROFILE) {
-                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
                                                 ProfileScreen(
                                                     userProfile = currentUserProfile,
                                                     privateUser = privateUser,
@@ -1414,11 +1456,9 @@ private fun AuthenticatedShell(
                                                     allowStrangerCalls = themePrefs.allowStrangerCalls,
                                                     onToggleAllowStrangerCalls = themePrefs::updateAllowStrangerCalls
                                                 )
-                                            }
                                         }
 
                                         composable(route = Routes.NOTIFICATIONS) {
-                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
                                                 NotificationsScreen(
                                                     currentUserId = currentUserId,
                                                     conversations = allConversations,
@@ -1457,16 +1497,13 @@ private fun AuthenticatedShell(
                                                     onToggleVibrate = themePrefs::updateVibrate,
                                                     onOpenHealthCheck = { navController.navigate(Routes.NOTIFICATION_HEALTH) }
                                                 )
-                                            }
                                         }
 
                                         composable(route = Routes.NOTIFICATION_HEALTH) {
-                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
                                                 NotificationHealthCheckScreen(
                                                     currentUserId = currentUserId,
                                                     onBack = { navController.popBackStack() }
                                                 )
-                                            }
                                         }
 
                                         composable(
@@ -1478,7 +1515,6 @@ private fun AuthenticatedShell(
                                                 LaunchedEffect(Unit) { navController.popBackStack() }
                                                 return@composable
                                             }
-                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
                                                 val targetProfile = remember(targetUserId, allPeople, allConversations, currentUserProfile) {
                                                     resolveTargetUserProfile(targetUserId, allPeople, allConversations, currentUserProfile)
                                                 }
@@ -1532,7 +1568,6 @@ private fun AuthenticatedShell(
                                                         }
                                                     }
                                                 )
-                                            }
                                         }
 
                                         composable(
@@ -1544,7 +1579,6 @@ private fun AuthenticatedShell(
                                                 LaunchedEffect(Unit) { navController.popBackStack() }
                                                 return@composable
                                             }
-                                            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
                                                 val chatRoomVm: ChatRoomViewModel = viewModel(
                                                     key = "${currentUserId}_$conversationId",
                                                     factory = viewModelFactory {
@@ -1554,7 +1588,11 @@ private fun AuthenticatedShell(
                                                             val localDb = UniversDatabase.getInstance(app)
                                                             val initialConv = allConversations.firstOrNull { it.id == conversationId }
                                                             ChatRoomViewModel(
-                                                                repository = MessagingRepository(db = db, auth = Firebase.auth, localDb = localDb),
+                                                                repository = MessagingRepository(
+                                                                    db = db,
+                                                                    auth = FirebaseBootstrap.auth(app),
+                                                                    localDb = localDb
+                                                                ),
                                                                 conversationId = conversationId,
                                                                 currentUserId = currentUserId,
                                                                 applicationContext = app.applicationContext,
@@ -1582,19 +1620,16 @@ private fun AuthenticatedShell(
                                                         navController.navigate(Routes.userProfile(targetUid))
                                                     }
                                                 )
-                                            }
                                         }
                                     }
-                                }
-                            }
                         }
                         }
 
                         // Floating Liquid Glass Bottom Tab Bar overlaid at BottomCenter
                         AnimatedVisibility(
                             visible = showFloatingBottomBar,
-                            enter = fadeIn(tween(200)) + slideInVertically(Motion.defaultSpring()) { it / 2 },
-                            exit = fadeOut(tween(150)) + slideOutVertically(Motion.fastTween()) { it / 2 },
+                            enter = fadeIn(tween(200)) + slideInVertically(tween(220, easing = UniversMotion.FluidOutEasing)) { it / 2 },
+                            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         ) {
                             UniversBottomNavigationBar(
@@ -1663,6 +1698,8 @@ private fun AuthenticatedShell(
             currentUserId = currentUserId,
             incomingCall = incomingCall,
             callState = callState,
+            durationSecondsFlow = callViewModel.callDurationSeconds,
+            audioLevelFlow = callViewModel.audioLevel,
             onAcceptIncoming = { session ->
                 launchWithCallPermissions(PendingCallAction.Accept(session))
             },
@@ -1708,12 +1745,16 @@ private fun AuthenticatedShell(
             ContactsPermissionPromptDialog(
                 onAllowContacts = {
                     showContactsPromptDialog = false
-                    DeviceContactsManager.markContactsPromptSeen(context, currentUserId)
+                    coroutineScope.launch(Dispatchers.IO) {
+                        DeviceContactsManager.markContactsPromptSeen(context, currentUserId)
+                    }
                     requestContactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                 },
                 onDismiss = {
                     showContactsPromptDialog = false
-                    DeviceContactsManager.markContactsPromptSeen(context, currentUserId)
+                    coroutineScope.launch(Dispatchers.IO) {
+                        DeviceContactsManager.markContactsPromptSeen(context, currentUserId)
+                    }
                 }
             )
         }
@@ -1774,7 +1815,6 @@ private fun UniversBottomNavigationBar(
 ) {
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
-    val reduceMotion = LocalReduceMotion.current
 
     val selectedIndex = when (selectedRoute) {
         Routes.PEOPLE -> 1
@@ -1782,110 +1822,61 @@ private fun UniversBottomNavigationBar(
         else -> 0
     }
 
-    val animatedIndex by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = if (reduceMotion) {
-            tween(1)
-        } else {
-            spring(
-                dampingRatio = 0.68f,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        },
-        label = "liquid_tab_blob_index"
-    )
-    // Dynamic stretch while the droplet is gliding between tabs
-    val travelStretch = if (reduceMotion) 0f else abs(animatedIndex - selectedIndex.toFloat()).coerceIn(0f, 1.2f)
+    val barBg = if (tokens.isDark) Color(0xF80D1017) else Color(0xFCFFFFFF)
 
-    GlassSurface(
-        shape = RoundedCornerShape(32.dp),
-        blurRadius = 22.dp,
-        shadowElevation = 18.dp,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .background(barBg)
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
-        BoxWithConstraints(
+        HorizontalDivider(
+            thickness = 0.6.dp,
+            color = tokens.borderMid
+        )
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(62.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val tabWidthDp = maxWidth / 3f
-
-            // Sliding & stretching liquid glass selection droplet
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = (animatedIndex * tabWidthDp.toPx()).roundToInt(),
-                            y = 0
-                        )
-                    }
-                    .width(tabWidthDp)
-                    .fillMaxHeight()
-                    .padding(horizontal = 2.dp, vertical = 2.dp)
-                    .graphicsLayer {
-                        scaleX = 1f + travelStretch * 0.42f
-                        scaleY = 1f - travelStretch * 0.12f
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                GlassSurface(
-                    shape = RoundedCornerShape(26.dp),
-                    tintColor = if (tokens.isDark) Color.White else tokens.accentBlue,
-                    tintAlpha = if (tokens.isDark) 0.18f else 0.72f,
-                    highlighted = true,
-                    highlightColor = if (tokens.isDark) Color.White else tokens.accentBlue,
-                    borderWidth = 1.2.dp,
-                    shadowElevation = 6.dp,
-                    enableBlur = false,
-                    modifier = Modifier.fillMaxSize()
-                ) {}
-            }
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LiquidBottomTabItem(
-                    selected = selectedIndex == 0,
-                    label = "Chats",
-                    icon = if (selectedIndex == 0) Icons.AutoMirrored.Rounded.Chat else Icons.AutoMirrored.Outlined.Chat,
-                    badgeCount = totalUnread,
-                    testTag = "bottom_nav_chats",
-                    onClick = {
-                        if (selectedIndex != 0) haptics.selectionTick()
-                        onSelectRoute(Routes.CHATS)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                LiquidBottomTabItem(
-                    selected = selectedIndex == 1,
-                    label = "Contacts",
-                    icon = if (selectedIndex == 1) Icons.Rounded.Groups else Icons.Outlined.Groups,
-                    badgeCount = 0L,
-                    testTag = "bottom_nav_people",
-                    onClick = {
-                        if (selectedIndex != 1) haptics.selectionTick()
-                        onSelectRoute(Routes.PEOPLE)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                LiquidBottomTabItem(
-                    selected = selectedIndex == 2,
-                    label = "Settings",
-                    icon = if (selectedIndex == 2) Icons.Rounded.Settings else Icons.Outlined.Settings,
-                    badgeCount = 0L,
-                    testTag = "bottom_nav_profile",
-                    onClick = {
-                        if (selectedIndex != 2) haptics.selectionTick()
-                        onSelectRoute(Routes.PROFILE)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            LiquidBottomTabItem(
+                selected = selectedIndex == 0,
+                label = "Chats",
+                icon = if (selectedIndex == 0) Icons.AutoMirrored.Rounded.Chat else Icons.AutoMirrored.Outlined.Chat,
+                badgeCount = totalUnread,
+                testTag = "bottom_nav_chats",
+                onClick = {
+                    if (selectedIndex != 0) haptics.selectionTick()
+                    onSelectRoute(Routes.CHATS)
+                },
+                modifier = Modifier.weight(1f)
+            )
+            LiquidBottomTabItem(
+                selected = selectedIndex == 1,
+                label = "Contacts",
+                icon = if (selectedIndex == 1) Icons.Rounded.Groups else Icons.Outlined.Groups,
+                badgeCount = 0L,
+                testTag = "bottom_nav_people",
+                onClick = {
+                    if (selectedIndex != 1) haptics.selectionTick()
+                    onSelectRoute(Routes.PEOPLE)
+                },
+                modifier = Modifier.weight(1f)
+            )
+            LiquidBottomTabItem(
+                selected = selectedIndex == 2,
+                label = "Settings",
+                icon = if (selectedIndex == 2) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                badgeCount = 0L,
+                testTag = "bottom_nav_profile",
+                onClick = {
+                    if (selectedIndex != 2) haptics.selectionTick()
+                    onSelectRoute(Routes.PROFILE)
+                },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -1902,26 +1893,22 @@ private fun LiquidBottomTabItem(
 ) {
     val tokens = LocalGlassTokens.current
     val interactionSource = remember { MutableInteractionSource() }
+    val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
     val contentColor by animateColorAsState(
-        targetValue = when {
-            selected -> Color.White
-            tokens.isDark -> tokens.textSecondary
-            else -> tokens.textPrimary.copy(alpha = 0.65f)
-        },
+        targetValue = if (selected) activeAccent else tokens.textSecondary,
         animationSpec = Motion.fastTween(),
         label = "bottom_tab_content_color"
     )
-    val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1.0f,
-        animationSpec = Motion.SnappyFloat,
-        label = "bottom_tab_icon_scale"
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.18f else 0.12f) else Color.Transparent,
+        animationSpec = Motion.fastTween(),
+        label = "bottom_tab_pill_bg"
     )
 
     Column(
         modifier = modifier
             .fillMaxHeight()
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(26.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1933,10 +1920,11 @@ private fun LiquidBottomTabItem(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.graphicsLayer {
-                scaleX = iconScale
-                scaleY = iconScale
-            }
+            modifier = Modifier
+                .width(56.dp)
+                .height(30.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(pillBg)
         ) {
             Icon(
                 imageVector = icon,
@@ -1945,39 +1933,30 @@ private fun LiquidBottomTabItem(
                 modifier = Modifier.size(22.dp)
             )
             if (badgeCount > 0L) {
-                val badgeScale = remember { androidx.compose.animation.core.Animatable(1f) }
-                LaunchedEffect(badgeCount) {
-                    badgeScale.snapTo(0.7f)
-                    badgeScale.animateTo(1f, animationSpec = Motion.bouncySpring())
-                }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 10.dp, y = (-4).dp)
-                        .graphicsLayer {
-                            scaleX = badgeScale.value
-                            scaleY = badgeScale.value
-                        }
-                        .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                        .offset(x = (-6).dp, y = 2.dp)
+                        .defaultMinSize(minWidth = 17.dp, minHeight = 16.dp)
                         .clip(CircleShape)
-                        .background(tokens.accentCyan)
+                        .background(tokens.accentBlue)
                         .padding(horizontal = 4.dp)
                 ) {
                     Text(
                         text = if (badgeCount > 99L) "99+" else badgeCount.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                         fontWeight = FontWeight.Bold,
-                        color = if (tokens.isDark) Color.Black else Color.White
+                        color = Color.White
                     )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = contentColor,
             maxLines = 1
         )
@@ -1994,18 +1973,19 @@ private fun PulseNavigationRail(
 ) {
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
+    val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
     val railItemColors = NavigationRailItemDefaults.colors(
-        selectedIconColor = Color.White,
+        selectedIconColor = activeAccent,
         selectedTextColor = tokens.textPrimary,
-        indicatorColor = if (tokens.isDark) Color.White.copy(alpha = 0.16f) else tokens.accentBlue.copy(alpha = 0.28f),
+        indicatorColor = tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.18f else 0.12f),
         unselectedIconColor = tokens.textSecondary,
         unselectedTextColor = tokens.textSecondary
     )
 
     GlassSurface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(20.dp),
         blurRadius = 20.dp,
-        shadowElevation = 14.dp,
+        shadowElevation = 2.dp,
         modifier = Modifier
             .statusBarsPadding()
             .navigationBarsPadding()

@@ -77,6 +77,7 @@ enum class OtpServiceReachability {
     UNREACHABLE
 }
 
+@androidx.compose.runtime.Immutable
 data class AuthConnectionState(
     val networkState: NetworkConnectivityState = NetworkConnectivityState.CONNECTED,
     val otpServiceState: OtpServiceReachability = OtpServiceReachability.CHECKING,

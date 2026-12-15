@@ -239,7 +239,11 @@ fun CountryPickerDialog(
                     }
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
-                        items(filteredCountries, key = { it.iso }) { country ->
+                        items(
+                            items = filteredCountries,
+                            key = { it.iso },
+                            contentType = { "country_row" }
+                        ) { country ->
                             val isSelected = country.iso == selectedCountry.iso
                             Row(
                                 modifier = Modifier

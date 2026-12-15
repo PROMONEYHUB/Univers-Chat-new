@@ -405,15 +405,15 @@ fun IosMessageComposerBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         GlassSurface(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(24.dp),
             blurRadius = 20.dp,
             highlighted = isInputFocused || isRecordingAudio,
-            highlightColor = if (isRecordingAudio) IosRed else tokens.accentCyan,
-            shadowElevation = 12.dp,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            highlightColor = if (isRecordingAudio) IosRed else tokens.accentBlue,
+            shadowElevation = 2.dp,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             AnimatedContent(
@@ -568,25 +568,14 @@ fun IosMessageComposerBar(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        // Center frosted glass input pill
+                        // Center tonal input field
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 40.dp, max = 120.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    Color.White.copy(
-                                        alpha = if (tokens.isDark) {
-                                            if (isInputFocused) 0.11f else 0.08f
-                                        } else {
-                                            if (isInputFocused) 0.56f else 0.38f
-                                        }
-                                    )
-                                )
-                                .border(
-                                    width = if (isInputFocused) 1.1.dp else 0.8.dp,
-                                    color = if (isInputFocused) tokens.accentCyan.copy(alpha = 0.55f) else tokens.borderMid,
-                                    shape = RoundedCornerShape(20.dp)
+                                    if (tokens.isDark) Color(0xFF1A202D) else Color(0xFFF1F5F9)
                                 )
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
                             contentAlignment = Alignment.CenterStart
@@ -812,18 +801,17 @@ fun DayDividerPill(label: String) {
             .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        GlassSurface(
+        Surface(
             shape = CircleShape,
-            enableBlur = false,
-            tintAlpha = if (tokens.isDark) 0.14f else 0.70f,
-            shadowElevation = 4.dp,
-            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 5.dp)
+            color = if (tokens.isDark) Color(0xFF161B25) else Color(0xFFE8EEF7),
+            modifier = Modifier.border(0.5.dp, tokens.borderMid, CircleShape)
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = tokens.textSecondary
+                color = tokens.textSecondary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
     }
@@ -906,16 +894,15 @@ fun TypingIndicatorBubble(
             size = 44.dp
         )
         Spacer(modifier = Modifier.width(8.dp))
-        GlassSurface(
+        Surface(
             shape = bubbleShape,
-            enableBlur = false,
-            tintAlpha = if (tokens.isDark) 0.14f else 0.72f,
-            shadowElevation = 4.dp,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp)
+            color = if (tokens.isDark) Color(0xFF171C26) else Color.White,
+            modifier = Modifier.border(0.6.dp, tokens.borderMid, bubbleShape)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 TypingWaveDots(
                     dotColor = tokens.accentCyan,

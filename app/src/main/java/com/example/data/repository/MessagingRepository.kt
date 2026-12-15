@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.util.Log
 import com.example.crypto.EncryptedPayload
+import com.example.data.local.LocalModelMappers.toDomainModel
 import com.example.data.local.LocalModelMappers.toEntity
 import com.example.data.local.UniversDatabase
 import com.example.data.model.Conversation
@@ -9,6 +10,7 @@ import com.example.data.model.Message
 import com.example.data.model.PrivateUser
 import com.example.data.model.UserProfile
 import com.example.data.model.buildDirectConversationId
+import com.example.data.model.toMillisSafe
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
 import com.example.notifications.PushNotificationDispatcher
@@ -26,18 +28,22 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MessagingRepository(
     private val db: FirebaseFirestore,
@@ -216,7 +222,8 @@ class MessagingRepository(
     }
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> = callbackFlow {
-        if (userId.isBlank()) {
+        val sessionUid = auth.currentUser?.uid
+        if (userId.isBlank() || sessionUid.isNullOrBlank()) {
             trySend(null)
             close()
             return@callbackFlow
@@ -224,7 +231,13 @@ class MessagingRepository(
         val docRef = userDocRef(userId)
         val registration = docRef.addSnapshotListener(MetadataChanges.EXCLUDE) { snapshot, error ->
             if (error != null) {
-                if (auth.currentUser != null) {
+                val activeUid = auth.currentUser?.uid
+                if (activeUid == null && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    Log.d(TAG, "Closing user profile listener after sign-out for $userId")
+                    close()
+                    return@addSnapshotListener
+                }
+                if (activeUid != null) {
                     handleFirestoreError(error, OperationType.GET, docRef.path, auth)
                 }
                 close(error)
@@ -237,11 +250,22 @@ class MessagingRepository(
             }
             trySend(profile)
         }
-        awaitClose { registration.remove() }
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser?.uid != sessionUid) {
+                registration.remove()
+                close()
+            }
+        }
+        auth.addAuthStateListener(authListener)
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            registration.remove()
+        }
     }.flowOn(Dispatchers.IO)
 
     fun observePrivateUser(userId: String): Flow<PrivateUser?> = callbackFlow {
-        if (userId.isBlank()) {
+        val uid = auth.currentUser?.uid
+        if (userId.isBlank() || uid.isNullOrBlank() || uid != userId) {
             trySend(null)
             close()
             return@callbackFlow
@@ -249,7 +273,13 @@ class MessagingRepository(
         val docRef = privateSettingsRef(userId)
         val registration = docRef.addSnapshotListener(MetadataChanges.EXCLUDE) { snapshot, error ->
             if (error != null) {
-                if (auth.currentUser != null) {
+                val activeUid = auth.currentUser?.uid
+                if (activeUid != uid && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    Log.d(TAG, "Closing private settings listener after sign-out for $uid")
+                    close()
+                    return@addSnapshotListener
+                }
+                if (activeUid == uid) {
                     handleFirestoreError(error, OperationType.GET, docRef.path, auth)
                 }
                 close(error)
@@ -262,16 +292,52 @@ class MessagingRepository(
             }
             trySend(priv)
         }
-        awaitClose { registration.remove() }
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser?.uid != uid) {
+                registration.remove()
+                close()
+            }
+        }
+        auth.addAuthStateListener(authListener)
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            registration.remove()
+        }
     }.flowOn(Dispatchers.IO)
 
     fun observeConversations(userId: String): Flow<List<Conversation>> = callbackFlow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank() || (userId.isNotBlank() && uid != userId)) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val hasRemoteEmitted = AtomicBoolean(false)
+        var cacheWriteJob: Job? = null
+        if (localDb != null) {
+            launch(Dispatchers.IO) {
+                try {
+                    val cached = localDb.conversationDao().observeConversations().first()
+                    if (!hasRemoteEmitted.get() && cached.isNotEmpty()) {
+                        trySend(cached.map { it.toDomainModel(uid) })
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
         val query = db.collection(CHATS_COLLECTION)
             .whereArrayContains("members", uid)
 
         val registration = query.addSnapshotListener(MetadataChanges.EXCLUDE) { snapshot, error ->
             if (error != null) {
+                val activeUid = auth.currentUser?.uid
+                if (activeUid != uid) {
+                    if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        Log.d(TAG, "Ignoring $CHATS_COLLECTION listener PERMISSION_DENIED after sign-out for $uid")
+                    }
+                    close()
+                    return@addSnapshotListener
+                }
                 if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
                     Log.e(
                         TAG,
@@ -279,52 +345,102 @@ class MessagingRepository(
                         error
                     )
                 }
-                if (auth.currentUser != null) {
-                    handleFirestoreError(error, OperationType.LIST, CHATS_COLLECTION, auth)
-                }
+                handleFirestoreError(error, OperationType.LIST, CHATS_COLLECTION, auth)
                 close(error)
                 return@addSnapshotListener
             }
 
-            val conversations = snapshot
-                ?.toObjects(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                .orEmpty()
-                .filter { !it.id.isNullOrBlank() }
-                .sortedWith(
-                    compareByDescending<Conversation> { it.isPinnedBy(uid) }
-                        .thenByDescending {
-                            (it.lastMessageAt ?: it.updatedAt ?: it.createdAt ?: Timestamp(0, 0)).toDate().time
-                        }
-                )
+            hasRemoteEmitted.set(true)
+            val photoPool = HashMap<String, String>()
+            val parsedConversations = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                val raw = runCatching {
+                    doc.toObject(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }.getOrNull() ?: return@mapNotNull null
+                if (raw.id.isNullOrBlank()) return@mapNotNull null
+                compactConversationForList(raw, uid, photoPool)
+            }
+            val conversations = parsedConversations.sortedWith(
+                compareByDescending<Conversation> { it.isPinnedBy(uid) }
+                    .thenByDescending {
+                        (it.lastMessageAt ?: it.updatedAt ?: it.createdAt)?.toMillisSafe() ?: 0L
+                    }
+            )
 
             if (localDb != null) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    runCatching {
-                        localDb.conversationDao().insertAll(conversations.map { it.toEntity(uid) })
+                cacheWriteJob?.cancel()
+                val snapshotToCache = conversations.take(MAX_CACHED_CONVERSATIONS)
+                cacheWriteJob = launch(Dispatchers.IO) {
+                    try {
+                        localDb.conversationDao().replaceTopConversations(
+                            conversations = snapshotToCache.map { it.toEntity(uid) },
+                            keepLimit = MAX_CACHED_CONVERSATIONS
+                        )
+                    } catch (_: Throwable) {
                     }
                 }
             }
             trySend(conversations)
         }
-        awaitClose { registration.remove() }
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser?.uid != uid) {
+                registration.remove()
+                close()
+            }
+        }
+        auth.addAuthStateListener(authListener)
+        awaitClose {
+            cacheWriteJob?.cancel()
+            auth.removeAuthStateListener(authListener)
+            registration.remove()
+        }
     }.flowOn(Dispatchers.IO)
+
+    private fun compactConversationForList(
+        conv: Conversation,
+        currentUserId: String,
+        photoPool: MutableMap<String, String>
+    ): Conversation {
+        val photos = conv.participantPhotos
+        if (photos.isNullOrEmpty()) return conv
+        if (conv.type == Conversation.TYPE_GROUP) {
+            return conv.copy(participantPhotos = emptyMap())
+        }
+        val compacted = LinkedHashMap<String, String>(photos.size)
+        for ((memberId, rawPhoto) in photos) {
+            if (memberId == currentUserId || rawPhoto.isBlank()) continue
+            val pooled = photoPool.getOrPut(rawPhoto) { rawPhoto }
+            compacted[memberId] = pooled
+        }
+        return if (compacted.size == photos.size && photos.keys.none { it == currentUserId }) {
+            conv.copy(participantPhotos = compacted)
+        } else {
+            conv.copy(participantPhotos = compacted)
+        }
+    }
 
     suspend fun fetchUsersByIds(userIds: List<String>): Map<String, UserProfile> = withContext(Dispatchers.IO) {
         if (auth.currentUser == null) return@withContext emptyMap()
         val cleanIds = userIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (cleanIds.isEmpty()) return@withContext emptyMap()
 
+        val semaphore = Semaphore(MAX_CONCURRENT_USER_FETCHES)
         coroutineScope {
             cleanIds.map { uid ->
                 async {
-                    runCatching {
-                        val snap = userDocRef(uid).get().await()
-                        if (snap.exists()) {
-                            snap.toObject(UserProfile::class.java)?.let { profile ->
-                                (profile.userId ?: uid) to profile
-                            }
-                        } else null
-                    }.getOrNull()
+                    semaphore.withPermit {
+                        try {
+                            val snap = userDocRef(uid).get().await()
+                            if (snap.exists()) {
+                                snap.toObject(UserProfile::class.java)?.let { profile ->
+                                    (profile.userId ?: uid) to profile
+                                }
+                            } else null
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
                 }
             }.awaitAll().filterNotNull().toMap()
         }
@@ -494,6 +610,10 @@ class MessagingRepository(
             val uid = requireUserId()
             val userRef = userDocRef(uid)
             try {
+                val snap = userRef.get().await()
+                if (!snap.exists()) {
+                    return@runCatching
+                }
                 userRef.update(
                     mapOf(
                         "isOnline" to isOnline,
@@ -633,29 +753,58 @@ class MessagingRepository(
     }
 
     fun observeConversation(conversationId: String): Flow<Conversation?> = callbackFlow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank() || conversationId.isBlank()) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
         val docRef = db.collection(CHATS_COLLECTION).document(conversationId)
+        var cacheWriteJob: Job? = null
         val registration = docRef.addSnapshotListener(MetadataChanges.EXCLUDE) { snapshot, error ->
             if (error != null) {
-                if (auth.currentUser != null) {
+                val activeUid = auth.currentUser?.uid
+                if (activeUid != uid && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    Log.d(TAG, "Closing conversation listener after sign-out for $conversationId")
+                    close()
+                    return@addSnapshotListener
+                }
+                if (activeUid == uid) {
                     handleFirestoreError(error, OperationType.GET, docRef.path, auth)
                 }
                 close(error)
                 return@addSnapshotListener
             }
             val conv = if (snapshot != null && snapshot.exists()) {
-                snapshot.toObject(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                runCatching {
+                    snapshot.toObject(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }.getOrNull()
             } else {
                 null
             }
             if (conv != null && localDb != null) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    runCatching { localDb.conversationDao().insert(conv.toEntity(uid)) }
+                cacheWriteJob?.cancel()
+                cacheWriteJob = launch(Dispatchers.IO) {
+                    try {
+                        localDb.conversationDao().insert(conv.toEntity(uid))
+                    } catch (_: Throwable) {
+                    }
                 }
             }
             trySend(conv)
         }
-        awaitClose { registration.remove() }
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser?.uid != uid) {
+                registration.remove()
+                close()
+            }
+        }
+        auth.addAuthStateListener(authListener)
+        awaitClose {
+            cacheWriteJob?.cancel()
+            auth.removeAuthStateListener(authListener)
+            registration.remove()
+        }
     }.flowOn(Dispatchers.IO)
 
     fun observePagedMessages(
@@ -663,40 +812,87 @@ class MessagingRepository(
         currentUserId: String,
         limit: Int = 30
     ): Flow<List<Message>> = callbackFlow {
-        requireUserId()
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank() || conversationId.isBlank() || (currentUserId.isNotBlank() && uid != currentUserId)) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val safeLimit = limit.coerceIn(1, 300)
+        val hasRemoteEmitted = AtomicBoolean(false)
+        var cacheWriteJob: Job? = null
+        if (localDb != null) {
+            launch(Dispatchers.IO) {
+                try {
+                    val cached = localDb.messageDao().observePagedMessages(conversationId, safeLimit).first()
+                    if (!hasRemoteEmitted.get() && cached.isNotEmpty()) {
+                        trySend(cached.map { it.toDomainModel() }.sortedBy { it.createdAt?.toMillisSafe() ?: 0L })
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
         val msgCol = db.collection(CHATS_COLLECTION)
             .document(conversationId)
             .collection(MESSAGES_SUBCOLLECTION)
         val query = msgCol
-            .whereArrayContains("members", currentUserId)
+            .whereArrayContains("members", uid)
             .orderBy("createdAt", Query.Direction.DESCENDING)
-            .limit(limit.coerceIn(1, 300).toLong())
+            .limit(safeLimit.toLong())
 
         val registration = query.addSnapshotListener(MetadataChanges.EXCLUDE) { snapshot, error ->
             if (error != null) {
-                if (auth.currentUser != null) {
+                val activeUid = auth.currentUser?.uid
+                if (activeUid != uid && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    Log.d(TAG, "Closing messages listener after sign-out for $conversationId")
+                    close()
+                    return@addSnapshotListener
+                }
+                if (activeUid == uid) {
                     handleFirestoreError(error, OperationType.LIST, msgCol.path, auth)
                 }
                 close(error)
                 return@addSnapshotListener
             }
 
+            hasRemoteEmitted.set(true)
             val messages = snapshot
-                ?.toObjects(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                .orEmpty()
+                ?.documents.orEmpty()
+                .mapNotNull { doc ->
+                    runCatching {
+                        doc.toObject(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    }.getOrNull()
+                }
                 .filter { !it.id.isNullOrBlank() }
-                .sortedBy { (it.createdAt ?: it.updatedAt ?: Timestamp(0, 0)).toDate().time }
+                .sortedBy { (it.createdAt ?: it.updatedAt)?.toMillisSafe() ?: 0L }
 
             if (localDb != null) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    runCatching {
-                        localDb.messageDao().insertAll(messages.map { it.toEntity() })
+                cacheWriteJob?.cancel()
+                cacheWriteJob = launch(Dispatchers.IO) {
+                    try {
+                        localDb.messageDao().upsertAndPrune(
+                            conversationId = conversationId,
+                            messages = messages.map { it.toEntity() },
+                            keepLimit = MAX_CACHED_MESSAGES_PER_CHAT
+                        )
+                    } catch (_: Throwable) {
                     }
                 }
             }
             trySend(messages)
         }
-        awaitClose { registration.remove() }
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser?.uid != uid) {
+                registration.remove()
+                close()
+            }
+        }
+        auth.addAuthStateListener(authListener)
+        awaitClose {
+            cacheWriteJob?.cancel()
+            auth.removeAuthStateListener(authListener)
+            registration.remove()
+        }
     }.flowOn(Dispatchers.IO)
 
     fun observeMessages(conversationId: String, currentUserId: String): Flow<List<Message>> =
@@ -1408,5 +1604,8 @@ class MessagingRepository(
         const val MAX_MESSAGE_IMAGE_LENGTH = 80_000
         const val MAX_VOICE_BASE64_LENGTH = 95_000
         const val MAX_VOICE_URL_LENGTH = 2_000
+        private const val MAX_CACHED_CONVERSATIONS = 250
+        private const val MAX_CACHED_MESSAGES_PER_CHAT = 200
+        private const val MAX_CONCURRENT_USER_FETCHES = 8
     }
 }

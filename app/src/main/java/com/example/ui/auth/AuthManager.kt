@@ -165,6 +165,7 @@ suspend fun signInWithPhoneCredential(
 
 fun signOut(
     scope: CoroutineScope,
+    firebaseAuth: FirebaseAuth = Firebase.auth,
     beforeSignOut: (suspend () -> Unit)? = null,
     onSignOutComplete: () -> Unit = {}
 ) {
@@ -178,7 +179,7 @@ fun signOut(
                 }
             }
             try {
-                Firebase.auth.signOut()
+                firebaseAuth.signOut()
             } finally {
                 onSignOutComplete()
             }

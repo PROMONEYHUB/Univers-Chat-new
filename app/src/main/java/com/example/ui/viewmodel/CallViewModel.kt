@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.calls.CallAudioController
@@ -18,17 +19,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.webrtc.PeerConnection
 import org.webrtc.SurfaceViewRenderer
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 enum class CallConnectionPhase(val label: String) {
     IDLE("Idle"),
@@ -40,6 +45,7 @@ enum class CallConnectionPhase(val label: String) {
     ENDED("Call ended")
 }
 
+@Immutable
 data class ActiveCallUiState(
     val session: CallSession? = null,
     val phase: CallConnectionPhase = CallConnectionPhase.IDLE,
@@ -51,7 +57,6 @@ data class ActiveCallUiState(
     val hasRemoteVideo: Boolean = false,
     val isMinimized: Boolean = false,
     val qualityPreset: CallQualityPreset = CallQualityPreset.HD_720P,
-    val durationSeconds: Long = 0L,
     val endReasonBanner: String? = null
 )
 
@@ -63,11 +68,23 @@ class CallViewModel(
 
     private val audioController = CallAudioController(getApplication())
 
+    private val rtcExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "UniversWebRtc").apply { isDaemon = true }
+    }
+    private val rtcDispatcher = rtcExecutor.asCoroutineDispatcher()
+    private val rtcScope = CoroutineScope(SupervisorJob() + rtcDispatcher)
+
     private val _incomingCall = MutableStateFlow<CallSession?>(null)
     val incomingCall: StateFlow<CallSession?> = _incomingCall.asStateFlow()
 
     private val _callState = MutableStateFlow(ActiveCallUiState())
     val callState: StateFlow<ActiveCallUiState> = _callState.asStateFlow()
+
+    private val _callDurationSeconds = MutableStateFlow(0L)
+    val callDurationSeconds: StateFlow<Long> = _callDurationSeconds.asStateFlow()
+
+    private val _audioLevel = MutableStateFlow(0f)
+    val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
 
     private val _callNotice = MutableStateFlow<String?>(null)
     val callNotice: StateFlow<String?> = _callNotice.asStateFlow()
@@ -80,12 +97,19 @@ class CallViewModel(
         val candidate: String
     )
 
+    @Volatile
     private var rtcEngine: WebRtcCallEngine? = null
+    @Volatile
+    private var pendingLocalRenderer: SurfaceViewRenderer? = null
+    @Volatile
+    private var pendingRemoteRenderer: SurfaceViewRenderer? = null
+
     private var callSetupJob: Job? = null
     private var iceSendParentJob: Job? = null
     private var sessionObserverJob: Job? = null
     private var candidatesObserverJob: Job? = null
     private var durationTimerJob: Job? = null
+    private var audioLevelJob: Job? = null
     private var outgoingTimeoutJob: Job? = null
 
     private val candidateBufferLock = Any()
@@ -107,7 +131,7 @@ class CallViewModel(
         val callerId = currentIncoming?.callerId
         if (callerId != null && callerId in ids) {
             _incomingCall.value = null
-            audioController.stopRinging()
+            rtcScope.launch { audioController.stopRinging() }
         }
     }
 
@@ -122,7 +146,7 @@ class CallViewModel(
                     if (firestoreError == null && error is CancellationException) throw error
                     Log.w(TAG, "Incoming call listener error", firestoreError ?: error)
                     _incomingCall.value = null
-                    audioController.stopRinging()
+                    withContext(Dispatchers.IO) { audioController.stopRinging() }
                 }
                 .collect { ringingList ->
                     val currentActiveId = _callState.value.session?.id
@@ -139,10 +163,10 @@ class CallViewModel(
                     _incomingCall.value = candidateCall
                     if (candidateCall != null && currentActiveId == null) {
                         if (prevIncoming?.id != candidateCall.id) {
-                            audioController.startRinging()
+                            withContext(Dispatchers.IO) { audioController.startRinging() }
                         }
                     } else {
-                        audioController.stopRinging()
+                        withContext(Dispatchers.IO) { audioController.stopRinging() }
                     }
                 }
         }
@@ -153,7 +177,7 @@ class CallViewModel(
         incomingCallObserverJob = null
         if (_incomingCall.value != null) {
             _incomingCall.value = null
-            audioController.stopRinging()
+            rtcScope.launch { audioController.stopRinging() }
         }
     }
 
@@ -176,9 +200,6 @@ class CallViewModel(
         val callType = if (isVideoCall) CallSession.TYPE_VIDEO else CallSession.TYPE_VOICE
         val callId = repository.allocateCallId()
 
-        audioController.stopRinging()
-        audioController.startCallAudio(speakerOnByDefault = isVideoCall)
-
         appliedCandidateIds.clear()
         appliedRemoteAnswer = false
         synchronized(candidateBufferLock) {
@@ -188,21 +209,6 @@ class CallViewModel(
         }
         iceSendParentJob?.cancel()
         iceSendParentJob = SupervisorJob(viewModelScope.coroutineContext[Job])
-
-        val engine = try {
-            createEngine(
-                callId = callId,
-                participantIds = listOf(currentUserId, target.userId),
-                isVideoCall = isVideoCall,
-                preset = preset
-            )
-        } catch (e: Throwable) {
-            Log.e(TAG, "Failed to initialize WebRTC engine for outgoing call", e)
-            _callNotice.value = "Could not initialize call hardware."
-            cleanupCallResources()
-            return
-        }
-        rtcEngine = engine
 
         val provisionalSession = CallSession(
             id = callId,
@@ -219,6 +225,8 @@ class CallViewModel(
             status = CallSession.STATUS_RINGING
         )
 
+        _callDurationSeconds.value = 0L
+        _audioLevel.value = 0f
         _callState.value = ActiveCallUiState(
             session = provisionalSession,
             phase = CallConnectionPhase.DIALING,
@@ -229,17 +237,37 @@ class CallViewModel(
             isFrontCamera = true,
             hasRemoteVideo = false,
             isMinimized = false,
-            qualityPreset = preset,
-            durationSeconds = 0L
+            qualityPreset = preset
         )
 
         callSetupJob?.cancel()
         callSetupJob = viewModelScope.launch {
             try {
-                val offerSdp = withContext(Dispatchers.Default) {
+                val offerSdp = withContext(rtcDispatcher) {
+                    audioController.stopRinging()
+                    audioController.startCallAudio(speakerOnByDefault = isVideoCall)
+                    val engine = try {
+                        createEngine(
+                            callId = callId,
+                            participantIds = listOf(currentUserId, target.userId),
+                            isVideoCall = isVideoCall,
+                            preset = preset
+                        )
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "Failed to initialize WebRTC engine for outgoing call", e)
+                        throw IllegalStateException("Could not initialize call hardware.", e)
+                    }
+                    if (activeCallId != callId) {
+                        runCatching { engine.dispose() }
+                        throw CancellationException("Call aborted before engine ready")
+                    }
+                    rtcEngine = engine
+                    pendingLocalRenderer?.let { engine.attachLocalRenderer(it) }
+                    pendingRemoteRenderer?.let { engine.attachRemoteRenderer(it) }
                     engine.createOfferSdp()
                 }
                 if (activeCallId != callId) return@launch
+
                 val created = repository.createCallSession(
                     callId = callId,
                     callerProfile = callerProfile,
@@ -315,8 +343,6 @@ class CallViewModel(
         }
 
         _incomingCall.value = null
-        audioController.stopRinging()
-        audioController.startCallAudio(speakerOnByDefault = callSession.isVideoCall)
 
         appliedCandidateIds.clear()
         appliedRemoteAnswer = true // Caller already sent offer; we are answering
@@ -329,21 +355,8 @@ class CallViewModel(
         iceSendParentJob = SupervisorJob(viewModelScope.coroutineContext[Job])
 
         val preset = callSession.qualityEnum()
-        val engine = try {
-            createEngine(
-                callId = sessionId,
-                participantIds = sessionParticipants,
-                isVideoCall = callSession.isVideoCall,
-                preset = preset
-            )
-        } catch (e: Throwable) {
-            Log.e(TAG, "Failed to initialize WebRTC engine for incoming call", e)
-            _callNotice.value = "Could not initialize call hardware."
-            cleanupCallResources()
-            return
-        }
-        rtcEngine = engine
-
+        _callDurationSeconds.value = 0L
+        _audioLevel.value = 0f
         _callState.value = ActiveCallUiState(
             session = callSession,
             phase = CallConnectionPhase.CONNECTING,
@@ -354,14 +367,33 @@ class CallViewModel(
             isFrontCamera = true,
             hasRemoteVideo = false,
             isMinimized = false,
-            qualityPreset = preset,
-            durationSeconds = 0L
+            qualityPreset = preset
         )
 
         callSetupJob?.cancel()
         callSetupJob = viewModelScope.launch {
             try {
-                val answerSdp = withContext(Dispatchers.Default) {
+                val answerSdp = withContext(rtcDispatcher) {
+                    audioController.stopRinging()
+                    audioController.startCallAudio(speakerOnByDefault = callSession.isVideoCall)
+                    val engine = try {
+                        createEngine(
+                            callId = sessionId,
+                            participantIds = sessionParticipants,
+                            isVideoCall = callSession.isVideoCall,
+                            preset = preset
+                        )
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "Failed to initialize WebRTC engine for incoming call", e)
+                        throw IllegalStateException("Could not initialize call hardware.", e)
+                    }
+                    if (activeCallId != sessionId) {
+                        runCatching { engine.dispose() }
+                        throw CancellationException("Call aborted before engine ready")
+                    }
+                    rtcEngine = engine
+                    pendingLocalRenderer?.let { engine.attachLocalRenderer(it) }
+                    pendingRemoteRenderer?.let { engine.attachRemoteRenderer(it) }
                     engine.acceptRemoteOfferAndCreateAnswer(offerSdp)
                 }
                 if (activeCallId != sessionId) return@launch
@@ -381,7 +413,7 @@ class CallViewModel(
 
     fun declineIncomingCall(callSession: CallSession) {
         _incomingCall.value = null
-        audioController.stopRinging()
+        rtcScope.launch { audioController.stopRinging() }
         val sessionId = callSession.id.orEmpty()
         if (sessionId.isBlank()) return
         val sessionParticipants = callSession.participantIds.orEmpty()
@@ -409,28 +441,29 @@ class CallViewModel(
 
     fun toggleMute() {
         val next = !_callState.value.isMuted
-        rtcEngine?.setMicrophoneMuted(next)
         _callState.update { it.copy(isMuted = next) }
+        if (next) _audioLevel.value = 0f
+        rtcScope.launch { rtcEngine?.setMicrophoneMuted(next) }
     }
 
     fun toggleSpeaker() {
         val next = !_callState.value.isSpeakerOn
-        audioController.setSpeakerphone(next)
         _callState.update { it.copy(isSpeakerOn = next) }
+        rtcScope.launch { audioController.setSpeakerphone(next) }
     }
 
     fun toggleCamera() {
         val session = _callState.value.session ?: return
         if (!session.isVideoCall) return
         val next = !_callState.value.isCameraEnabled
-        rtcEngine?.setCameraEnabled(next)
         _callState.update { it.copy(isCameraEnabled = next) }
+        rtcScope.launch { rtcEngine?.setCameraEnabled(next) }
     }
 
     fun switchCamera() {
         val session = _callState.value.session ?: return
         if (!session.isVideoCall) return
-        rtcEngine?.switchCamera()
+        rtcScope.launch { rtcEngine?.switchCamera() }
     }
 
     fun cycleVideoQualityPreset() {
@@ -442,8 +475,8 @@ class CallViewModel(
         } else {
             CallQualityPreset.FHD_1080P
         }
-        rtcEngine?.updateQualityPreset(next)
         _callState.update { it.copy(qualityPreset = next) }
+        rtcScope.launch { rtcEngine?.updateQualityPreset(next) }
         val sessionId = session.id.orEmpty()
         if (sessionId.isNotBlank()) {
             viewModelScope.launch {
@@ -457,19 +490,39 @@ class CallViewModel(
     }
 
     fun attachLocalRenderer(renderer: SurfaceViewRenderer) {
-        rtcEngine?.attachLocalRenderer(renderer)
+        pendingLocalRenderer = renderer
+        rtcScope.launch {
+            if (pendingLocalRenderer === renderer) {
+                rtcEngine?.attachLocalRenderer(renderer)
+            }
+        }
     }
 
     fun detachLocalRenderer(renderer: SurfaceViewRenderer) {
-        rtcEngine?.detachLocalRenderer(renderer)
+        if (pendingLocalRenderer === renderer) {
+            pendingLocalRenderer = null
+        }
+        rtcScope.launch {
+            rtcEngine?.detachLocalRenderer(renderer)
+        }
     }
 
     fun attachRemoteRenderer(renderer: SurfaceViewRenderer) {
-        rtcEngine?.attachRemoteRenderer(renderer)
+        pendingRemoteRenderer = renderer
+        rtcScope.launch {
+            if (pendingRemoteRenderer === renderer) {
+                rtcEngine?.attachRemoteRenderer(renderer)
+            }
+        }
     }
 
     fun detachRemoteRenderer(renderer: SurfaceViewRenderer) {
-        rtcEngine?.detachRemoteRenderer(renderer)
+        if (pendingRemoteRenderer === renderer) {
+            pendingRemoteRenderer = null
+        }
+        rtcScope.launch {
+            rtcEngine?.detachRemoteRenderer(renderer)
+        }
     }
 
     fun clearCallNotice() {
@@ -583,9 +636,13 @@ class CallViewModel(
                 outgoingTimeoutJob?.cancel()
                 _callState.update { it.copy(phase = CallConnectionPhase.CONNECTED) }
                 startDurationTimerIfNeeded()
+                startAudioLevelSamplingIfNeeded()
             }
             PeerConnection.PeerConnectionState.DISCONNECTED -> {
                 _callState.update { it.copy(phase = CallConnectionPhase.RECONNECTING) }
+                audioLevelJob?.cancel()
+                audioLevelJob = null
+                _audioLevel.value = 0f
             }
             PeerConnection.PeerConnectionState.FAILED -> {
                 _callNotice.value = "Connection lost. Ending call."
@@ -633,7 +690,7 @@ class CallViewModel(
                         val engine = rtcEngine
                         if (engine != null) {
                             runCatching {
-                                withContext(Dispatchers.Default) {
+                                withContext(rtcDispatcher) {
                                     engine.applyRemoteAnswer(remoteSession.answerSdp)
                                 }
                             }.onFailure { err ->
@@ -668,10 +725,13 @@ class CallViewModel(
                 }
                 .collect { candidates ->
                     val engine = rtcEngine ?: return@collect
-                    candidates.forEach { candidate ->
+                    val newCandidates = candidates.filter { candidate ->
                         val cid = candidate.id.orEmpty()
-                        if (cid.isNotBlank() && appliedCandidateIds.add(cid)) {
-                            engine.addRemoteIceCandidate(candidate)
+                        cid.isNotBlank() && appliedCandidateIds.add(cid)
+                    }
+                    if (newCandidates.isNotEmpty()) {
+                        withContext(rtcDispatcher) {
+                            newCandidates.forEach { engine.addRemoteIceCandidate(it) }
                         }
                     }
                 }
@@ -681,9 +741,27 @@ class CallViewModel(
     private fun startDurationTimerIfNeeded() {
         if (durationTimerJob?.isActive == true) return
         durationTimerJob = viewModelScope.launch {
-            while (true) {
+            while (isActive) {
                 delay(1000L)
-                _callState.update { it.copy(durationSeconds = it.durationSeconds + 1L) }
+                _callDurationSeconds.update { it + 1L }
+            }
+        }
+    }
+
+    private fun startAudioLevelSamplingIfNeeded() {
+        if (audioLevelJob?.isActive == true) return
+        audioLevelJob = viewModelScope.launch(rtcDispatcher) {
+            while (isActive) {
+                delay(AUDIO_LEVEL_INTERVAL_MS)
+                val state = _callState.value
+                val engine = rtcEngine
+                if (state.phase == CallConnectionPhase.CONNECTED && !state.isMuted && engine != null) {
+                    engine.sampleAudioLevel { level ->
+                        _audioLevel.value = level
+                    }
+                } else {
+                    _audioLevel.value = 0f
+                }
             }
         }
     }
@@ -704,7 +782,7 @@ class CallViewModel(
         }
     }
 
-    private fun cleanupCallResources() {
+    private fun cleanupCallResources(): Job {
         synchronized(candidateBufferLock) {
             activeCallId = null
             isCallSessionPublished = false
@@ -718,6 +796,8 @@ class CallViewModel(
         outgoingTimeoutJob = null
         durationTimerJob?.cancel()
         durationTimerJob = null
+        audioLevelJob?.cancel()
+        audioLevelJob = null
         sessionObserverJob?.cancel()
         sessionObserverJob = null
         candidatesObserverJob?.cancel()
@@ -725,27 +805,39 @@ class CallViewModel(
 
         val engineToDispose = rtcEngine
         rtcEngine = null
-        if (engineToDispose != null) {
-            CoroutineScope(Dispatchers.IO).launch {
+        pendingLocalRenderer = null
+        pendingRemoteRenderer = null
+
+        val cleanupJob = rtcScope.launch {
+            if (engineToDispose != null) {
                 runCatching { engineToDispose.dispose() }
                     .onFailure { Log.w(TAG, "Error disposing WebRTC engine", it) }
             }
+            audioController.stopCallAudio()
         }
-        audioController.stopCallAudio()
 
         appliedCandidateIds.clear()
         appliedRemoteAnswer = false
+        _callDurationSeconds.value = 0L
+        _audioLevel.value = 0f
         _callState.value = ActiveCallUiState()
+        return cleanupJob
     }
 
     override fun onCleared() {
         super.onCleared()
         stopIncomingCallListener()
-        cleanupCallResources()
+        val cleanupJob = cleanupCallResources()
+        cleanupJob.invokeOnCompletion {
+            rtcScope.cancel()
+            runCatching { rtcExecutor.shutdown() }
+        }
     }
 
     private companion object {
         const val TAG = "CallViewModel"
         const val MAX_BUFFERED_ICE_CANDIDATES = 64
+        const val AUDIO_LEVEL_INTERVAL_MS = 200L // ~5Hz throttled equalizer telemetry
     }
 }
+

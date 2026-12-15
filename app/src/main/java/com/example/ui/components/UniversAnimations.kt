@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
@@ -112,59 +113,41 @@ fun UniversAnimatedSplashOverlay(
 }
 
 @Composable
-private fun rememberUniversShimmerProgress(): State<Float> {
+private fun rememberUniversShimmerAlpha(): State<Float> {
     val transition = rememberInfiniteTransition(label = "univers_shimmer")
     return transition.animateFloat(
-        initialValue = -0.6f,
-        targetValue = 1.6f,
+        initialValue = 0.42f,
+        targetValue = 0.85f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = UniversMotion.SoftInOutEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(durationMillis = 900, easing = UniversMotion.SoftInOutEasing),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "univers_shimmer_progress"
+        label = "univers_shimmer_alpha"
     )
 }
 
 private fun Modifier.universShimmerBackground(
-    progressState: State<Float>,
+    alphaState: State<Float>,
     isDark: Boolean
 ): Modifier {
-    val baseColor = if (isDark) Color(0xFF17191F) else Color(0xFFE7E9EE)
-    val highlightColor = if (isDark) Color(0xFF23262F) else Color(0xFFF3F4F7)
-    val colors = listOf(baseColor, highlightColor, baseColor)
-    return this.drawBehind {
-        val w = size.width.coerceAtLeast(1f)
-        val h = size.height.coerceAtLeast(1f)
-        val startX = progressState.value * (w + 320f) - 160f
-        drawRect(
-            brush = Brush.linearGradient(
-                colors = colors,
-                start = Offset(startX, 0f),
-                end = Offset(startX + 340f, h * 0.7f)
-            )
-        )
-    }
+    val baseColor = if (isDark) Color(0xFF1A1D24) else Color(0xFFE7E9EE)
+    return this
+        .graphicsLayer { alpha = alphaState.value }
+        .background(baseColor)
 }
 
 @Composable
 fun rememberUniversShimmerBrush(): Brush {
     val isDark = LocalIsTelegramDark.current
-    val progress by rememberUniversShimmerProgress()
-    val baseColor = if (isDark) Color(0xFF17191F) else Color(0xFFE7E9EE)
-    val highlightColor = if (isDark) Color(0xFF23262F) else Color(0xFFF3F4F7)
-    val translateX = progress * 1000f
-    return Brush.linearGradient(
-        colors = listOf(baseColor, highlightColor, baseColor),
-        start = Offset(translateX, 0f),
-        end = Offset(translateX + 360f, 200f)
-    )
+    val baseColor = if (isDark) Color(0xFF1A1D24) else Color(0xFFE7E9EE)
+    return remember(isDark) { SolidColor(baseColor) }
 }
 
 @Composable
 fun UniversChatsSkeletonLoading(
     modifier: Modifier = Modifier
 ) {
-    val shimmerProgress = rememberUniversShimmerProgress()
+    val shimmerProgress = rememberUniversShimmerAlpha()
     val isDark = LocalIsTelegramDark.current
 
     LazyColumn(
@@ -172,7 +155,7 @@ fun UniversChatsSkeletonLoading(
         userScrollEnabled = false,
         contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)
     ) {
-        items(8, contentType = { "skeleton_row" }) { idx ->
+        items(8, key = { "skeleton_row_$it" }, contentType = { "skeleton_row" }) { idx ->
             val titleFrac = listOf(0.46f, 0.58f, 0.38f, 0.62f, 0.42f, 0.52f, 0.40f, 0.55f)[idx % 8]
             val subFrac = listOf(0.84f, 0.72f, 0.90f, 0.66f, 0.78f, 0.85f, 0.68f, 0.76f)[idx % 8]
             Column {
@@ -234,7 +217,7 @@ fun UniversChatsSkeletonLoading(
 fun UniversChatRoomSkeletonLoading(
     modifier: Modifier = Modifier
 ) {
-    val shimmerProgress = rememberUniversShimmerProgress()
+    val shimmerProgress = rememberUniversShimmerAlpha()
     val isDark = LocalIsTelegramDark.current
     val bubbleSpecs = remember {
         listOf(
@@ -280,14 +263,14 @@ fun UniversChatRoomSkeletonLoading(
 fun UniversPeopleSkeletonLoading(
     modifier: Modifier = Modifier
 ) {
-    val shimmerProgress = rememberUniversShimmerProgress()
+    val shimmerProgress = rememberUniversShimmerAlpha()
     val isDark = LocalIsTelegramDark.current
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         userScrollEnabled = false,
         contentPadding = PaddingValues(vertical = 10.dp)
     ) {
-        items(7, contentType = { "skeleton_person" }) { idx ->
+        items(7, key = { "skeleton_person_$it" }, contentType = { "skeleton_person" }) { idx ->
             val nameFrac = listOf(0.50f, 0.62f, 0.44f, 0.56f, 0.40f, 0.60f, 0.48f)[idx % 7]
             Row(
                 modifier = Modifier

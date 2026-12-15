@@ -114,7 +114,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
@@ -146,6 +145,8 @@ import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.abs
@@ -154,6 +155,7 @@ import kotlin.math.roundToInt
 /**
  * Lightweight item model for standalone/stateless usages of [ChatScreen].
  */
+@Immutable
 data class ChatMessageItem(
     val id: String,
     val text: String,
@@ -162,6 +164,7 @@ data class ChatMessageItem(
     val createdAt: Timestamp? = Timestamp.now()
 )
 
+@Immutable
 private sealed interface PhotoUploadState {
     data object Idle : PhotoUploadState
     data class Uploading(val localUri: Uri, val progress: Float) : PhotoUploadState
@@ -248,7 +251,6 @@ fun ChatScreen(
 
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
     val voicePlayer = remember(context) { VoiceNotePlayer(context) }
-    val voicePlaybackState by voicePlayer.state.collectAsStateWithLifecycle()
 
     val defaultUploadFailedMsg = stringResource(R.string.chat_upload_photo_failed)
     val defaultVoiceUploadFailedMsg = stringResource(R.string.chat_upload_voice_failed)
@@ -262,11 +264,15 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(voicePlaybackState.errorMessage) {
-        val err = voicePlaybackState.errorMessage
-        if (!err.isNullOrBlank()) {
-            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
-        }
+    LaunchedEffect(voicePlayer) {
+        voicePlayer.state
+            .map { it.errorMessage }
+            .distinctUntilChanged()
+            .collect { err ->
+                if (!err.isNullOrBlank()) {
+                    Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                }
+            }
     }
 
     fun startPhotoUpload(uri: Uri) {
@@ -638,12 +644,6 @@ fun ChatScreen(
                                     )
                                 }
 
-                                val bubblePlaybackState = if (!message.id.isNullOrBlank() && voicePlaybackState.activeMessageId == message.id) {
-                                    voicePlaybackState
-                                } else {
-                                    IdleVoicePlaybackState
-                                }
-
                                 MessageBubble(
                                     message = message,
                                     isOwnMessage = message.senderId == currentUserId,
@@ -660,7 +660,7 @@ fun ChatScreen(
                                     onOpenImageUrl = { url ->
                                         remoteLightboxUrl = url to message.senderName.orEmpty()
                                     },
-                                    voicePlaybackState = bubblePlaybackState,
+                                    voicePlaybackStateFlow = voicePlayer.state,
                                     onToggleVoicePlayback = { voiceMsg ->
                                         val remoteUrl = resolveVoiceAudioUrl(voiceMsg)
                                         val encoded = voiceMsg.audioBase64

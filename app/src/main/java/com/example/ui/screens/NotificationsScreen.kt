@@ -83,7 +83,6 @@ import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
-import com.example.ui.components.verticalFadingEdge
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.TelegramGreen
 
@@ -282,8 +281,7 @@ fun NotificationsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .navigationBarsPadding()
-                .verticalFadingEdge(topFadeHeight = 12.dp, bottomFadeHeight = 22.dp),
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -366,7 +364,11 @@ fun NotificationsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(NotificationFeedFilter.entries, key = { it.name }) { filter ->
+                    items(
+                        items = NotificationFeedFilter.entries,
+                        key = { it.name },
+                        contentType = { "notif_filter_pill" }
+                    ) { filter ->
                         val selected = selectedFilter == filter
                         val count = when (filter) {
                             NotificationFeedFilter.ALL -> unreadConversations.size + recentCalls.size

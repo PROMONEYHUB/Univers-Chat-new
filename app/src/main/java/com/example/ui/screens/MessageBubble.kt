@@ -101,12 +101,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.audio.VoicePlaybackState
@@ -145,6 +149,7 @@ fun MessageBubble(
     onOpenImage: ((Bitmap) -> Unit)? = null,
     onOpenImageUrl: ((String) -> Unit)? = null,
     voicePlaybackState: VoicePlaybackState = IdleVoicePlaybackState,
+    voicePlaybackStateFlow: StateFlow<VoicePlaybackState>? = null,
     onToggleVoicePlayback: ((Message) -> Unit)? = null,
     animateEntrance: Boolean = false,
     modifier: Modifier = Modifier
@@ -245,22 +250,11 @@ fun MessageBubble(
         }
     }
 
-    val bubbleBrush = remember(isOwnMessage, isDark, tokens) {
-        if (isOwnMessage) {
-            Brush.linearGradient(
-                colors = listOf(
-                    tokens.accentBlue.copy(alpha = 0.88f),
-                    Color(0xFF1D4ED8).copy(alpha = 0.84f)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                colors = if (isDark) {
-                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f))
-                } else {
-                    listOf(Color.White.copy(alpha = 0.82f), Color.White.copy(alpha = 0.64f))
-                }
-            )
+    val bubbleBgColor = remember(isOwnMessage, isDark, tokens) {
+        when {
+            isOwnMessage -> tokens.accentBlue
+            isDark -> Color(0xFF171C26)
+            else -> Color.White
         }
     }
     val textColor = when {
@@ -288,22 +282,11 @@ fun MessageBubble(
     }
 
     val bubbleBorderModifier = remember(isOwnMessage, isDark, bubbleShape, tokens) {
-        val rimBrush = Brush.linearGradient(
-            colors = if (isOwnMessage) {
-                listOf(
-                    Color.White.copy(alpha = 0.45f),
-                    Color.White.copy(alpha = 0.14f),
-                    Color.White.copy(alpha = 0.04f)
-                )
-            } else {
-                listOf(
-                    tokens.borderBrightTopLeft,
-                    tokens.borderMid,
-                    tokens.borderFadeBottomRight
-                )
-            }
-        )
-        Modifier.border(0.9.dp, rimBrush, bubbleShape)
+        if (isOwnMessage) {
+            Modifier
+        } else {
+            Modifier.border(0.6.dp, tokens.borderMid, bubbleShape)
+        }
     }
 
     Row(
@@ -389,7 +372,7 @@ fun MessageBubble(
                     Box(
                         modifier = Modifier
                             .clip(bubbleShape)
-                            .background(bubbleBrush)
+                            .background(bubbleBgColor)
                             .then(bubbleBorderModifier)
                             .combinedClickable(
                                 onClick = {
@@ -480,11 +463,11 @@ fun MessageBubble(
 
                             val b64 = message.imageBase64?.takeIf { hasLocalImage && it.isNotBlank() }
                             if (b64 != null) {
-                                val cachedImg = remember(b64) { ImageUtils.getCachedBase64ImageBitmap(b64) }
+                                val cachedImg = remember(b64) { ImageUtils.getCachedBase64ImageBitmap(b64, maxTargetPx = 640) }
                                 val imageBitmap: ImageBitmap? by produceState(initialValue = cachedImg, key1 = b64) {
                                     if (value == null) {
                                         value = withContext(Dispatchers.Default) {
-                                            ImageUtils.decodeBase64ToImageBitmap(b64)
+                                            ImageUtils.decodeBase64ToImageBitmap(b64, maxTargetPx = 640)
                                         }
                                     }
                                 }
@@ -585,6 +568,7 @@ fun MessageBubble(
                                         resolvedAudioUrl = remoteAudioUrl,
                                         textColor = textColor,
                                         playbackState = voicePlaybackState,
+                                        playbackStateFlow = voicePlaybackStateFlow,
                                         onTogglePlay = {
                                             haptics.lightTap()
                                             onToggleVoicePlayback?.invoke(message)
@@ -738,11 +722,11 @@ private fun ModernMediaPhotoCard(
     val imgContext = LocalContext.current
 
     val localBitmap: ImageBitmap? = if (!imageBase64.isNullOrBlank()) {
-        val cachedImg = remember(imageBase64) { ImageUtils.getCachedBase64ImageBitmap(imageBase64) }
+        val cachedImg = remember(imageBase64) { ImageUtils.getCachedBase64ImageBitmap(imageBase64, maxTargetPx = 640) }
         val produced by produceState(initialValue = cachedImg, key1 = imageBase64) {
             if (value == null) {
                 value = withContext(Dispatchers.Default) {
-                    ImageUtils.decodeBase64ToImageBitmap(imageBase64)
+                    ImageUtils.decodeBase64ToImageBitmap(imageBase64, maxTargetPx = 640)
                 }
             }
         }
@@ -1131,14 +1115,24 @@ private fun VoiceMessageBubbleContent(
     resolvedAudioUrl: String?,
     textColor: Color,
     playbackState: VoicePlaybackState,
+    playbackStateFlow: StateFlow<VoicePlaybackState>? = null,
     onTogglePlay: () -> Unit
 ) {
     val msgId = message.id.orEmpty()
+    val resolvedPlaybackState by if (playbackStateFlow != null && msgId.isNotBlank()) {
+        remember(msgId, playbackStateFlow) {
+            playbackStateFlow
+                .map { state -> if (state.activeMessageId == msgId) state else IdleVoicePlaybackState }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = playbackState)
+    } else {
+        remember(playbackState) { mutableStateOf(playbackState) }
+    }
     val msgDuration = message.audioDurationSec ?: 0
-    val isThisMessage = msgId.isNotBlank() && playbackState.activeMessageId == msgId
-    val isPlaying = isThisMessage && playbackState.isPlaying
-    val isBuffering = isThisMessage && playbackState.isBuffering
-    val targetProgress = if (isThisMessage) playbackState.progress else 0f
+    val isThisMessage = msgId.isNotBlank() && resolvedPlaybackState.activeMessageId == msgId
+    val isPlaying = isThisMessage && resolvedPlaybackState.isPlaying
+    val isBuffering = isThisMessage && resolvedPlaybackState.isBuffering
+    val targetProgress = if (isThisMessage) resolvedPlaybackState.progress else 0f
     val animatedProgressState = animateFloatAsState(
         targetValue = targetProgress,
         animationSpec = tween(durationMillis = 90, easing = UniversMotion.FluidOutEasing),
@@ -1146,12 +1140,12 @@ private fun VoiceMessageBubbleContent(
     )
     val hasPlayableAudio = !resolvedAudioUrl.isNullOrBlank() || !message.audioBase64.isNullOrBlank()
     val totalSec = when {
-        isThisMessage && playbackState.durationSec > 0 -> playbackState.durationSec
+        isThisMessage && resolvedPlaybackState.durationSec > 0 -> resolvedPlaybackState.durationSec
         msgDuration > 0 -> msgDuration
         else -> 0
     }
-    val displaySec = if (isThisMessage && playbackState.positionSec > 0) {
-        playbackState.positionSec
+    val displaySec = if (isThisMessage && resolvedPlaybackState.positionSec > 0) {
+        resolvedPlaybackState.positionSec
     } else {
         totalSec
     }

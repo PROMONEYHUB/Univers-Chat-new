@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -38,11 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -54,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalGlassTokens
 
 /**
- * Apple Liquid Glass capsule search field with animated iOS Cancel button.
+ * Clean tonal search field with animated Cancel action.
  */
 @Composable
 fun IosSearchField(
@@ -72,34 +68,35 @@ fun IosSearchField(
     val tokens = LocalGlassTokens.current
     var isFocused by remember { mutableStateOf(false) }
     val isActive = isFocused || query.isNotEmpty()
+    val containerShape = RoundedCornerShape(14.dp)
+    val containerBg = if (tokens.isDark) Color(0xFF151A24) else Color.White
+    val borderColor = if (isFocused) tokens.accentBlue else tokens.borderMid
+    val borderWidth = if (isFocused) 1.5.dp else 0.75.dp
 
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        GlassSurface(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .height(48.dp),
-            shape = CircleShape,
-            blurRadius = 16.dp,
-            highlighted = isFocused,
-            highlightColor = tokens.accentCyan,
-            borderWidth = if (isFocused) 1.3.dp else 1.dp,
-            shadowElevation = 6.dp,
+                .height(44.dp)
+                .clip(containerShape)
+                .background(containerBg)
+                .border(borderWidth, borderColor, containerShape),
             contentAlignment = Alignment.CenterStart
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Search",
                     tint = if (isFocused) tokens.accentCyan else tokens.textSecondary,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
 
@@ -107,31 +104,31 @@ fun IosSearchField(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = onQueryChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = tokens.textPrimary
-                            ),
-                            cursorBrush = SolidColor(tokens.accentCyan),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { isFocused = it.isFocused }
-                                .then(if (inputTestTag != null) Modifier.testTag(inputTestTag) else Modifier)
+                    if (query.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = tokens.textPrimary
+                        ),
+                        cursorBrush = SolidColor(tokens.accentCyan),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { isFocused = it.isFocused }
+                            .then(if (inputTestTag != null) Modifier.testTag(inputTestTag) else Modifier)
+                    )
+                }
 
                     if (matchCount != null && query.isNotBlank()) {
                         Spacer(modifier = Modifier.width(6.dp))

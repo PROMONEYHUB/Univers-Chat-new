@@ -212,6 +212,13 @@ fun AuthScreen(
             errorMessage = "Please enter the full 6-digit code."
             return
         }
+        val effectivePhone = submittedPhoneE164.ifBlank {
+            formatE164PhoneNumber(selectedCountry.dialCode, phoneInput)
+        }
+        if (!isValidE164PhoneNumber(effectivePhone)) {
+            errorMessage = "Please re-enter your phone number."
+            return
+        }
 
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         errorMessage = null
@@ -222,7 +229,7 @@ fun AuthScreen(
         coroutineScope.launch {
             val result = WhatsAppOtpClient.verifyOtpAndSignIn(
                 context = context,
-                phoneNumberE164 = submittedPhoneE164,
+                phoneNumberE164 = effectivePhone,
                 otpCode = cleaned,
                 fallbackDisplayName = nameInput
             )
@@ -415,7 +422,7 @@ fun ModernSignInScreen(
         if (!reducedMotion) {
             animProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -433,16 +440,14 @@ fun ModernSignInScreen(
         GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 440.dp)
                 .graphicsLayer {
                     val p = animProgress.value
                     alpha = p
-                    translationY = (1f - p) * 20.dp.toPx()
+                    translationY = (1f - p) * 12.dp.toPx()
                 },
-            shape = RoundedCornerShape(30.dp),
-            blurRadius = 20.dp,
-            shadowElevation = 20.dp,
-            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 28.dp)
+            shape = RoundedCornerShape(24.dp),
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 26.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -453,7 +458,7 @@ fun ModernSignInScreen(
                     subtitle = "Enter your phone number to sign in to your account."
                 )
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(26.dp))
 
                 UniversPhoneField(
                     phoneInput = phoneInput,
@@ -467,8 +472,8 @@ fun ModernSignInScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 26.dp)
-                        .padding(top = 6.dp, start = 6.dp),
+                        .heightIn(min = 24.dp)
+                        .padding(top = 6.dp, start = 4.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (errorMessage != null) {
@@ -508,7 +513,7 @@ fun ModernSignInScreen(
                     testTag = "sign_in_continue_button"
                 )
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -518,13 +523,13 @@ fun ModernSignInScreen(
                     Text(
                         text = "New here? ",
                         color = tokens.textSecondary,
-                        fontSize = 14.5.sp
+                        fontSize = 14.sp
                     )
                     Text(
                         text = "Create account",
                         color = tokens.accentCyan,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable {
@@ -541,7 +546,7 @@ fun ModernSignInScreen(
 }
 
 /**
- * 2. Sign Up Screen — Centered floating Liquid Glass card with name & phone glass pills.
+ * 2. Sign Up Screen — Clean card with name & phone fields.
  */
 @Composable
 fun ModernSignUpScreen(
@@ -568,7 +573,7 @@ fun ModernSignUpScreen(
         if (!reducedMotion) {
             animProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -586,16 +591,14 @@ fun ModernSignUpScreen(
         GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 440.dp)
                 .graphicsLayer {
                     val p = animProgress.value
                     alpha = p
-                    translationY = (1f - p) * 20.dp.toPx()
+                    translationY = (1f - p) * 12.dp.toPx()
                 },
-            shape = RoundedCornerShape(30.dp),
-            blurRadius = 20.dp,
-            shadowElevation = 20.dp,
-            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 28.dp)
+            shape = RoundedCornerShape(24.dp),
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 26.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -606,7 +609,7 @@ fun ModernSignUpScreen(
                     subtitle = "Enter your name and phone number to get started."
                 )
 
-                Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 UniversInputField(
                     value = nameInput,
@@ -628,7 +631,7 @@ fun ModernSignUpScreen(
                     testTag = "sign_up_name_input"
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 UniversPhoneField(
                     phoneInput = phoneInput,
@@ -642,8 +645,8 @@ fun ModernSignUpScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 26.dp)
-                        .padding(top = 6.dp, start = 6.dp),
+                        .heightIn(min = 24.dp)
+                        .padding(top = 6.dp, start = 4.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (errorMessage != null) {
@@ -683,7 +686,7 @@ fun ModernSignUpScreen(
                     testTag = "sign_up_continue_button"
                 )
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -693,13 +696,13 @@ fun ModernSignUpScreen(
                     Text(
                         text = "Already have an account? ",
                         color = tokens.textSecondary,
-                        fontSize = 14.5.sp
+                        fontSize = 14.sp
                     )
                     Text(
                         text = "Sign in",
                         color = tokens.accentCyan,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable {
@@ -716,8 +719,7 @@ fun ModernSignUpScreen(
 }
 
 /**
- * 3. Verify OTP Screen — Centered Liquid Glass card, 6 glass boxes with wave ripple,
- * small glass loading ring, red shake glow, sequential green success wave & cross-fade.
+ * 3. Verify OTP Screen — Crisp card, 6 symmetric OTP cells, clean states.
  */
 @Composable
 fun ModernVerifyOtpScreen(
@@ -744,7 +746,7 @@ fun ModernVerifyOtpScreen(
         if (!reducedMotion) {
             animProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -765,16 +767,14 @@ fun ModernVerifyOtpScreen(
         GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 440.dp)
                 .graphicsLayer {
                     val p = animProgress.value
                     alpha = p
-                    translationY = (1f - p) * 20.dp.toPx()
+                    translationY = (1f - p) * 12.dp.toPx()
                 },
-            shape = RoundedCornerShape(30.dp),
-            blurRadius = 20.dp,
-            shadowElevation = 20.dp,
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 26.dp)
+            shape = RoundedCornerShape(24.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -803,7 +803,7 @@ fun ModernVerifyOtpScreen(
                         .testTag("change_number_button")
                 )
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 // Six glass boxes with active pulse, spring digit pop, ripple wave, red shake & sequential green success
                 UniversOtpBoxes(

@@ -1,8 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -25,20 +23,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.IosRed
 
+@Immutable
 data class SegmentedTabItem<T>(
     val value: T,
     val label: String,
@@ -47,7 +47,7 @@ data class SegmentedTabItem<T>(
 )
 
 /**
- * Native iOS UISegmentedControl-style sliding glass pill selector with spring motion.
+ * Native iOS UISegmentedControl-style sliding glass pill selector without expensive blur passes.
  */
 @Composable
 fun <T> IosSegmentedControl(
@@ -63,43 +63,35 @@ fun <T> IosSegmentedControl(
     val rimBrush = rememberGlassRimBrush(highlighted = false)
     val trackAlpha = if (isDark) 0.09f else 0.36f
     val thumbAlpha = if (isDark) 0.20f else 0.74f
+    val density = LocalDensity.current
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(42.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.Transparent)
+            .background(Color.White.copy(alpha = trackAlpha))
             .border(width = 0.9.dp, brush = rimBrush, shape = RoundedCornerShape(14.dp))
     ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .blur(
-                    radius = 16.dp,
-                    edgeTreatment = BlurredEdgeTreatment.Rectangle
-                )
-                .background(Color.White.copy(alpha = trackAlpha))
-        )
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(3.dp)
         ) {
             val segmentWidth = maxWidth / items.size
-            val thumbOffset by animateDpAsState(
-                targetValue = segmentWidth * selectedIndex,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
+            val segmentWidthPx = with(density) { segmentWidth.toPx() }
+            val thumbTranslationPx by animateFloatAsState(
+                targetValue = segmentWidthPx * selectedIndex,
+                animationSpec = tween(durationMillis = 210, easing = Motion.FluidOutEasing),
                 label = "ios_segment_thumb"
             )
 
-            // Animated translucent frosted sliding pill thumb
+            // Animated translucent frosted sliding pill thumb via GPU graphicsLayer
             Box(
                 modifier = Modifier
-                    .offset(x = thumbOffset)
+                    .graphicsLayer {
+                        translationX = thumbTranslationPx
+                    }
                     .width(segmentWidth)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(11.dp))

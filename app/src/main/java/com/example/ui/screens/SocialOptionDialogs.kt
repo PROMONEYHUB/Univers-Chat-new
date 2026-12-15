@@ -252,7 +252,11 @@ fun ForwardMessageDialog(
                     )
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                        items(uniqueConversations, key = { it.id!! }) { conv ->
+                        items(
+                            items = uniqueConversations,
+                            key = { it.id!! },
+                            contentType = { "forward_target" }
+                        ) { conv ->
                             val convId = conv.id.orEmpty()
                             val title = conv.displayTitleFor(currentUserId)
                             val isGroup = conv.type == Conversation.TYPE_GROUP
@@ -387,7 +391,11 @@ fun CallHistoryDialog(
                     }
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                        items(visibleCalls, key = { it.id!! }) { session ->
+                        items(
+                            items = visibleCalls,
+                            key = { it.id!! },
+                            contentType = { "call_session" }
+                        ) { session ->
                             val isOutgoing = session.callerId == currentUserId
                             val peerId = (if (isOutgoing) session.calleeId else session.callerId).orEmpty()
                             val peerName = (if (isOutgoing) session.calleeName else session.callerName).orEmpty().ifBlank { "Member" }
@@ -554,7 +562,11 @@ fun BlockedUsersDialog(
                     )
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-                        items(uniqueBlocked, key = { it }) { uid ->
+                        items(
+                            items = uniqueBlocked,
+                            key = { it },
+                            contentType = { "blocked_user" }
+                        ) { uid ->
                             val person = peopleMap[uid]
                             val name = person?.displayName?.takeIf { it.isNotBlank() } ?: "Member (${uid.take(6)})"
                             val handle = person?.handle.orEmpty()
@@ -643,15 +655,16 @@ fun SharedPhotosStrip(
         ) {
             itemsIndexed(
                 items = stripPhotos,
-                key = { idx, msg -> msg.id?.takeIf { it.isNotBlank() } ?: "strip_photo_$idx" }
+                key = { idx, msg -> msg.id?.takeIf { it.isNotBlank() } ?: "strip_photo_$idx" },
+                contentType = { _, _ -> "shared_photo" }
             ) { _, msg ->
                 val b64 = msg.imageBase64
                 if (!b64.isNullOrBlank()) {
-                    val cachedImg = remember(b64) { ImageUtils.getCachedBase64ImageBitmap(b64) }
+                    val cachedImg = remember(b64) { ImageUtils.getCachedBase64ImageBitmap(b64, maxTargetPx = 240) }
                     val imgBmp: ImageBitmap? by produceState(initialValue = cachedImg, key1 = b64) {
                         if (value == null) {
                             value = withContext(Dispatchers.Default) {
-                                ImageUtils.decodeBase64ToImageBitmap(b64)
+                                ImageUtils.decodeBase64ToImageBitmap(b64, maxTargetPx = 240)
                             }
                         }
                     }

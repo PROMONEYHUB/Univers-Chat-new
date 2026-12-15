@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,8 +90,10 @@ import com.example.ui.components.Motion
 import com.example.ui.components.UniversLogoMark
 import com.example.ui.components.rememberMotionHaptics
 import com.example.ui.theme.LocalGlassTokens
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
@@ -135,13 +138,13 @@ fun isSystemReducedMotion(context: Context): Boolean {
 }
 
 /**
- * Small frosted glass loading ring pill used across Auth & OTP verification.
+ * Clean circular loading indicator used across Auth & OTP verification.
  */
 @Composable
 fun GlassLoadingRing(
     modifier: Modifier = Modifier,
     size: androidx.compose.ui.unit.Dp = 22.dp,
-    ringColor: Color = LocalGlassTokens.current.accentCyan,
+    ringColor: Color = LocalGlassTokens.current.accentBlue,
     strokeWidth: androidx.compose.ui.unit.Dp = 2.4.dp
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -153,7 +156,7 @@ fun GlassLoadingRing(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900, easing = LinearEasing),
+                animation = tween(durationMillis = 850, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "glass_ring_angle"
@@ -164,19 +167,13 @@ fun GlassLoadingRing(
     Canvas(modifier = modifier.size(size)) {
         val stroke = strokeWidth.toPx()
         drawCircle(
-            color = Color.White.copy(alpha = 0.22f),
+            color = ringColor.copy(alpha = 0.22f),
             style = Stroke(width = stroke)
         )
         drawArc(
-            brush = Brush.sweepGradient(
-                listOf(
-                    Color.Transparent,
-                    ringColor.copy(alpha = 0.45f),
-                    Color.White
-                )
-            ),
+            color = ringColor,
             startAngle = rotation,
-            sweepAngle = 220f,
+            sweepAngle = 210f,
             useCenter = false,
             style = Stroke(width = stroke, cap = StrokeCap.Round)
         )
@@ -184,7 +181,7 @@ fun GlassLoadingRing(
 }
 
 /**
- * Glass "Continue" pill button with luminous tint, specular rim, spring press & light haptic.
+ * Crisp primary action button with solid brand fill, subtle press scale, and clean contrast.
  */
 @Composable
 fun UniversPrimaryButton(
@@ -202,60 +199,64 @@ fun UniversPrimaryButton(
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !isLoading && !reduceMotion) 0.97f else 1f,
+        targetValue = if (isPressed && enabled && !isLoading && !reduceMotion) 0.98f else 1f,
         animationSpec = Motion.SnappyFloat,
         label = "glass_btn_scale"
     )
     val buttonAlpha by animateFloatAsState(
-        targetValue = if (!enabled) 0.45f else 1f,
+        targetValue = if (!enabled) 0.42f else 1f,
         animationSpec = Motion.fastTween(),
         label = "glass_btn_alpha"
     )
 
-    GlassSurface(
+    val bgColor = if (enabled || isLoading) {
+        tokens.accentBlue
+    } else if (tokens.isDark) {
+        Color(0xFF1E2636)
+    } else {
+        Color(0xFFCBD5E1)
+    }
+    val labelColor = if (enabled || isLoading) Color.White else tokens.textSecondary
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(ModernAuthTokens.FieldHeight)
+            .height(52.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
                 alpha = buttonAlpha
             }
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgColor)
+            .clickable(
+                enabled = enabled && !isLoading,
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(color = Color.White.copy(alpha = 0.22f)),
+                onClick = {
+                    haptics.light()
+                    onClick()
+                }
+            )
             .testTag(testTag),
-        shape = CircleShape,
-        blurRadius = 16.dp,
-        tintColor = if (enabled) tokens.accentBlue else Color.White,
-        tintAlpha = if (enabled) (if (tokens.isDark) 0.34f else 0.78f) else (if (tokens.isDark) 0.10f else 0.32f),
-        highlighted = enabled || isPressed,
-        highlightColor = if (enabled) tokens.accentCyan else null,
-        borderWidth = if (enabled) 1.25.dp else 1.dp,
-        shadowElevation = if (enabled) 12.dp else 4.dp,
-        enableBlur = false,
-        contentAlignment = Alignment.Center,
-        onClick = if (enabled && !isLoading) {
-            {
-                haptics.light()
-                onClick()
-            }
-        } else null,
-        enabled = enabled && !isLoading
+        contentAlignment = Alignment.Center
     ) {
         if (isLoading) {
-            GlassLoadingRing(size = 22.dp, ringColor = tokens.accentCyan)
+            GlassLoadingRing(size = 20.dp, ringColor = Color.White, strokeWidth = 2.2.dp)
         } else {
             Text(
                 text = text,
-                color = Color.White,
-                fontSize = 16.sp,
+                color = labelColor,
+                fontSize = 15.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.25.sp
+                letterSpacing = 0.1.sp
             )
         }
     }
 }
 
 /**
- * Liquid Glass Pill Text Input Field with glowing focus border.
+ * Clean tonal text input field with crisp focus ring.
  */
 @Composable
 fun UniversInputField(
@@ -273,84 +274,70 @@ fun UniversInputField(
     val tokens = LocalGlassTokens.current
     var isFocused by remember { mutableStateOf(false) }
 
-    val focusHaloAlpha by animateFloatAsState(
-        targetValue = if (isFocused) 0.42f else 0f,
+    val fieldShape = RoundedCornerShape(16.dp)
+    val fieldBg = if (tokens.isDark) {
+        if (isFocused) Color(0xFF1A202D) else Color(0xFF151A24)
+    } else {
+        if (isFocused) Color.White else Color(0xFFF8FAFC)
+    }
+    val borderColor by animateColorAsState(
+        targetValue = if (isFocused) tokens.accentBlue else tokens.borderMid,
         animationSpec = Motion.fastTween(),
-        label = "input_glow_alpha"
+        label = "input_border_color"
     )
 
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .drawBehind {
-                if (focusHaloAlpha > 0.01f) {
-                    val corner = size.height / 2f
-                    drawRoundRect(
-                        color = tokens.accentCyan.copy(alpha = focusHaloAlpha * 0.45f),
-                        cornerRadius = CornerRadius(corner, corner),
-                        style = Stroke(width = 5.dp.toPx())
+            .height(52.dp)
+            .clip(fieldShape)
+            .background(fieldBg)
+            .border(
+                width = if (isFocused) 1.5.dp else 0.9.dp,
+                color = borderColor,
+                shape = fieldShape
+            )
+            .padding(horizontal = 16.dp)
+    ) {
+        if (leadingIcon != null) {
+            leadingIcon()
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            singleLine = singleLine,
+            textStyle = TextStyle(
+                color = tokens.textPrimary,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            cursorBrush = SolidColor(tokens.accentBlue),
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { isFocused = it.isFocused }
+                .testTag(testTag),
+            decorationBox = { innerTextField ->
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        color = tokens.textSecondary.copy(alpha = 0.78f),
+                        fontSize = 15.5.sp
                     )
                 }
+                innerTextField()
             }
-    ) {
-        GlassSurface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(ModernAuthTokens.FieldHeight),
-            shape = CircleShape,
-            blurRadius = 16.dp,
-            highlighted = isFocused,
-            highlightColor = tokens.accentCyan,
-            borderWidth = if (isFocused) 1.5.dp else 1.dp,
-            shadowElevation = if (isFocused) 10.dp else 4.dp,
-            enableBlur = false,
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (leadingIcon != null) {
-                    leadingIcon()
-                    Spacer(modifier = Modifier.width(12.dp))
-                }
-
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    enabled = enabled,
-                    singleLine = singleLine,
-                    textStyle = TextStyle(
-                        color = tokens.textPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    cursorBrush = SolidColor(tokens.accentCyan),
-                    keyboardOptions = keyboardOptions,
-                    keyboardActions = keyboardActions,
-                    modifier = Modifier
-                        .weight(1f)
-                        .onFocusChanged { isFocused = it.isFocused }
-                        .testTag(testTag),
-                    decorationBox = { innerTextField ->
-                        if (value.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                color = tokens.textSecondary,
-                                fontSize = 16.sp
-                            )
-                        }
-                        innerTextField()
-                    }
-                )
-            }
-        }
+        )
     }
 }
 
 /**
- * Glass Pill Phone Input Field with Country Chip and glowing cyan-blue focus border.
+ * Clean Phone Input Field with Country Chip and crisp focus border.
  */
 @Composable
 fun UniversPhoneField(
@@ -366,128 +353,108 @@ fun UniversPhoneField(
     val haptics = rememberMotionHaptics()
     var isFocused by remember { mutableStateOf(false) }
 
-    val focusHaloAlpha by animateFloatAsState(
-        targetValue = if (isFocused) 0.45f else 0f,
+    val fieldShape = RoundedCornerShape(16.dp)
+    val fieldBg = if (tokens.isDark) {
+        if (isFocused) Color(0xFF1A202D) else Color(0xFF151A24)
+    } else {
+        if (isFocused) Color.White else Color(0xFFF8FAFC)
+    }
+    val borderColor by animateColorAsState(
+        targetValue = if (isFocused) tokens.accentBlue else tokens.borderMid,
         animationSpec = Motion.fastTween(),
-        label = "phone_glow_alpha"
+        label = "phone_border_color"
     )
+    val chipBg = if (tokens.isDark) Color(0xFF222938) else Color(0xFFEDF1F7)
 
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .drawBehind {
-                if (focusHaloAlpha > 0.01f) {
-                    val corner = size.height / 2f
-                    drawRoundRect(
-                        color = tokens.accentCyan.copy(alpha = focusHaloAlpha * 0.45f),
-                        cornerRadius = CornerRadius(corner, corner),
-                        style = Stroke(width = 5.dp.toPx())
-                    )
-                }
-            }
+            .height(54.dp)
+            .clip(fieldShape)
+            .background(fieldBg)
+            .border(
+                width = if (isFocused) 1.5.dp else 0.9.dp,
+                color = borderColor,
+                shape = fieldShape
+            )
+            .padding(horizontal = 10.dp)
     ) {
-        GlassSurface(
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .fillMaxWidth()
-                .height(ModernAuthTokens.FieldHeight),
-            shape = CircleShape,
-            blurRadius = 16.dp,
-            highlighted = isFocused,
-            highlightColor = tokens.accentCyan,
-            borderWidth = if (isFocused) 1.5.dp else 1.dp,
-            shadowElevation = if (isFocused) 10.dp else 4.dp,
-            enableBlur = false,
-            contentPadding = PaddingValues(horizontal = 14.dp),
-            contentAlignment = Alignment.CenterStart
+                .defaultMinSize(minHeight = 38.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(chipBg)
+                .clickable(enabled = enabled) {
+                    haptics.light()
+                    onCountryClick()
+                }
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .testTag("country_picker_chip")
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = if (tokens.isDark) 0.08f else 0.35f))
-                        .clickable(enabled = enabled) {
-                            haptics.light()
-                            onCountryClick()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("country_picker_chip")
-                ) {
+            Text(
+                text = selectedCountry.flag,
+                fontSize = 17.sp
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = selectedCountry.dialCode,
+                color = tokens.textPrimary,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Select country",
+                tint = tokens.textSecondary,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        BasicTextField(
+            value = phoneInput,
+            onValueChange = { raw ->
+                val filtered = raw.filter { it.isDigit() || it == ' ' }.take(16)
+                onPhoneInputChange(filtered)
+            },
+            enabled = enabled,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = tokens.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.4.sp
+            ),
+            cursorBrush = SolidColor(tokens.accentBlue),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Phone,
+                imeAction = ImeAction.Done
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { isFocused = it.isFocused }
+                .testTag(testTag),
+            decorationBox = { innerTextField ->
+                if (phoneInput.isEmpty()) {
                     Text(
-                        text = selectedCountry.flag,
-                        fontSize = 18.sp
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = selectedCountry.dialCode,
-                        color = tokens.textPrimary,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Select country",
-                        tint = tokens.textSecondary,
-                        modifier = Modifier.size(18.dp)
+                        text = "98765 43210",
+                        color = tokens.textSecondary.copy(alpha = 0.60f),
+                        fontSize = 16.sp,
+                        letterSpacing = 0.4.sp
                     )
                 }
-
-                Spacer(modifier = Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(22.dp)
-                        .background(Color.White.copy(alpha = if (tokens.isDark) 0.18f else 0.35f))
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-
-                BasicTextField(
-                    value = phoneInput,
-                    onValueChange = { raw ->
-                        val filtered = raw.filter { it.isDigit() || it == ' ' }.take(16)
-                        onPhoneInputChange(filtered)
-                    },
-                    enabled = enabled,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = tokens.textPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.5.sp
-                    ),
-                    cursorBrush = SolidColor(tokens.accentCyan),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Phone,
-                        imeAction = ImeAction.Done
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .onFocusChanged { isFocused = it.isFocused }
-                        .testTag(testTag),
-                    decorationBox = { innerTextField ->
-                        if (phoneInput.isEmpty()) {
-                            Text(
-                                text = "98765 43210",
-                                color = tokens.textSecondary.copy(alpha = 0.72f),
-                                fontSize = 16.sp,
-                                letterSpacing = 0.5.sp
-                            )
-                        }
-                        innerTextField()
-                    }
-                )
+                innerTextField()
             }
-        }
+        )
     }
 }
 
 /**
- * Logo Header with gentle floating bob animation over luminous liquid glass halo.
+ * Clean centered brand header lockup with optional back button.
  */
 @Composable
 fun UniversLogoHeader(
@@ -497,23 +464,6 @@ fun UniversLogoHeader(
     onBack: (() -> Unit)? = null
 ) {
     val tokens = LocalGlassTokens.current
-    val reduceMotion = LocalReduceMotion.current
-
-    val floatOffsetDp = if (reduceMotion) {
-        0f
-    } else {
-        val infinite = rememberInfiniteTransition(label = "logo_float")
-        val y by infinite.animateFloat(
-            initialValue = -4.5f,
-            targetValue = 4.5f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "logo_float_y"
-        )
-        y
-    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -524,94 +474,68 @@ fun UniversLogoHeader(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Start
             ) {
-                GlassSurface(
-                    shape = CircleShape,
+                IconButton(
+                    onClick = onBack,
                     modifier = Modifier
                         .size(48.dp)
-                        .testTag("auth_back_button"),
-                    blurRadius = 14.dp,
-                    shadowElevation = 4.dp,
-                    enableBlur = false,
-                    pressScale = 0.94f,
-                    contentAlignment = Alignment.Center,
-                    onClick = onBack
+                        .clip(CircleShape)
+                        .background(
+                            if (tokens.isDark) Color(0xFF1A202C) else Color(0xFFEDF1F7)
+                        )
+                        .testTag("auth_back_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back",
                         tint = tokens.textPrimary,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
 
-        // Gently floating logo badge with luminous radial glow
         Box(
             modifier = Modifier
-                .size(86.dp)
-                .graphicsLayer {
-                    translationY = floatOffsetDp.dp.toPx()
-                },
+                .size(62.dp)
+                .clip(CircleShape)
+                .background(tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
+                .border(
+                    width = 0.9.dp,
+                    color = tokens.accentBlue.copy(alpha = 0.28f),
+                    shape = CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(86.dp)
-                    .background(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.14f),
-                                Color.White.copy(alpha = 0.04f),
-                                Color.Transparent
-                            )
-                        ),
-                        shape = CircleShape
-                    )
-            )
-            GlassSurface(
-                modifier = Modifier.size(64.dp),
-                shape = CircleShape,
-                highlighted = true,
-                highlightColor = tokens.accentCyan,
-                shadowElevation = 10.dp,
-                enableBlur = false,
-                contentAlignment = Alignment.Center
-            ) {
-                UniversLogoMark(size = 46.dp)
-            }
+            UniversLogoMark(size = 48.dp)
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
             text = title,
-            fontSize = 27.sp,
+            fontSize = 25.sp,
             fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.4).sp,
             color = tokens.textPrimary,
-            lineHeight = 33.sp
+            lineHeight = 31.sp
         )
 
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
             text = subtitle,
-            fontSize = 14.5.sp,
+            fontSize = 14.sp,
             color = tokens.textSecondary,
-            lineHeight = 21.sp,
+            lineHeight = 20.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
 }
 
 /**
- * Six Liquid Glass OTP boxes:
- * - Active box glows and pulses
- * - Each typed digit pops in with a spring scale
- * - When all six are entered / verifying, boxes ripple in a left-to-right wave
- * - Wrong code shakes horizontally with haptic buzz and soft red glow, then clears
- * - Success turns boxes green one after the other left-to-right
+ * Six symmetric OTP digit cells with crisp active focus border, digit pop,
+ * clean verifying wave, error shake, and sequential green success reveal.
  */
 @Composable
 fun UniversOtpBoxes(
@@ -633,24 +557,6 @@ fun UniversOtpBoxes(
         }
     }
 
-    // Active box smooth pulse transition
-    val pulseFraction = if (reduceMotion) {
-        0.8f
-    } else {
-        val infinite = rememberInfiniteTransition(label = "otp_active_pulse")
-        val p by infinite.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(850, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "otp_pulse_alpha"
-        )
-        p
-    }
-
-    // Blinking cursor
     val cursorAlpha = if (reduceMotion) {
         0.9f
     } else {
@@ -667,54 +573,59 @@ fun UniversOtpBoxes(
         c
     }
 
-    // Per-box pop scale + left-to-right ripple vertical wave offset
     val boxScales = remember { List(6) { Animatable(1f) } }
     val boxWaveY = remember { List(6) { Animatable(0f) } }
+    val animationScope = rememberCoroutineScope()
 
-    // Pop animation + light haptic when a digit is entered
     var lastCodeLength by remember { mutableIntStateOf(code.length) }
     LaunchedEffect(code) {
         if (code.length > lastCodeLength && code.isNotEmpty()) {
             haptics.light()
             val idx = (code.length - 1).coerceIn(0, 5)
             if (!reduceMotion) {
-                boxScales[idx].animateTo(
-                    targetValue = 1.15f,
-                    animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMedium)
-                )
-                boxScales[idx].animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
-                )
+                animationScope.launch {
+                    boxScales[idx].stop()
+                    boxScales[idx].animateTo(
+                        targetValue = 1.08f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
+                    )
+                    boxScales[idx].animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
+                    )
+                }
             }
+        } else if (code.isEmpty()) {
+            boxScales.forEach { it.snapTo(1f) }
+            boxWaveY.forEach { it.snapTo(0f) }
         }
         lastCodeLength = code.length
     }
 
-    // Haptic buzz when wrong-code error flash starts
     LaunchedEffect(errorMessage) {
         if (errorMessage != null) {
             haptics.error()
         }
     }
 
-    // Sequential left-to-right wave ripple when all 6 digits are entered & verifying
     val isVerifyingRipple = (controller.state == OtpVerificationState.Verifying || isPhoneLoading) && code.length == 6
     LaunchedEffect(isVerifyingRipple, reduceMotion) {
         if (isVerifyingRipple && !reduceMotion) {
-            while (true) {
-                for (i in 0 until 6) {
-                    launch {
-                        boxWaveY[i].animateTo(-6f, tween(160, easing = FastOutSlowInEasing))
-                        boxWaveY[i].animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
+            try {
+                while (true) {
+                    for (i in 0 until 6) {
+                        launch {
+                            boxWaveY[i].animateTo(-4f, tween(150, easing = FastOutSlowInEasing))
+                            boxWaveY[i].animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow))
+                        }
+                        delay(70L)
                     }
-                    launch {
-                        boxScales[i].animateTo(1.07f, tween(140, easing = FastOutSlowInEasing))
-                        boxScales[i].animateTo(1f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
-                    }
-                    delay(75L)
+                    delay(220L)
                 }
-                delay(240L)
+            } finally {
+                withContext(NonCancellable) {
+                    boxWaveY.forEach { it.snapTo(0f) }
+                }
             }
         } else {
             boxWaveY.forEach { it.snapTo(0f) }
@@ -754,8 +665,9 @@ fun UniversOtpBoxes(
             decorationBox = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val cellShape = RoundedCornerShape(14.dp)
                     repeat(6) { index ->
                         val char = code.getOrNull(index)?.toString().orEmpty()
                         val isCurrentActive = index == code.length.coerceAtMost(5) &&
@@ -764,108 +676,73 @@ fun UniversOtpBoxes(
                         val isFilled = char.isNotEmpty()
                         val successProgress = controller.boxSuccessProgress[index].value
                         val errorProgress = controller.errorFlash.value
-                        val successScaleBoost = 1f + (0.06f * kotlin.math.sin(successProgress * Math.PI).toFloat())
 
-                        val semanticColor = when {
-                            successProgress > 0.05f -> lerp(tokens.accentCyan, tokens.successGreen, successProgress)
+                        val cellBg = when {
+                            successProgress > 0.05f -> lerp(
+                                if (tokens.isDark) Color(0xFF151A24) else Color(0xFFF8FAFC),
+                                tokens.successGreen.copy(alpha = 0.22f),
+                                successProgress
+                            )
+                            errorProgress > 0.05f -> lerp(
+                                if (tokens.isDark) Color(0xFF151A24) else Color(0xFFF8FAFC),
+                                tokens.errorRed.copy(alpha = 0.16f),
+                                errorProgress
+                            )
+                            isCurrentActive -> if (tokens.isDark) Color(0xFF1B2232) else Color.White
+                            isFilled -> if (tokens.isDark) Color(0xFF181F2C) else Color.White
+                            else -> if (tokens.isDark) Color(0xFF141822) else Color(0xFFF4F6FA)
+                        }
+
+                        val cellBorderColor = when {
+                            successProgress > 0.05f -> tokens.successGreen
                             errorProgress > 0.05f -> tokens.errorRed
-                            isCurrentActive || isFilled -> tokens.accentCyan
-                            else -> null
+                            isCurrentActive -> tokens.accentBlue
+                            isFilled -> if (tokens.isDark) Color.White.copy(alpha = 0.26f) else Color(0xFF94A3B8)
+                            else -> tokens.borderMid
                         }
 
-                        val boxTintAlpha = when {
-                            successProgress > 0.05f -> 0.24f * successProgress + 0.10f
-                            errorProgress > 0.05f -> 0.22f * errorProgress + 0.10f
-                            isCurrentActive -> 0.14f
-                            isFilled -> 0.12f
-                            else -> null
+                        val cellBorderWidth = if (isCurrentActive || successProgress > 0.1f || errorProgress > 0.1f) {
+                            1.75.dp
+                        } else if (isFilled) {
+                            1.15.dp
+                        } else {
+                            0.9.dp
                         }
-
-                        val glowBorderWidth by animateDpAsState(
-                            targetValue = when {
-                                successProgress > 0.1f -> 1.7.dp
-                                errorProgress > 0.1f -> 1.7.dp
-                                isCurrentActive -> (1.3f + 0.5f * pulseFraction).dp
-                                isFilled -> 1.25.dp
-                                else -> 1.dp
-                            },
-                            animationSpec = Motion.fastTween(),
-                            label = "otp_border_w_$index"
-                        )
 
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(58.dp)
+                                .height(54.dp)
                                 .graphicsLayer {
-                                    val s = boxScales[index].value * successScaleBoost
+                                    val s = boxScales[index].value
                                     scaleX = s
                                     scaleY = s
                                     translationY = boxWaveY[index].value.dp.toPx()
                                 }
-                                .drawBehind {
-                                    // Soft glow aura for active pulse, wrong-code red glow, or success green glow
-                                    val corner = 18.dp.toPx()
-                                    when {
-                                        successProgress > 0.05f -> {
-                                            drawRoundRect(
-                                                color = tokens.successGreen.copy(alpha = 0.42f * successProgress),
-                                                cornerRadius = CornerRadius(corner, corner),
-                                                style = Stroke(width = 5.dp.toPx())
-                                            )
-                                        }
-                                        errorProgress > 0.05f -> {
-                                            drawRoundRect(
-                                                color = tokens.errorRed.copy(alpha = 0.48f * errorProgress),
-                                                cornerRadius = CornerRadius(corner, corner),
-                                                style = Stroke(width = 6.dp.toPx())
-                                            )
-                                        }
-                                        isCurrentActive -> {
-                                            drawRoundRect(
-                                                color = tokens.accentCyan.copy(alpha = 0.34f * pulseFraction),
-                                                cornerRadius = CornerRadius(corner, corner),
-                                                style = Stroke(width = 5.dp.toPx())
-                                            )
-                                        }
-                                    }
-                                }
+                                .clip(cellShape)
+                                .background(cellBg)
+                                .border(
+                                    width = cellBorderWidth,
+                                    color = cellBorderColor,
+                                    shape = cellShape
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            GlassSurface(
-                                modifier = Modifier.fillMaxSize(),
-                                shape = RoundedCornerShape(18.dp),
-                                blurRadius = 16.dp,
-                                tintColor = if (successProgress > 0.1f) {
-                                    tokens.successGreen
-                                } else if (errorProgress > 0.1f) {
-                                    tokens.errorRed
-                                } else {
-                                    null
-                                },
-                                tintAlpha = boxTintAlpha,
-                                highlighted = isCurrentActive || isFilled || successProgress > 0.1f || errorProgress > 0.1f,
-                                highlightColor = semanticColor,
-                                borderWidth = glowBorderWidth,
-                                shadowElevation = if (isCurrentActive) 8.dp else 4.dp,
-                                enableBlur = false,
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (char.isNotEmpty()) {
-                                    Text(
-                                        text = char,
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (successProgress > 0.5f) Color.White else tokens.textPrimary
-                                    )
-                                } else if (isCurrentActive) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.2.dp)
-                                            .height(22.dp)
-                                            .clip(CircleShape)
-                                            .background(tokens.accentCyan.copy(alpha = cursorAlpha))
-                                    )
-                                }
+                            if (char.isNotEmpty()) {
+                                Text(
+                                    text = char,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.textPrimary
+                                )
+                            } else if (isCurrentActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.dp)
+                                        .height(22.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.accentBlue.copy(alpha = cursorAlpha))
+                                )
                             }
                         }
                     }
@@ -976,7 +853,11 @@ fun ModernCountryPickerDialog(
                         .fillMaxWidth()
                         .height(320.dp)
                 ) {
-                    items(filteredCountries.size) { index ->
+                    items(
+                        count = filteredCountries.size,
+                        key = { index -> filteredCountries[index].iso },
+                        contentType = { "country_row" }
+                    ) { index ->
                         val country = filteredCountries[index]
                         val isSelected = country.iso == selectedCountry.iso
 

@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -44,6 +45,24 @@ class CallSignalingRepository(
             ?: throw IllegalStateException("User must be signed in before accessing call signaling.")
     }
 
+    private fun <T> Flow<T>.cancelOnSignOut(expectedUid: String): Flow<T> = channelFlow {
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser?.uid != expectedUid) {
+                close()
+            }
+        }
+        auth.addAuthStateListener(authListener)
+        try {
+            if (auth.currentUser?.uid != expectedUid) {
+                close()
+                return@channelFlow
+            }
+            collect { value -> send(value) }
+        } finally {
+            auth.removeAuthStateListener(authListener)
+        }
+    }
+
     private fun <T> Flow<T>.logFirestoreErrors(
         operationType: OperationType,
         path: String,
@@ -53,33 +72,46 @@ class CallSignalingRepository(
             .filterIsInstance<FirebaseFirestoreException>()
             .firstOrNull()
         if (firestoreError == null && error is CancellationException) throw error
+        val activeUid = auth.currentUser?.uid
+        if (activeUid != expectedUid && firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+            return@catch
+        }
         val exceptionToLog = firestoreError ?: (error as? Exception)
-        if (exceptionToLog != null && auth.currentUser?.uid == expectedUid) {
+        if (exceptionToLog != null && activeUid == expectedUid) {
             handleFirestoreError(exceptionToLog, operationType, path, auth)
         }
         throw error
     }
 
     fun observeIncomingRingingCalls(userId: String): Flow<List<CallSession>> = flow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank() || (userId.isNotBlank() && uid != userId)) {
+            emit(emptyList())
+            return@flow
+        }
         emitAll(
             db.collection(CALLS_COLLECTION)
-                .whereArrayContains("participantIds", userId)
+                .whereArrayContains("participantIds", uid)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(CallSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .filter { it.calleeId == userId && it.status == CallSession.STATUS_RINGING }
+                        .filter { it.calleeId == uid && it.status == CallSession.STATUS_RINGING }
                         .sortedByDescending { (it.createdAt ?: Timestamp(0, 0)).toDate().time }
                 }
                 .logFirestoreErrors(OperationType.LIST, CALLS_COLLECTION, uid)
+                .cancelOnSignOut(uid)
         )
     }.flowOn(Dispatchers.IO)
 
     fun observeCallHistory(userId: String): Flow<List<CallSession>> = flow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank() || (userId.isNotBlank() && uid != userId)) {
+            emit(emptyList())
+            return@flow
+        }
         emitAll(
             db.collection(CALLS_COLLECTION)
-                .whereArrayContains("participantIds", userId)
+                .whereArrayContains("participantIds", uid)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(CallSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -87,17 +119,23 @@ class CallSignalingRepository(
                         .take(40)
                 }
                 .logFirestoreErrors(OperationType.LIST, CALLS_COLLECTION, uid)
+                .cancelOnSignOut(uid)
         )
     }.flowOn(Dispatchers.IO)
 
     fun observeCallSession(callId: String): Flow<CallSession?> = flow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank() || callId.isBlank()) {
+            emit(null)
+            return@flow
+        }
         val path = "$CALLS_COLLECTION/$callId"
         emitAll(
             db.collection(CALLS_COLLECTION).document(callId)
                 .snapshots()
                 .map { it.toObject(CallSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
                 .logFirestoreErrors(OperationType.GET, path, uid)
+                .cancelOnSignOut(uid)
         )
     }.flowOn(Dispatchers.IO)
 
@@ -112,19 +150,24 @@ class CallSignalingRepository(
     }
 
     fun observeRemoteCandidates(callId: String, currentUserId: String): Flow<List<IceCandidateSignal>> = flow {
-        val uid = requireUserId()
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank() || callId.isBlank() || (currentUserId.isNotBlank() && uid != currentUserId)) {
+            emit(emptyList())
+            return@flow
+        }
         val path = "$CALLS_COLLECTION/$callId/$CANDIDATES_SUBCOLLECTION"
         emitAll(
             db.collection(CALLS_COLLECTION)
                 .document(callId)
                 .collection(CANDIDATES_SUBCOLLECTION)
-                .whereArrayContains("participantIds", currentUserId)
+                .whereArrayContains("participantIds", uid)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(IceCandidateSignal::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .filter { it.senderId != currentUserId }
+                        .filter { it.senderId != uid }
                 }
                 .logFirestoreErrors(OperationType.LIST, path, uid)
+                .cancelOnSignOut(uid)
         )
     }.flowOn(Dispatchers.IO)
 
