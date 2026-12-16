@@ -311,7 +311,11 @@ object MessageNotificationCoordinator {
             val convTitle = conv.displayTitleFor(currentUserId)
             val senderName = conv.lastMessageSenderName.orEmpty().ifBlank { convTitle }
             val preview = formatNotificationPreview(conv)
-            val otherPhoto = conv.participantPhotos?.get(senderId)
+            val otherPhoto = if (conv.type == Conversation.TYPE_GROUP) {
+                conv.resolvedGroupPhotoUrl() ?: conv.participantPhotos?.get(senderId)
+            } else {
+                conv.participantPhotos?.get(senderId)
+            }
             val localPrefs = context.applicationContext.getSharedPreferences(
                 "univers_chat_prefs",
                 Context.MODE_PRIVATE
@@ -353,6 +357,7 @@ object MessageNotificationCoordinator {
             Message.TYPE_IMAGE -> "📷 Shared a photo"
             Message.TYPE_POLL -> "📊 Started a live poll"
             Message.TYPE_AUDIO -> "🎤 Sent a voice message"
+            Message.TYPE_SYSTEM -> "Group update"
             else -> "Sent a message"
         }
     }

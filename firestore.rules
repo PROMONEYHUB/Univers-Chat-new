@@ -28,12 +28,48 @@ service cloud.firestore {
       return ts is timestamp && ts <= request.time;
     }
 
+    function isValidUsernameHandle(handle) {
+      return handle is string && handle.matches('^[a-z][a-z0-9_]{2,19}$');
+    }
+
+    function isValidUsernameDoc(handle, data) {
+      return isValidUsernameHandle(handle) &&
+             data.keys().hasAll(['uid', 'createdAt', 'discoverable']) &&
+             data.keys().hasOnly(['uid', 'createdAt', 'discoverable']) &&
+             data.uid is string &&
+             data.uid == request.auth.uid &&
+             isValidTimestamp(data.createdAt) &&
+             data.discoverable is bool;
+    }
+
+    function hasClaimedHandleAfter(handle) {
+      let handlePath = /databases/$(database)/documents/usernames/$(handle);
+      return isValidUsernameHandle(handle) &&
+             existsAfter(handlePath) &&
+             getAfter(handlePath).data.uid == request.auth.uid;
+    }
+
+    function canTransitionUserHandle(oldHandle, newHandle) {
+      return oldHandle == newHandle ||
+             (
+               hasClaimedHandleAfter(newHandle) &&
+               (
+                 oldHandle == '' ||
+                 !exists(/databases/$(database)/documents/usernames/$(oldHandle)) ||
+                 (
+                   get(/databases/$(database)/documents/usernames/$(oldHandle)).data.createdAt + duration.value(30, 'd') <= request.time &&
+                   !existsAfter(/databases/$(database)/documents/usernames/$(oldHandle))
+                 )
+               )
+             );
+    }
+
     // --- Entity Validation Blueprints ---
 
     function isValidPublicUser(data) {
       return data.userId is string && isValidId(data.userId) &&
              data.displayName is string && data.displayName.size() <= 60 &&
-             data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 32 &&
+             data.handle is string && (data.handle == '' || isValidUsernameHandle(data.handle)) &&
              (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 160)) &&
              (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 60000)) &&
              (!('statusVibe' in data) || data.statusVibe == null || (data.statusVibe is string && data.statusVibe.size() <= 60)) &&
@@ -59,31 +95,48 @@ service cloud.firestore {
 
     function isValidChat(data) {
       return data.type in ['direct', 'group'] &&
-             data.title is string && data.title.size() <= 80 &&
+             data.name is string && data.name.size() <= 80 &&
+             (data.type != 'group' || data.name.size() >= 1) &&
+             (!('title' in data) || data.title == null || (data.title is string && data.title.size() <= 80)) &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 60000)) &&
              (!('topic' in data) || data.topic == null || (data.topic is string && data.topic.size() <= 160)) &&
              data.createdBy is string && isValidId(data.createdBy) &&
              data.members is list &&
-             data.members.size() == 2 &&
-             data.members[0] is string &&
-             isValidId(data.members[0]) &&
-             data.members[1] is string &&
-             isValidId(data.members[1]) &&
-             data.members[0] != data.members[1] &&
-             (!('participantNames' in data) || data.participantNames == null || (data.participantNames is map && data.participantNames.size() <= 50)) &&
-             (!('participantPhotos' in data) || data.participantPhotos == null || (data.participantPhotos is map && data.participantPhotos.size() <= 50)) &&
+             data.members.toSet().size() == data.members.size() &&
+             (
+               (data.type == 'direct' &&
+                data.members.size() == 2 &&
+                data.members[0] is string && isValidId(data.members[0]) &&
+                data.members[1] is string && isValidId(data.members[1]) &&
+                data.members[0] != data.members[1] &&
+                data.admins is list &&
+                data.admins.size() == 0) ||
+               (data.type == 'group' &&
+                data.members.size() >= 1 &&
+                data.members.size() <= 256 &&
+                data.members[0] is string &&
+                isValidId(data.members[0]) &&
+                data.admins is list &&
+                data.admins.size() >= 1 &&
+                data.admins.size() <= 256 &&
+                data.admins.toSet().size() == data.admins.size() &&
+                data.admins.toSet().hasOnly(data.members.toSet()))
+             ) &&
+             (!('participantNames' in data) || data.participantNames == null || (data.participantNames is map && data.participantNames.size() <= 256)) &&
+             (!('participantPhotos' in data) || data.participantPhotos == null || (data.participantPhotos is map && data.participantPhotos.size() <= 256)) &&
              (!('lastMessageText' in data) || data.lastMessageText == null || (data.lastMessageText is string && data.lastMessageText.size() <= 300)) &&
              (!('lastMessageSenderId' in data) || data.lastMessageSenderId == null || (data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128)) &&
              (!('lastMessageSenderName' in data) || data.lastMessageSenderName == null || (data.lastMessageSenderName is string && data.lastMessageSenderName.size() <= 60)) &&
-             (!('lastMessageType' in data) || data.lastMessageType == null || (data.lastMessageType in ['text', 'image', 'poll', 'audio', ''])) &&
+             (!('lastMessageType' in data) || data.lastMessageType == null || (data.lastMessageType in ['text', 'image', 'poll', 'audio', 'system', ''])) &&
              (!('lastMessageAt' in data) || data.lastMessageAt == null || isValidTimestamp(data.lastMessageAt)) &&
-             (!('unreadCounts' in data) || data.unreadCounts == null || (data.unreadCounts is map && data.unreadCounts.size() <= 50)) &&
-             (!('pinnedBy' in data) || data.pinnedBy == null || (data.pinnedBy is map && data.pinnedBy.size() <= 50)) &&
-             (!('mutedBy' in data) || data.mutedBy == null || (data.mutedBy is map && data.mutedBy.size() <= 50)) &&
+             (!('unreadCounts' in data) || data.unreadCounts == null || (data.unreadCounts is map && data.unreadCounts.size() <= 256)) &&
+             (!('pinnedBy' in data) || data.pinnedBy == null || (data.pinnedBy is map && data.pinnedBy.size() <= 256)) &&
+             (!('mutedBy' in data) || data.mutedBy == null || (data.mutedBy is map && data.mutedBy.size() <= 256)) &&
              (!('pinnedMessageId' in data) || data.pinnedMessageId == null || (data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128)) &&
              (!('pinnedMessagePreview' in data) || data.pinnedMessagePreview == null || (data.pinnedMessagePreview is string && data.pinnedMessagePreview.size() <= 200)) &&
              (!('pinnedMessageSenderName' in data) || data.pinnedMessageSenderName == null || (data.pinnedMessageSenderName is string && data.pinnedMessageSenderName.size() <= 60)) &&
-             (!('typingBy' in data) || data.typingBy == null || (data.typingBy is map && data.typingBy.size() <= 50)) &&
-             (!('lastReadAt' in data) || data.lastReadAt == null || (data.lastReadAt is map && data.lastReadAt.size() <= 50)) &&
+             (!('typingBy' in data) || data.typingBy == null || (data.typingBy is map && data.typingBy.size() <= 256)) &&
+             (!('lastReadAt' in data) || data.lastReadAt == null || (data.lastReadAt is map && data.lastReadAt.size() <= 256)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -91,7 +144,7 @@ service cloud.firestore {
     function isValidSelfTypingPatch(changed) {
       return !('typingBy' in changed) ||
              (request.resource.data.typingBy is map &&
-              request.resource.data.typingBy.size() <= 50 &&
+              request.resource.data.typingBy.size() <= 256 &&
               (
                 ((!('typingBy' in resource.data) || resource.data.typingBy == null) &&
                  request.resource.data.typingBy.keys().hasOnly([request.auth.uid])) ||
@@ -105,7 +158,7 @@ service cloud.firestore {
     function isValidSelfReadReceiptPatch(changed) {
       return !('lastReadAt' in changed) ||
              (request.resource.data.lastReadAt is map &&
-              request.resource.data.lastReadAt.size() <= 50 &&
+              request.resource.data.lastReadAt.size() <= 256 &&
               (
                 ((!('lastReadAt' in resource.data) || resource.data.lastReadAt == null) &&
                  request.resource.data.lastReadAt.keys().hasOnly([request.auth.uid])) ||
@@ -119,7 +172,7 @@ service cloud.firestore {
     function isValidSelfPinnedByPatch(changed) {
       return !('pinnedBy' in changed) ||
              (request.resource.data.pinnedBy is map &&
-              request.resource.data.pinnedBy.size() <= 50 &&
+              request.resource.data.pinnedBy.size() <= 256 &&
               (
                 ((!('pinnedBy' in resource.data) || resource.data.pinnedBy == null) &&
                  request.resource.data.pinnedBy.keys().hasOnly([request.auth.uid])) ||
@@ -133,7 +186,7 @@ service cloud.firestore {
     function isValidSelfMutedByPatch(changed) {
       return !('mutedBy' in changed) ||
              (request.resource.data.mutedBy is map &&
-              request.resource.data.mutedBy.size() <= 50 &&
+              request.resource.data.mutedBy.size() <= 256 &&
               (
                 ((!('mutedBy' in resource.data) || resource.data.mutedBy == null) &&
                  request.resource.data.mutedBy.keys().hasOnly([request.auth.uid])) ||
@@ -144,34 +197,94 @@ service cloud.firestore {
                request.resource.data.mutedBy[request.auth.uid] is bool));
     }
 
+    function isOnlySelfRemovedFromOptionalMap(field, changed) {
+      return !(field in changed) ||
+             (
+               (field in resource.data && resource.data[field] is map) &&
+               (request.resource.data[field] is map) &&
+               request.resource.data[field].diff(resource.data[field]).removedKeys().hasOnly([request.auth.uid]) &&
+               request.resource.data[field].diff(resource.data[field]).addedKeys().size() == 0 &&
+               request.resource.data[field].diff(resource.data[field]).changedKeys().size() == 0
+             );
+    }
+
+    function canUpdateChatMessagingOrSelfState(changed) {
+      return request.resource.data.members == resource.data.members &&
+             request.resource.data.admins == resource.data.admins &&
+             (
+               (request.resource.data.lastMessageSenderId == request.auth.uid &&
+                isValidSelfTypingPatch(changed) &&
+                changed.hasOnly([
+                  'lastMessageText', 'lastMessageSenderId', 'lastMessageSenderName',
+                  'lastMessageType', 'lastMessageAt', 'unreadCounts', 'typingBy', 'updatedAt'
+                ])) ||
+               (isValidSelfTypingPatch(changed) &&
+                isValidSelfReadReceiptPatch(changed) &&
+                isValidSelfPinnedByPatch(changed) &&
+                isValidSelfMutedByPatch(changed) &&
+                (
+                  changed.hasOnly(['typingBy', 'updatedAt']) ||
+                  changed.hasOnly(['lastReadAt', 'updatedAt']) ||
+                  changed.hasOnly(['pinnedBy', 'updatedAt']) ||
+                  changed.hasOnly(['mutedBy', 'updatedAt']) ||
+                  changed.hasOnly(['pinnedBy', 'mutedBy', 'updatedAt']) ||
+                  changed.hasOnly(['unreadCounts', 'updatedAt']) ||
+                  changed.hasOnly(['unreadCounts', 'lastReadAt', 'updatedAt']) ||
+                  changed.hasOnly(['pinnedMessageId', 'pinnedMessagePreview', 'pinnedMessageSenderName', 'updatedAt'])
+                ))
+             );
+    }
+
+    function canUpdateGroupByAdmin(changed) {
+      return request.auth.uid in resource.data.admins &&
+             changed.hasOnly([
+               'name', 'title', 'photoUrl', 'topic', 'members', 'admins',
+               'participantNames', 'participantPhotos', 'unreadCounts',
+               'lastMessageText', 'lastMessageSenderId', 'lastMessageSenderName',
+               'lastMessageType', 'lastMessageAt', 'updatedAt'
+             ]) &&
+             (
+               (request.auth.uid in request.resource.data.members) ||
+               (
+                 !(request.auth.uid in request.resource.data.admins) &&
+                 request.resource.data.admins.size() >= 1 &&
+                 request.resource.data.admins.toSet().hasOnly(request.resource.data.members.toSet())
+               )
+             );
+    }
+
+    function canMemberLeaveGroupSelf(changed) {
+      return !(request.auth.uid in resource.data.admins) &&
+             request.resource.data.admins == resource.data.admins &&
+             !(request.auth.uid in request.resource.data.members) &&
+             request.resource.data.members.toSet().hasOnly(resource.data.members.toSet()) &&
+             resource.data.members.toSet().difference(request.resource.data.members.toSet()) == [request.auth.uid].toSet() &&
+             changed.hasOnly([
+               'members', 'participantNames', 'participantPhotos', 'unreadCounts',
+               'lastMessageText', 'lastMessageSenderId', 'lastMessageSenderName',
+               'lastMessageType', 'lastMessageAt', 'updatedAt'
+             ]) &&
+             isOnlySelfRemovedFromOptionalMap('participantNames', changed) &&
+             isOnlySelfRemovedFromOptionalMap('participantPhotos', changed) &&
+             isOnlySelfRemovedFromOptionalMap('unreadCounts', changed) &&
+             (
+               !changed.hasAny(['lastMessageText', 'lastMessageSenderId', 'lastMessageSenderName', 'lastMessageType', 'lastMessageAt']) ||
+               (request.resource.data.lastMessageSenderId == request.auth.uid &&
+                request.resource.data.lastMessageType == 'system')
+             );
+    }
+
     function canUpdateChat(changed) {
-      return request.resource.data.members == resource.data.members && (
-        (request.resource.data.lastMessageSenderId == request.auth.uid &&
-         isValidSelfTypingPatch(changed) &&
-         changed.hasOnly([
-           'lastMessageText', 'lastMessageSenderId', 'lastMessageSenderName',
-           'lastMessageType', 'lastMessageAt', 'unreadCounts', 'typingBy', 'updatedAt'
-         ])) ||
-        (isValidSelfTypingPatch(changed) &&
-         isValidSelfReadReceiptPatch(changed) &&
-         isValidSelfPinnedByPatch(changed) &&
-         isValidSelfMutedByPatch(changed) &&
-         (
-           changed.hasOnly(['typingBy', 'updatedAt']) ||
-           changed.hasOnly(['lastReadAt', 'updatedAt']) ||
-           changed.hasOnly(['pinnedBy', 'updatedAt']) ||
-           changed.hasOnly(['mutedBy', 'updatedAt']) ||
-           changed.hasOnly(['pinnedBy', 'mutedBy', 'updatedAt']) ||
-           changed.hasOnly(['unreadCounts', 'updatedAt']) ||
-           changed.hasOnly(['unreadCounts', 'lastReadAt', 'updatedAt']) ||
-           changed.hasOnly(['pinnedMessageId', 'pinnedMessagePreview', 'pinnedMessageSenderName', 'updatedAt'])
-         ))
-      );
+      return canUpdateChatMessagingOrSelfState(changed) ||
+             (
+               resource.data.type == 'group' &&
+               (canUpdateGroupByAdmin(changed) || canMemberLeaveGroupSelf(changed))
+             );
     }
 
     function isValidSelfReactionPatch() {
       return request.resource.data.reactions is map &&
-             request.resource.data.reactions.size() <= 50 &&
+             request.resource.data.reactions.size() <= 256 &&
              (
                ((!('reactions' in resource.data) || resource.data.reactions == null) &&
                 request.resource.data.reactions.keys().hasOnly([request.auth.uid])) ||
@@ -186,7 +299,7 @@ service cloud.firestore {
 
     function isValidSelfDeliveredToPatch() {
       return request.resource.data.deliveredTo is map &&
-             request.resource.data.deliveredTo.size() <= 50 &&
+             request.resource.data.deliveredTo.size() <= 256 &&
              (
                ((!('deliveredTo' in resource.data) || resource.data.deliveredTo == null) &&
                 request.resource.data.deliveredTo.keys().hasOnly([request.auth.uid])) ||
@@ -199,7 +312,7 @@ service cloud.firestore {
 
     function isValidSelfReadByPatch() {
       return request.resource.data.readBy is map &&
-             request.resource.data.readBy.size() <= 50 &&
+             request.resource.data.readBy.size() <= 256 &&
              (
                ((!('readBy' in resource.data) || resource.data.readBy == null) &&
                 request.resource.data.readBy.keys().hasOnly([request.auth.uid])) ||
@@ -221,6 +334,24 @@ service cloud.firestore {
              (!('readAt' in changed) || isValidTimestamp(request.resource.data.readAt));
     }
 
+    function isValidHttpUrl(val, maxLen) {
+      return val is string &&
+             val.size() >= 10 &&
+             val.size() <= maxLen &&
+             val.matches('^https?://[^\\s]+$');
+    }
+
+    function isValidLinkPreview(lp) {
+      return lp is map &&
+             lp.keys().hasAll(['url']) &&
+             lp.keys().hasOnly(['url', 'title', 'description', 'imageUrl', 'siteName']) &&
+             isValidHttpUrl(lp.url, 2048) &&
+             (!('title' in lp) || lp.title == null || (lp.title is string && lp.title.size() <= 240)) &&
+             (!('description' in lp) || lp.description == null || (lp.description is string && lp.description.size() <= 500)) &&
+             (!('siteName' in lp) || lp.siteName == null || (lp.siteName is string && lp.siteName.size() <= 120)) &&
+             (!('imageUrl' in lp) || lp.imageUrl == null || lp.imageUrl == '' || isValidHttpUrl(lp.imageUrl, 2048));
+    }
+
     function isValidMessage(data) {
       return data.conversationId is string && isValidId(data.conversationId) &&
              data.senderId is string && isValidId(data.senderId) &&
@@ -228,9 +359,9 @@ service cloud.firestore {
              (!('senderPhotoUrl' in data) || data.senderPhotoUrl == null || (data.senderPhotoUrl is string && data.senderPhotoUrl.size() <= 500)) &&
              data.members is list &&
              data.members.size() >= 1 &&
-             data.members.size() <= 50 &&
+             data.members.size() <= 256 &&
              data.members[0] is string &&
-             data.type in ['text', 'image', 'poll', 'audio'] &&
+             data.type in ['text', 'image', 'poll', 'audio', 'system'] &&
              data.text is string && data.text.size() <= 4000 &&
              (!('imageBase64' in data) || data.imageBase64 == null || (data.imageBase64 is string && data.imageBase64.size() <= 80000)) &&
              (!('audioUrl' in data) || data.audioUrl == null || (data.audioUrl is string && data.audioUrl.size() >= 12 && data.audioUrl.size() <= 2000 && data.audioUrl.matches('^https://.*'))) &&
@@ -241,17 +372,18 @@ service cloud.firestore {
              (!('replyToMessageId' in data) || data.replyToMessageId == null || (data.replyToMessageId is string && data.replyToMessageId.size() <= 128)) &&
              (!('replyToSenderName' in data) || data.replyToSenderName == null || (data.replyToSenderName is string && data.replyToSenderName.size() <= 60)) &&
              (!('replyToPreview' in data) || data.replyToPreview == null || (data.replyToPreview is string && data.replyToPreview.size() <= 160)) &&
-             (!('reactions' in data) || data.reactions == null || (data.reactions is map && data.reactions.size() <= 50)) &&
+             (!('reactions' in data) || data.reactions == null || (data.reactions is map && data.reactions.size() <= 256)) &&
              (!('pollQuestion' in data) || data.pollQuestion == null || (data.pollQuestion is string && data.pollQuestion.size() <= 200)) &&
              (!('pollOptions' in data) || data.pollOptions == null || (data.pollOptions is list && data.pollOptions.size() <= 6 && (data.pollOptions.size() == 0 || data.pollOptions[0] is string))) &&
-             (!('pollVotes' in data) || data.pollVotes == null || (data.pollVotes is map && data.pollVotes.size() <= 50)) &&
+             (!('pollVotes' in data) || data.pollVotes == null || (data.pollVotes is map && data.pollVotes.size() <= 256)) &&
              (!('isEncrypted' in data) || data.isEncrypted == null || data.isEncrypted is bool) &&
              (!('e2eeVersion' in data) || data.e2eeVersion == null || (data.e2eeVersion is int && data.e2eeVersion >= 0 && data.e2eeVersion <= 10)) &&
              (!('ephemeralPublicKey' in data) || data.ephemeralPublicKey == null || (data.ephemeralPublicKey is string && data.ephemeralPublicKey.size() <= 256)) &&
              (!('encryptionIv' in data) || data.encryptionIv == null || (data.encryptionIv is string && data.encryptionIv.size() <= 64)) &&
              (!('senderIdentityKey' in data) || data.senderIdentityKey == null || (data.senderIdentityKey is string && data.senderIdentityKey.size() <= 256)) &&
-             (!('deliveredTo' in data) || data.deliveredTo == null || (data.deliveredTo is map && data.deliveredTo.size() <= 50)) &&
-             (!('readBy' in data) || data.readBy == null || (data.readBy is map && data.readBy.size() <= 50)) &&
+             (!('linkPreview' in data) || data.linkPreview == null || isValidLinkPreview(data.linkPreview)) &&
+             (!('deliveredTo' in data) || data.deliveredTo == null || (data.deliveredTo is map && data.deliveredTo.size() <= 256)) &&
+             (!('readBy' in data) || data.readBy == null || (data.readBy is map && data.readBy.size() <= 256)) &&
              (!('pushSent' in data) || data.pushSent == null || data.pushSent is bool) &&
              (!('pushSentAt' in data) || data.pushSentAt == null || isValidTimestamp(data.pushSentAt)) &&
              (!('delivered' in data) || data.delivered == null || data.delivered is bool) &&
@@ -307,6 +439,23 @@ service cloud.firestore {
              participants.toSet() == get(callPath).data.participantIds.toSet();
     }
 
+    // --- Collection 0: Unique Usernames Index (/usernames/{handle}) ---
+    match /usernames/{handle} {
+      allow get: if isSignedIn();
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       resource == null &&
+                       !exists(/databases/$(database)/documents/usernames/$(handle)) &&
+                       isValidUsernameDoc(handle, incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       resource != null &&
+                       resource.data.uid == request.auth.uid;
+    }
+
     // --- Collection 1: Users (Public Profile & Private Settings Subcollection) ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
@@ -322,13 +471,15 @@ service cloud.firestore {
                          'statusVibe', 'isOnline', 'isDiscoverable',
                          'e2eeIdentityKey', 'lastSeenAt', 'createdAt', 'updatedAt'
                        ]) &&
-                       isValidPublicUser(incoming());
+                       isValidPublicUser(incoming()) &&
+                       (incoming().handle == '' || hasClaimedHandleAfter(incoming().handle));
 
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        resource != null &&
                        request.auth.uid == userId &&
                        isValidPublicUser(incoming()) &&
+                       (incoming().handle == '' ? (!('handle' in existing()) || existing().handle == '') : hasClaimedHandleAfter(incoming().handle)) &&
                        (
                          (
                            'userId' in existing() &&
@@ -336,6 +487,7 @@ service cloud.firestore {
                            'createdAt' in existing() &&
                            incoming().userId == existing().userId &&
                            incoming().createdAt == existing().createdAt &&
+                           canTransitionUserHandle(existing().handle, incoming().handle) &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'displayName', 'handle', 'bio', 'photoUrl',
                              'statusVibe', 'isOnline', 'isDiscoverable',
@@ -402,40 +554,47 @@ service cloud.firestore {
                        isValidId(chatId) &&
                        incoming().createdBy == request.auth.uid &&
                        request.auth.uid in incoming().members &&
-                       incoming().keys().hasAll(['type', 'title', 'createdBy', 'members', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['type', 'name', 'photoUrl', 'members', 'admins', 'createdBy', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
-                         'type', 'title', 'topic', 'createdBy', 'members',
+                         'type', 'name', 'photoUrl', 'title', 'topic', 'createdBy', 'members', 'admins',
                          'participantNames', 'participantPhotos', 'lastMessageText',
                          'lastMessageSenderId', 'lastMessageSenderName', 'lastMessageType',
                          'lastMessageAt', 'unreadCounts', 'pinnedBy', 'mutedBy',
                          'pinnedMessageId', 'pinnedMessagePreview', 'pinnedMessageSenderName',
                          'typingBy', 'lastReadAt', 'createdAt', 'updatedAt'
                        ]) &&
+                       (
+                         (incoming().type == 'direct' && incoming().members.size() == 2) ||
+                         (incoming().type == 'group' &&
+                          incoming().members.size() >= 2 &&
+                          incoming().members.size() <= 256 &&
+                          incoming().admins == [request.auth.uid])
+                       ) &&
                        isValidChat(incoming());
 
       allow update: if isSignedIn() &&
                        isValidId(chatId) &&
                        resource != null &&
                        request.auth.uid in existing().members &&
-                       incoming().members == existing().members &&
                        incoming().createdBy == existing().createdBy &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().type == existing().type &&
                        isValidChat(incoming()) &&
                        canUpdateChat(incoming().diff(existing()).affectedKeys());
 
-      allow delete: if isSignedIn() && isValidId(chatId) &&
-                       resource != null &&
-                       request.auth.uid in existing().members &&
-                       (existing().createdBy == request.auth.uid || existing().type == 'direct');
+      allow delete: if false;
 
       // --- Subcollection: Messages ---
       match /messages/{messageId} {
         allow get: if isSignedIn() && isValidId(chatId) && isValidId(messageId) &&
                       resource != null &&
+                      exists(/databases/$(database)/documents/chats/$(chatId)) &&
+                      request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members &&
                       request.auth.uid in existing().members;
 
-        allow list: if isSignedIn() &&
+        allow list: if isSignedIn() && isValidId(chatId) &&
+                       exists(/databases/$(database)/documents/chats/$(chatId)) &&
+                       request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members &&
                        request.auth.uid in resource.data.members;
 
         allow create: if isSignedIn() &&
@@ -455,6 +614,7 @@ service cloud.firestore {
                            'replyToMessageId', 'replyToSenderName', 'replyToPreview',
                            'reactions', 'pollQuestion', 'pollOptions', 'pollVotes',
                            'isEncrypted', 'e2eeVersion', 'ephemeralPublicKey', 'encryptionIv', 'senderIdentityKey',
+                           'linkPreview',
                            'deliveredTo', 'delivered', 'deliveredAt', 'readBy', 'readAt',
                            'isEdited', 'createdAt', 'updatedAt'
                          ]) &&

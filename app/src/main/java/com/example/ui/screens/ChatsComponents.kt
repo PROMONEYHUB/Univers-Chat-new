@@ -399,7 +399,8 @@ fun UniversConversationRow(
     }
 
     val avatarUrl = when {
-        isGroup || isSelfChat || isOfficialBot -> null
+        isGroup -> conversation.resolvedGroupPhotoUrl()
+        isSelfChat || isOfficialBot -> null
         otherProfile != null -> otherProfile.photoUrl
         otherId != null -> conversation.participantPhotos?.get(otherId)
         else -> null
@@ -797,18 +798,19 @@ fun SwipeToDeleteConversationItem(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
-    val isLeaveGroup = conversation.type == Conversation.TYPE_GROUP && conversation.createdBy != currentUserId
+    val isLeaveGroup = conversation.type == Conversation.TYPE_GROUP
     var deleteTriggered by remember(conversation.id) { mutableStateOf(false) }
 
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            value == SwipeToDismissBoxValue.EndToStart
+            isLeaveGroup && value == SwipeToDismissBoxValue.EndToStart
         },
         positionalThreshold = { totalDistance -> totalDistance * 0.45f }
     )
 
     LaunchedEffect(dismissState.targetValue) {
-        if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart &&
+        if (isLeaveGroup &&
+            dismissState.targetValue == SwipeToDismissBoxValue.EndToStart &&
             dismissState.currentValue == SwipeToDismissBoxValue.Settled
         ) {
             haptics.selectionTick()
@@ -816,7 +818,7 @@ fun SwipeToDeleteConversationItem(
     }
 
     LaunchedEffect(dismissState.currentValue) {
-        if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart && !deleteTriggered) {
+        if (isLeaveGroup && dismissState.currentValue == SwipeToDismissBoxValue.EndToStart && !deleteTriggered) {
             deleteTriggered = true
             haptics.impactMedium()
             onDeleteOrLeave()
@@ -833,7 +835,7 @@ fun SwipeToDeleteConversationItem(
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = true,
+        enableDismissFromEndToStart = isLeaveGroup,
         modifier = modifier.testTag("swipe_conversation_${conversation.id}"),
         backgroundContent = {
             if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {

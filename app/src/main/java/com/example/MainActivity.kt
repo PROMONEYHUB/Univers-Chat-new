@@ -489,6 +489,7 @@ private fun AuthenticatedShell(
     val serverMatchedContactIds by mainViewModel.matchedContactUserIds.collectAsStateWithLifecycle()
     val localContactNamesByHash by mainViewModel.localContactNamesByHash.collectAsStateWithLifecycle()
     val isSyncingContacts by mainViewModel.isSyncingContacts.collectAsStateWithLifecycle()
+    val usernameCheckState by mainViewModel.usernameCheckState.collectAsStateWithLifecycle()
     val incomingCall by callViewModel.incomingCall.collectAsStateWithLifecycle()
     val callState by callViewModel.callState.collectAsStateWithLifecycle()
     val callNotice by callViewModel.callNotice.collectAsStateWithLifecycle()
@@ -561,7 +562,10 @@ private fun AuthenticatedShell(
         }
     }
 
-    val needsProfileSetup = hasLoadedProfile && currentUserProfile?.displayName?.trim().isNullOrEmpty()
+    val needsProfileSetup = hasLoadedProfile && (
+        currentUserProfile?.displayName?.trim().isNullOrEmpty() ||
+            currentUserProfile?.handle?.trim().isNullOrEmpty()
+        )
 
     LaunchedEffect(currentUserId, hasContactsPermission, needsProfileSetup) {
         if (needsProfileSetup) return@LaunchedEffect
@@ -796,12 +800,16 @@ private fun AuthenticatedShell(
         if (needsProfileSetup) {
             ProfileSetupScreen(
                 isBusy = isBusy,
+                initialDisplayName = currentUserProfile?.displayName.orEmpty().trim().take(60),
+                initialHandle = currentUserProfile?.handle.orEmpty().trim().lowercase(),
+                usernameCheckState = usernameCheckState,
                 errorMessage = actionMessage?.takeUnless { it == "Profile updated" },
-                onSubmitName = { cleanName ->
+                onUsernameChange = mainViewModel::onUsernameCheckChanged,
+                onSubmitProfile = { cleanName, cleanHandle ->
                     val existing = currentUserProfile
                     mainViewModel.saveProfile(
                         displayName = cleanName,
-                        handle = existing?.handle.orEmpty(),
+                        handle = cleanHandle,
                         bio = existing?.bio ?: "Hey there! I'm on Univers Chat.",
                         statusVibe = existing?.statusVibe ?: "Available",
                         isOnline = existing?.isOnline ?: true,
@@ -981,14 +989,14 @@ private fun AuthenticatedShell(
                                 onStartDirectChat = { person ->
                                     mainViewModel.startDirectChat(person) { expandedSelectedChatId = it }
                                 },
-                                onCreateGroupChat = { title, topic, members ->
-                                    mainViewModel.createGroupChat(title, topic, members) { expandedSelectedChatId = it }
+                                onCreateGroupChat = { title, topic, photoUrl, members ->
+                                    mainViewModel.createGroupChat(title, topic, members, photoUrl) { expandedSelectedChatId = it }
                                 },
-                                onDeleteConversation = { conversation, onResult ->
+                                onDeleteConversation = { conversation, nextAdminUserId, onResult ->
                                     if (expandedSelectedChatId == conversation.id) {
                                         expandedSelectedChatId = null
                                     }
-                                    mainViewModel.deleteOrLeaveConversation(conversation, onResult)
+                                    mainViewModel.deleteOrLeaveConversation(conversation, nextAdminUserId, onResult)
                                 },
                                 onProfileClick = { activeTab = Routes.PROFILE },
                                 onOpenNotifications = { expandedShowNotifications = true },
@@ -1006,6 +1014,7 @@ private fun AuthenticatedShell(
                                 externalNewGroupTrigger = newGroupTrigger,
                                 externalCallHistoryTrigger = callHistoryTrigger,
                                 onLookupPhone = mainViewModel::lookupUserByPhone,
+                                onLookupUsername = mainViewModel::lookupUserByUsername,
                                 onRetry = mainViewModel::retryConversations
                             )
                         }
@@ -1051,7 +1060,8 @@ private fun AuthenticatedShell(
                                         onTogglePinConversation = mainViewModel::togglePinConversation,
                                         onToggleMuteConversation = mainViewModel::toggleMuteConversation,
                                         onToggleBlockUser = mainViewModel::setUserBlocked,
-                                        onOpenUserProfile = { targetUid -> expandedViewingUserId = targetUid }
+                                        onOpenUserProfile = { targetUid -> expandedViewingUserId = targetUid },
+                                        linkPreviewsEnabled = themePrefs.linkPreviewsEnabled
                                     )
                                 }
                             } else {
@@ -1134,7 +1144,11 @@ private fun AuthenticatedShell(
                             strictContactPrivacy = themePrefs.strictContactPrivacy,
                             onToggleStrictContactPrivacy = themePrefs::updateStrictContactPrivacy,
                             allowStrangerCalls = themePrefs.allowStrangerCalls,
-                            onToggleAllowStrangerCalls = themePrefs::updateAllowStrangerCalls
+                            onToggleAllowStrangerCalls = themePrefs::updateAllowStrangerCalls,
+                            linkPreviewsEnabled = themePrefs.linkPreviewsEnabled,
+                            onToggleLinkPreviews = themePrefs::updateLinkPreviewsEnabled,
+                            usernameCheckState = usernameCheckState,
+                            onUsernameChange = mainViewModel::onUsernameCheckChanged
                         )
                     }
                 }
@@ -1340,13 +1354,13 @@ private fun AuthenticatedShell(
                                                             navController.navigate(Routes.chatRoom(convId))
                                                         }
                                                     },
-                                                    onCreateGroupChat = { title, topic, members ->
-                                                        mainViewModel.createGroupChat(title, topic, members) { convId ->
+                                                    onCreateGroupChat = { title, topic, photoUrl, members ->
+                                                        mainViewModel.createGroupChat(title, topic, members, photoUrl) { convId ->
                                                             navController.navigate(Routes.chatRoom(convId))
                                                         }
                                                     },
-                                                    onDeleteConversation = { conversation, onResult ->
-                                                        mainViewModel.deleteOrLeaveConversation(conversation, onResult)
+                                                    onDeleteConversation = { conversation, nextAdminUserId, onResult ->
+                                                        mainViewModel.deleteOrLeaveConversation(conversation, nextAdminUserId, onResult)
                                                     },
                                                     onProfileClick = { navigateTopLevel(Routes.PROFILE) },
                                                     onOpenDrawer = if (!isMedium) {
@@ -1367,6 +1381,7 @@ private fun AuthenticatedShell(
                                                     externalNewGroupTrigger = newGroupTrigger,
                                                     externalCallHistoryTrigger = callHistoryTrigger,
                                                     onLookupPhone = mainViewModel::lookupUserByPhone,
+                                                    onLookupUsername = mainViewModel::lookupUserByUsername,
                                                     onRetry = mainViewModel::retryConversations,
                                                     hasFloatingBottomBar = showFloatingBottomBar
                                                 )
@@ -1454,7 +1469,11 @@ private fun AuthenticatedShell(
                                                     strictContactPrivacy = themePrefs.strictContactPrivacy,
                                                     onToggleStrictContactPrivacy = themePrefs::updateStrictContactPrivacy,
                                                     allowStrangerCalls = themePrefs.allowStrangerCalls,
-                                                    onToggleAllowStrangerCalls = themePrefs::updateAllowStrangerCalls
+                                                    onToggleAllowStrangerCalls = themePrefs::updateAllowStrangerCalls,
+                                                    linkPreviewsEnabled = themePrefs.linkPreviewsEnabled,
+                                                    onToggleLinkPreviews = themePrefs::updateLinkPreviewsEnabled,
+                                                    usernameCheckState = usernameCheckState,
+                                                    onUsernameChange = mainViewModel::onUsernameCheckChanged
                                                 )
                                         }
 
@@ -1618,7 +1637,8 @@ private fun AuthenticatedShell(
                                                     onToggleBlockUser = mainViewModel::setUserBlocked,
                                                     onOpenUserProfile = { targetUid ->
                                                         navController.navigate(Routes.userProfile(targetUid))
-                                                    }
+                                                    },
+                                                    linkPreviewsEnabled = themePrefs.linkPreviewsEnabled
                                                 )
                                         }
                                     }

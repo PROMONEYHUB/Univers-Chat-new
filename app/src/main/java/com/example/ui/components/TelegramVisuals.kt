@@ -64,6 +64,9 @@ class UniversPreferencesState(context: Context) {
     var allowStrangerCalls by mutableStateOf(false)
         private set
 
+    var linkPreviewsEnabled by mutableStateOf(true)
+        private set
+
     suspend fun loadFromDisk() {
         val loaded = withContext(Dispatchers.IO) {
             val night = when (prefs.getInt(KEY_NIGHT_MODE, 1)) {
@@ -78,7 +81,8 @@ class UniversPreferencesState(context: Context) {
                 previews = prefs.getBoolean(KEY_MESSAGE_PREVIEWS, true),
                 vibrate = prefs.getBoolean(KEY_VIBRATE, true),
                 strictContacts = prefs.getBoolean(KEY_STRICT_CONTACTS, true),
-                strangerCalls = prefs.getBoolean(KEY_STRANGER_CALLS, false)
+                strangerCalls = prefs.getBoolean(KEY_STRANGER_CALLS, false),
+                linkPreviews = prefs.getBoolean(KEY_LINK_PREVIEWS, true)
             )
         }
         nightModeOverride = loaded.nightMode
@@ -87,6 +91,7 @@ class UniversPreferencesState(context: Context) {
         vibrateEnabled = loaded.vibrate
         strictContactPrivacy = loaded.strictContacts
         allowStrangerCalls = loaded.strangerCalls
+        linkPreviewsEnabled = loaded.linkPreviews
     }
 
     fun toggleNightMode(currentlyDark: Boolean) {
@@ -144,13 +149,21 @@ class UniversPreferencesState(context: Context) {
         }
     }
 
+    fun updateLinkPreviewsEnabled(enabled: Boolean) {
+        linkPreviewsEnabled = enabled
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_LINK_PREVIEWS, enabled).apply()
+        }
+    }
+
     private data class LoadedPrefs(
         val nightMode: Boolean?,
         val banners: Boolean,
         val previews: Boolean,
         val vibrate: Boolean,
         val strictContacts: Boolean,
-        val strangerCalls: Boolean
+        val strangerCalls: Boolean,
+        val linkPreviews: Boolean
     )
 
     private companion object {
@@ -161,6 +174,7 @@ class UniversPreferencesState(context: Context) {
         const val KEY_VIBRATE = "vibrate_enabled"
         const val KEY_STRICT_CONTACTS = "strict_contact_privacy"
         const val KEY_STRANGER_CALLS = "allow_stranger_calls"
+        const val KEY_LINK_PREVIEWS = "link_previews_enabled"
     }
 }
 

@@ -89,3 +89,15 @@ interface MessageDao {
     @Query("DELETE FROM cached_messages")
     suspend fun clearAll()
 }
+
+@Dao
+interface LinkPreviewDao {
+    @Query("SELECT * FROM cached_link_previews WHERE normalizedUrl = :normalizedUrl LIMIT 1")
+    suspend fun getByUrl(normalizedUrl: String): CachedLinkPreviewEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: CachedLinkPreviewEntity)
+
+    @Query("DELETE FROM cached_link_previews WHERE cachedAtMillis < :minValidMillis")
+    suspend fun pruneExpired(minValidMillis: Long)
+}

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Visibility
@@ -87,6 +88,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.PrivateUser
 import com.example.data.model.UserProfile
+import com.example.data.model.UsernameAvailabilityState
+import com.example.data.model.UsernameCheckUiState
+import com.example.data.model.UsernameValidationResult
+import com.example.data.model.UsernameValidator
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.ImageUtils
 import com.example.ui.components.Motion
@@ -132,6 +137,10 @@ fun ProfileScreen(
     onToggleStrictContactPrivacy: (Boolean) -> Unit = {},
     allowStrangerCalls: Boolean = false,
     onToggleAllowStrangerCalls: (Boolean) -> Unit = {},
+    linkPreviewsEnabled: Boolean = true,
+    onToggleLinkPreviews: (Boolean) -> Unit = {},
+    usernameCheckState: UsernameCheckUiState = UsernameCheckUiState(),
+    onUsernameChange: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var displayName by remember(userProfile?.userId) { mutableStateOf(userProfile?.displayName.orEmpty()) }
@@ -143,7 +152,7 @@ fun ProfileScreen(
     var isEditProfileExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(userProfile) {
-        if (userProfile != null && displayName.isEmpty() && handle.isEmpty()) {
+        if (userProfile != null && !isEditProfileExpanded) {
             displayName = userProfile.displayName.orEmpty()
             handle = userProfile.handle.orEmpty()
             bio = userProfile.bio.orEmpty()
@@ -408,7 +417,24 @@ fun ProfileScreen(
                 enter = fadeIn(Motion.fastTween()) + expandVertically(animationSpec = Motion.defaultSpring()),
                 exit = fadeOut(Motion.fastTween()) + shrinkVertically(animationSpec = Motion.fastTween())
             ) {
-                val canSave = !isBusy && displayName.trim().isNotEmpty() && handle.trim().length >= 2
+                val cleanHandle = UsernameValidator.normalizeInput(handle)
+                val currentSavedHandle = userProfile?.handle?.trim()?.lowercase().orEmpty()
+                val handleValidation = UsernameValidator.validate(cleanHandle)
+                val isUnchangedHandle = cleanHandle.isNotBlank() && cleanHandle == currentSavedHandle
+                val matchedAvailability = if (isUnchangedHandle) {
+                    UsernameAvailabilityState.CURRENT_OWNED
+                } else if (handleValidation is UsernameValidationResult.Invalid) {
+                    UsernameAvailabilityState.INVALID
+                } else if (usernameCheckState.normalizedHandle == cleanHandle) {
+                    usernameCheckState.state
+                } else {
+                    UsernameAvailabilityState.CHECKING
+                }
+                val isHandleReady = handleValidation is UsernameValidationResult.Valid &&
+                    (isUnchangedHandle ||
+                        matchedAvailability == UsernameAvailabilityState.AVAILABLE ||
+                        matchedAvailability == UsernameAvailabilityState.CURRENT_OWNED)
+                val canSave = !isBusy && displayName.trim().length in 1..60 && isHandleReady
                 val fieldColors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = tokens.accentBlue,
                     unfocusedBorderColor = tokens.borderMid.copy(alpha = 0.55f),
@@ -480,10 +506,35 @@ fun ProfileScreen(
 
                         OutlinedTextField(
                             value = handle,
-                            onValueChange = { handle = it.lowercase().replace(Regex("[^a-z0-9_]"), "").take(32) },
+                            onValueChange = { next ->
+                                val lowered = next.lowercase().removePrefix("@").take(24)
+                                handle = lowered
+                                onUsernameChange(lowered)
+                            },
                             label = { Text("Username") },
                             prefix = { Text("@", color = tokens.textSecondary) },
-                            isError = handle.trim().length < 2,
+                            supportingText = {
+                                val statusMsg = when {
+                                    isUnchangedHandle -> "Can be changed once every 30 days"
+                                    handleValidation is UsernameValidationResult.Invalid -> handleValidation.reason
+                                    matchedAvailability == UsernameAvailabilityState.CHECKING -> "Checking availability…"
+                                    matchedAvailability == UsernameAvailabilityState.AVAILABLE ->
+                                        usernameCheckState.message ?: "@$cleanHandle is available"
+                                    matchedAvailability == UsernameAvailabilityState.TAKEN ->
+                                        usernameCheckState.message ?: "@$cleanHandle is already taken"
+                                    else -> "3–20 chars: a–z, 0–9, _ (changeable once every 30 days)"
+                                }
+                                val statusColor = when {
+                                    matchedAvailability == UsernameAvailabilityState.INVALID ||
+                                        matchedAvailability == UsernameAvailabilityState.TAKEN -> tokens.errorRed
+                                    matchedAvailability == UsernameAvailabilityState.AVAILABLE && !isUnchangedHandle ->
+                                        MaterialTheme.colorScheme.tertiary
+                                    else -> tokens.textSecondary
+                                }
+                                Text(text = statusMsg, color = statusColor)
+                            },
+                            isError = matchedAvailability == UsernameAvailabilityState.INVALID ||
+                                matchedAvailability == UsernameAvailabilityState.TAKEN,
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
                             colors = fieldColors,
@@ -518,7 +569,7 @@ fun ProfileScreen(
                             enabled = canSave,
                             onClick = {
                                 haptics.success()
-                                onSaveProfile(displayName, handle, bio, statusText, isOnline, isDiscoverable)
+                                onSaveProfile(displayName, cleanHandle, bio, statusText, isOnline, isDiscoverable)
                                 isEditProfileExpanded = false
                             },
                             contentAlignment = Alignment.Center,
@@ -675,8 +726,8 @@ fun ProfileScreen(
 
             SettingsSwitchRow(
                 icon = Icons.Outlined.Public,
-                title = "Phone lookup visibility",
-                subtitle = "Allow people who have your number to find your profile",
+                title = "Discoverable in search",
+                subtitle = "Allow people to find your profile by username or phone number",
                 checked = isDiscoverable,
                 onCheckedChange = { newVal ->
                     isDiscoverable = newVal
@@ -702,6 +753,21 @@ fun ProfileScreen(
                 subtitle = if (allowStrangerCalls) "Anyone can start a voice or video call with you" else "Only saved contacts can call you",
                 checked = allowStrangerCalls,
                 onCheckedChange = onToggleAllowStrangerCalls
+            )
+
+            SettingsRowDivider()
+
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Link,
+                title = "Link previews",
+                subtitle = if (linkPreviewsEnabled) {
+                    "Generate preview cards when you send links"
+                } else {
+                    "Off — never fetch or display link preview cards"
+                },
+                checked = linkPreviewsEnabled,
+                onCheckedChange = onToggleLinkPreviews,
+                modifier = Modifier.testTag("settings_link_previews_switch")
             )
 
             SettingsRowDivider()

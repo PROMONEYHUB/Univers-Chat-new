@@ -17,10 +17,13 @@ import androidx.room.PrimaryKey
 data class CachedConversationEntity(
     @PrimaryKey val id: String,
     val type: String,
+    val name: String,
+    val photoUrl: String,
     val title: String,
     val topic: String,
     val createdBy: String,
     val participantIdsCsv: String,
+    val adminsCsv: String,
     val lastMessageText: String,
     val lastMessageSenderId: String,
     val lastMessageSenderName: String,
@@ -66,6 +69,11 @@ data class CachedMessageEntity(
     val ephemeralPublicKey: String? = null,
     val encryptionIv: String? = null,
     val senderIdentityKey: String? = null,
+    val linkPreviewUrl: String? = null,
+    val linkPreviewTitle: String? = null,
+    val linkPreviewDescription: String? = null,
+    val linkPreviewImageUrl: String? = null,
+    val linkPreviewSiteName: String? = null,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
     val syncStatus: String = SYNC_SENT,
@@ -77,3 +85,22 @@ data class CachedMessageEntity(
         const val SYNC_FAILED = "failed"
     }
 }
+
+/**
+ * Local Room cache for fetched URL link previews with 7-day retention.
+ */
+@Entity(
+    tableName = "cached_link_previews",
+    indices = [
+        Index(value = ["cachedAtMillis"])
+    ]
+)
+data class CachedLinkPreviewEntity(
+    @PrimaryKey val normalizedUrl: String,
+    val resolvedUrl: String,
+    val title: String,
+    val description: String,
+    val imageUrl: String,
+    val siteName: String,
+    val cachedAtMillis: Long
+)

@@ -287,7 +287,18 @@ object NotificationHelper {
             .build()
     }
 
-    fun showIncomingMessageNotification(
+    fun formatGroupNotificationText(
+        senderName: String,
+        groupName: String,
+        messageText: String
+    ): String {
+        val cleanSender = senderName.trim().ifBlank { "Member" }
+        val cleanGroup = groupName.trim().ifBlank { "Group" }
+        val cleanMessage = messageText.trim().ifBlank { "New message" }
+        return "$cleanSender @ $cleanGroup: $cleanMessage"
+    }
+
+    fun buildIncomingMessageNotification(
         context: Context,
         conversation: Conversation,
         conversationTitle: String,
@@ -295,13 +306,19 @@ object NotificationHelper {
         messageText: String,
         timestampMillis: Long,
         vibrateEnabled: Boolean = true
-    ) {
-        if (!hasNotificationPermission(context)) return
+    ): Notification {
         ensureChannels(context)
 
-        val convId = conversation.id.orEmpty()
-        if (convId.isBlank()) return
+        val convId = conversation.id.orEmpty().ifBlank { "message_preview" }
         val notifId = notificationIdFor(convId)
+        val isGroup = conversation.type == Conversation.TYPE_GROUP
+        val resolvedGroupTitle = conversationTitle.trim().ifBlank { conversation.resolvedGroupName() }
+        val resolvedSender = senderName.trim().ifBlank { resolvedGroupTitle }
+        val formattedText = if (isGroup) {
+            formatGroupNotificationText(resolvedSender, resolvedGroupTitle, messageText)
+        } else {
+            messageText
+        }
 
         val openChatIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -325,7 +342,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         )
         val remoteInput = RemoteInput.Builder(KEY_INLINE_REPLY)
-            .setLabel("Reply to $conversationTitle")
+            .setLabel("Reply to $resolvedGroupTitle")
             .build()
         val replyAction = NotificationCompat.Action.Builder(
             android.R.drawable.ic_menu_send,
@@ -354,26 +371,28 @@ object NotificationHelper {
 
         val selfPerson = Person.Builder().setName("You").build()
         val senderPerson = Person.Builder()
-            .setName(senderName.ifBlank { conversationTitle })
+            .setName(resolvedSender)
             .build()
 
         val messagingStyle = NotificationCompat.MessagingStyle(selfPerson)
-            .setGroupConversation(conversation.type == Conversation.TYPE_GROUP)
+            .setGroupConversation(isGroup)
             .also { style ->
-                if (conversation.type == Conversation.TYPE_GROUP) {
-                    style.setConversationTitle(conversationTitle)
+                if (isGroup) {
+                    style.setConversationTitle(resolvedGroupTitle)
                 }
             }
-            .addMessage(messageText, timestampMillis, senderPerson)
+            .addMessage(if (isGroup) formattedText else messageText, timestampMillis, senderPerson)
 
         val defaults = if (vibrateEnabled) {
             NotificationCompat.DEFAULT_ALL
         } else {
             NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_LIGHTS
         }
-        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+        return NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_message)
             .setColor(Color.rgb(0, 122, 255))
+            .setContentTitle(if (isGroup) resolvedGroupTitle else resolvedSender)
+            .setContentText(formattedText)
             .setStyle(messagingStyle)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -387,6 +406,32 @@ object NotificationHelper {
             .addAction(replyAction)
             .addAction(markReadAction)
             .build()
+    }
+
+    fun showIncomingMessageNotification(
+        context: Context,
+        conversation: Conversation,
+        conversationTitle: String,
+        senderName: String,
+        messageText: String,
+        timestampMillis: Long,
+        vibrateEnabled: Boolean = true
+    ) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val convId = conversation.id.orEmpty()
+        if (convId.isBlank()) return
+        val notifId = notificationIdFor(convId)
+        val notification = buildIncomingMessageNotification(
+            context = context,
+            conversation = conversation,
+            conversationTitle = conversationTitle,
+            senderName = senderName,
+            messageText = messageText,
+            timestampMillis = timestampMillis,
+            vibrateEnabled = vibrateEnabled
+        )
 
         try {
             NotificationManagerCompat.from(context).notify(notifId, notification)

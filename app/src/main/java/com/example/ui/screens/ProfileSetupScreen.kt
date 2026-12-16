@@ -22,6 +22,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -31,6 +34,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,9 +47,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.UsernameAvailabilityState
+import com.example.data.model.UsernameCheckUiState
+import com.example.data.model.UsernameValidationResult
+import com.example.data.model.UsernameValidator
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
@@ -54,26 +63,107 @@ import com.example.ui.theme.LocalGlassTokens
 @Composable
 fun ProfileSetupScreen(
     isBusy: Boolean,
+    initialDisplayName: String = "",
+    initialHandle: String = "",
+    usernameCheckState: UsernameCheckUiState = UsernameCheckUiState(),
     errorMessage: String? = null,
-    onSubmitName: (String) -> Unit,
+    onUsernameChange: (String) -> Unit = {},
+    onSubmitProfile: (displayName: String, handle: String) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
     val haptics = rememberIosHaptics()
-    var nameInput by rememberSaveable { mutableStateOf("") }
-    var touched by rememberSaveable { mutableStateOf(false) }
+    var nameInput by rememberSaveable { mutableStateOf(initialDisplayName.take(60)) }
+    var usernameInput by rememberSaveable { mutableStateOf(UsernameValidator.normalizeInput(initialHandle).take(24)) }
+    var nameTouched by rememberSaveable { mutableStateOf(false) }
+    var usernameTouched by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(initialDisplayName) {
+        if (nameInput.isBlank() && initialDisplayName.isNotBlank()) {
+            nameInput = initialDisplayName.trim().take(60)
+        }
+    }
+
+    LaunchedEffect(initialHandle) {
+        val cleanInitial = UsernameValidator.normalizeInput(initialHandle)
+        if (usernameInput.isBlank() && cleanInitial.isNotBlank()) {
+            usernameInput = cleanInitial.take(24)
+            onUsernameChange(cleanInitial)
+        }
+    }
 
     val trimmedName = nameInput.trim()
     val isNameValid = trimmedName.length in 1..60
 
+    val cleanHandle = UsernameValidator.normalizeInput(usernameInput)
+    val localValidation = UsernameValidator.validate(cleanHandle)
+    val isCurrentCheckMatched = usernameCheckState.normalizedHandle == cleanHandle
+    val effectiveAvailability = when {
+        cleanHandle.isEmpty() -> UsernameAvailabilityState.IDLE
+        localValidation is UsernameValidationResult.Invalid -> UsernameAvailabilityState.INVALID
+        isCurrentCheckMatched -> usernameCheckState.state
+        else -> UsernameAvailabilityState.CHECKING
+    }
+
+    val isUsernameReady = localValidation is UsernameValidationResult.Valid &&
+        (effectiveAvailability == UsernameAvailabilityState.AVAILABLE ||
+            effectiveAvailability == UsernameAvailabilityState.CURRENT_OWNED)
+
+    val usernameStatusText = when {
+        effectiveAvailability == UsernameAvailabilityState.INVALID ->
+            (localValidation as? UsernameValidationResult.Invalid)?.reason
+                ?: usernameCheckState.message
+                ?: "Invalid username"
+        cleanHandle.isEmpty() && usernameTouched ->
+            "Invalid: username is required (3–20 characters)"
+        cleanHandle.isEmpty() ->
+            "3–20 chars: lowercase a–z, 0–9, _ (starts with a letter)"
+        effectiveAvailability == UsernameAvailabilityState.CHECKING ->
+            "Checking availability…"
+        effectiveAvailability == UsernameAvailabilityState.AVAILABLE ->
+            usernameCheckState.message ?: "@$cleanHandle is available"
+        effectiveAvailability == UsernameAvailabilityState.CURRENT_OWNED ->
+            "Current username"
+        effectiveAvailability == UsernameAvailabilityState.TAKEN ->
+            usernameCheckState.message ?: "@$cleanHandle is already taken"
+        else ->
+            "3–20 chars: lowercase a–z, 0–9, _ (starts with a letter)"
+    }
+
+    val isUsernameError = (usernameTouched && cleanHandle.isEmpty()) ||
+        effectiveAvailability == UsernameAvailabilityState.INVALID ||
+        effectiveAvailability == UsernameAvailabilityState.TAKEN
+
+    val usernameStatusColor = when {
+        isUsernameError -> tokens.errorRed
+        effectiveAvailability == UsernameAvailabilityState.AVAILABLE ||
+            effectiveAvailability == UsernameAvailabilityState.CURRENT_OWNED ->
+            MaterialTheme.colorScheme.tertiary
+        else -> tokens.textSecondary
+    }
+
+    val canContinue = isNameValid && isUsernameReady && !isBusy
+
     val submit = {
-        touched = true
-        if (isNameValid && !isBusy) {
+        nameTouched = true
+        usernameTouched = true
+        if (canContinue) {
             haptics.success()
-            onSubmitName(trimmedName)
+            onSubmitProfile(trimmedName, cleanHandle)
         }
     }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = tokens.accentBlue,
+        unfocusedBorderColor = tokens.borderMid,
+        errorBorderColor = tokens.errorRed,
+        focusedLabelColor = tokens.accentCyan,
+        unfocusedLabelColor = tokens.textSecondary,
+        focusedTextColor = tokens.textPrimary,
+        unfocusedTextColor = tokens.textPrimary,
+        cursorColor = tokens.accentBlue
+    )
 
     Box(
         modifier = modifier
@@ -117,7 +207,7 @@ fun ProfileSetupScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Enter your name (1–60 characters) so people know who they are chatting with.",
+                    text = "Choose your display name and a unique username so people can find you.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.textSecondary,
                     textAlign = TextAlign.Center
@@ -128,9 +218,10 @@ fun ProfileSetupScreen(
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { next ->
+                        nameTouched = true
                         nameInput = next.take(60)
                     },
-                    label = { Text("Your name") },
+                    label = { Text("Display name") },
                     placeholder = { Text("e.g. Alex Rivera") },
                     leadingIcon = {
                         Icon(
@@ -145,12 +236,12 @@ fun ProfileSetupScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = when {
-                                    !errorMessage.isNullOrBlank() -> errorMessage
-                                    touched && !isNameValid -> "Name must be 1 to 60 characters"
-                                    else -> "Required before opening chats"
+                                text = if (nameTouched && !isNameValid) {
+                                    "Name must be 1 to 60 characters"
+                                } else {
+                                    "1–60 characters"
                                 },
-                                color = if (!errorMessage.isNullOrBlank() || (touched && !isNameValid)) {
+                                color = if (nameTouched && !isNameValid) {
                                     tokens.errorRed
                                 } else {
                                     tokens.textSecondary
@@ -162,33 +253,125 @@ fun ProfileSetupScreen(
                             )
                         }
                     },
-                    isError = !errorMessage.isNullOrBlank() || (touched && !isNameValid),
+                    isError = nameTouched && !isNameValid,
                     singleLine = true,
                     enabled = !isBusy,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Done
+                        imeAction = ImeAction.Next
                     ),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
                     shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = tokens.accentBlue,
-                        unfocusedBorderColor = tokens.borderMid,
-                        errorBorderColor = tokens.errorRed,
-                        focusedLabelColor = tokens.accentCyan,
-                        unfocusedLabelColor = tokens.textSecondary,
-                        focusedTextColor = tokens.textPrimary,
-                        unfocusedTextColor = tokens.textPrimary,
-                        cursorColor = tokens.accentBlue
-                    ),
+                    colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("setup_profile_name_input")
                 )
 
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = usernameInput,
+                    onValueChange = { next ->
+                        usernameTouched = true
+                        val lowered = next.lowercase().removePrefix("@").take(24)
+                        usernameInput = lowered
+                        onUsernameChange(lowered)
+                    },
+                    label = { Text("Username") },
+                    placeholder = { Text("e.g. alex_rivera") },
+                    prefix = {
+                        Text(
+                            text = "@",
+                            color = tokens.textSecondary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AlternateEmail,
+                            contentDescription = null,
+                            tint = tokens.textSecondary
+                        )
+                    },
+                    trailingIcon = {
+                        when (effectiveAvailability) {
+                            UsernameAvailabilityState.CHECKING -> {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = tokens.accentBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            UsernameAvailabilityState.AVAILABLE,
+                            UsernameAvailabilityState.CURRENT_OWNED -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Available",
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            UsernameAvailabilityState.TAKEN,
+                            UsernameAvailabilityState.INVALID -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = "Unavailable or invalid",
+                                    tint = tokens.errorRed,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            UsernameAvailabilityState.IDLE -> Unit
+                        }
+                    },
+                    supportingText = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = usernameStatusText,
+                                color = usernameStatusColor,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("setup_profile_username_status")
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${cleanHandle.length}/20",
+                                color = tokens.textSecondary
+                            )
+                        }
+                    },
+                    isError = isUsernameError,
+                    singleLine = true,
+                    enabled = !isBusy,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("setup_profile_username_input")
+                )
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.errorRed,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("setup_profile_error_text")
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(20.dp))
 
-                val canContinue = isNameValid && !isBusy
                 GlassSurface(
                     shape = RoundedCornerShape(16.dp),
                     tintColor = tokens.accentBlue,

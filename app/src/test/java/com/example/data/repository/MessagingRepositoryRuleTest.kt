@@ -191,7 +191,7 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
     }
 
     @Test
-    fun removeOrDeleteConversation_deletesDirectForParticipant_andLeavesNonOwnedGroup() = runBlocking {
+    fun removeOrDeleteConversation_deniesDirectDelete_andLeavesGroupWithSystemMessage() = runBlocking {
         val aliceUid = signInTestUser(ALICE_EMAIL)
         val aliceRepo = MessagingRepository(firestore, auth)
         withTimeout(DEFAULT_TIMEOUT_MS) {
@@ -210,7 +210,16 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
             bobRepo.observeUserProfile(bobUid).first { it != null }!!
         }
 
-        // Alice creates a DM and a group with Bob
+        val charlieUid = signInTestUser(CHARLIE_EMAIL)
+        val charlieRepo = MessagingRepository(firestore, auth)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            charlieRepo.syncCurrentUserProfile(checkNotNull(auth.currentUser)).getOrThrow()
+        }
+        val charlieProfile = withTimeout(FLOW_TIMEOUT_MS) {
+            charlieRepo.observeUserProfile(charlieUid).first { it != null }!!
+        }
+
+        // Alice creates a DM and a group with Bob; Alice is initial admin
         signInTestUser(ALICE_EMAIL)
         val dmId = withTimeout(DEFAULT_TIMEOUT_MS) {
             aliceRepo.getOrCreateDirectConversation(aliceProfile, bobProfile).getOrThrow()
@@ -223,33 +232,67 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
                 selectedMembers = listOf(bobProfile)
             ).getOrThrow()
         }
+        val initialGroup = withTimeout(FLOW_TIMEOUT_MS) {
+            aliceRepo.observeConversation(groupId).first { it != null }!!
+        }
+        assertEquals(listOf(aliceUid), initialGroup.admins)
 
-        // Bob swipes to remove both: deletes the DM, leaves the group owned by Alice
+        // Admin Alice adds Charlie -> writes "Alice added ..." system message
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            aliceRepo.addGroupMembers(initialGroup, listOf(charlieProfile), aliceProfile).getOrThrow()
+        }
+        val afterAddMessages = withTimeout(FLOW_TIMEOUT_MS) {
+            aliceRepo.observeMessages(groupId, aliceUid).first { list ->
+                list.any { it.type == com.example.data.model.Message.TYPE_SYSTEM }
+            }
+        }
+        assertTrue(afterAddMessages.any { it.text?.contains("added") == true })
+
+        // Direct chat deletion from client fails; Bob leaving group succeeds and writes "left" system message
         signInTestUser(BOB_EMAIL)
         val bobDm = withTimeout(FLOW_TIMEOUT_MS) {
             bobRepo.observeConversation(dmId).first { it != null }!!
         }
         val bobGroup = withTimeout(FLOW_TIMEOUT_MS) {
-            bobRepo.observeConversation(groupId).first { it != null }!!
+            bobRepo.observeConversation(groupId).first { it != null && charlieUid in it.members.orEmpty() }!!
         }
 
         val dmOutcome = withTimeout(DEFAULT_TIMEOUT_MS) {
-            bobRepo.removeOrDeleteConversation(bobDm).getOrThrow()
+            bobRepo.removeOrDeleteConversation(bobDm, bobProfile)
         }
-        assertTrue("Expected DM to be deleted", dmOutcome)
+        assertTrue("Expected direct chat deletion from client to fail", dmOutcome.isFailure)
 
         val groupOutcome = withTimeout(DEFAULT_TIMEOUT_MS) {
-            bobRepo.removeOrDeleteConversation(bobGroup).getOrThrow()
+            bobRepo.removeOrDeleteConversation(bobGroup, bobProfile).getOrThrow()
         }
-        assertFalse("Expected Bob to leave non-owned group rather than delete it", groupOutcome)
+        assertFalse("Expected Bob to leave group rather than delete it", groupOutcome)
 
-        // Alice still has the group conversation
+        // Alice (last admin) sees Bob removed and "left" system message; Alice names Charlie as admin to leave
         signInTestUser(ALICE_EMAIL)
         val aliceGroup = withTimeout(FLOW_TIMEOUT_MS) {
-            aliceRepo.observeConversation(groupId).first { it != null && bobUid !in it.members.orEmpty() }
+            aliceRepo.observeConversation(groupId).first { it != null && bobUid !in it.members.orEmpty() }!!
         }
-        assertNotNull(aliceGroup)
-        assertFalse(bobUid in aliceGroup!!.members.orEmpty())
+        assertFalse(bobUid in aliceGroup.members.orEmpty())
+        val afterLeaveMessages = withTimeout(FLOW_TIMEOUT_MS) {
+            aliceRepo.observeMessages(groupId, aliceUid).first { list ->
+                list.any { it.type == com.example.data.model.Message.TYPE_SYSTEM && it.text?.contains("left") == true }
+            }
+        }
+        assertTrue(afterLeaveMessages.isNotEmpty())
+
+        val lastAdminNoNextResult = withTimeout(DEFAULT_TIMEOUT_MS) {
+            aliceRepo.leaveGroup(aliceGroup, aliceProfile, nextAdminUserId = null)
+        }
+        assertTrue("Last admin cannot leave without naming another admin", lastAdminNoNextResult.isFailure)
+
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            aliceRepo.leaveGroup(aliceGroup, aliceProfile, nextAdminUserId = charlieUid).getOrThrow()
+        }
+        signInTestUser(CHARLIE_EMAIL)
+        val charlieGroup = withTimeout(FLOW_TIMEOUT_MS) {
+            charlieRepo.observeConversation(groupId).first { it != null && aliceUid !in it.members.orEmpty() }!!
+        }
+        assertEquals(listOf(charlieUid), charlieGroup.admins)
     }
 
     @Test
@@ -272,18 +315,27 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
             bobRepo.observeUserProfile(bobUid).first { it != null }!!
         }
 
+        val charlieUid = signInTestUser(CHARLIE_EMAIL)
+        val charlieRepo = MessagingRepository(firestore, auth)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            charlieRepo.syncCurrentUserProfile(checkNotNull(auth.currentUser)).getOrThrow()
+        }
+        val charlieProfile = withTimeout(FLOW_TIMEOUT_MS) {
+            charlieRepo.observeUserProfile(charlieUid).first { it != null }!!
+        }
+
         signInTestUser(ALICE_EMAIL)
         val dmId = withTimeout(DEFAULT_TIMEOUT_MS) {
             aliceRepo.getOrCreateDirectConversation(aliceProfile, bobProfile).getOrThrow()
         }
-        val notesId = withTimeout(DEFAULT_TIMEOUT_MS) {
-            aliceRepo.getOrCreateDirectConversation(aliceProfile, aliceProfile).getOrThrow()
+        val forwardTargetId = withTimeout(DEFAULT_TIMEOUT_MS) {
+            aliceRepo.getOrCreateDirectConversation(aliceProfile, charlieProfile).getOrThrow()
         }
         val dmConv = withTimeout(FLOW_TIMEOUT_MS) {
             aliceRepo.observeConversation(dmId).first { it != null }!!
         }
         val notesConv = withTimeout(FLOW_TIMEOUT_MS) {
-            aliceRepo.observeConversation(notesId).first { it != null }!!
+            aliceRepo.observeConversation(forwardTargetId).first { it != null }!!
         }
 
         // Send a voice note into DM
@@ -297,12 +349,12 @@ class MessagingRepositoryRuleTest : FirestoreEmulatorTestBase() {
         val voiceMsg = dmMessages.first { it.type == com.example.data.model.Message.TYPE_AUDIO }
         assertEquals(5, voiceMsg.audioDurationSec)
 
-        // Forward that voice note to Personal Notes
+        // Forward that voice note to another direct conversation
         withTimeout(DEFAULT_TIMEOUT_MS) {
             aliceRepo.forwardMessage(notesConv, aliceProfile, voiceMsg).getOrThrow()
         }
         val notesMessages = withTimeout(FLOW_TIMEOUT_MS) {
-            aliceRepo.observeMessages(notesId, aliceUid).first { list -> list.any { it.isForwarded == true } }
+            aliceRepo.observeMessages(forwardTargetId, aliceUid).first { list -> list.any { it.isForwarded == true } }
         }
         assertTrue(notesMessages.any { it.isForwarded == true && it.type == com.example.data.model.Message.TYPE_AUDIO })
 

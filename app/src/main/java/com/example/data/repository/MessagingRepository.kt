@@ -6,15 +6,20 @@ import com.example.data.local.LocalModelMappers.toDomainModel
 import com.example.data.local.LocalModelMappers.toEntity
 import com.example.data.local.UniversDatabase
 import com.example.data.model.Conversation
+import com.example.data.model.LinkPreview
 import com.example.data.model.Message
 import com.example.data.model.PrivateUser
 import com.example.data.model.UserProfile
+import com.example.data.model.UsernameAvailabilityState
+import com.example.data.model.UsernameValidationResult
+import com.example.data.model.UsernameValidator
 import com.example.data.model.buildDirectConversationId
 import com.example.data.model.toMillisSafe
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
 import com.example.notifications.PushNotificationDispatcher
 import com.example.ui.auth.AuthProfilePrefill
+import com.example.ui.components.LinkUtils
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -59,6 +64,9 @@ class MessagingRepository(
     private fun userDocRef(uid: String) =
         db.collection(USERS_COLLECTION).document(uid)
 
+    private fun usernameDocRef(handle: String) =
+        db.collection(USERNAMES_COLLECTION).document(handle)
+
     private fun privateSettingsRef(uid: String) =
         userDocRef(uid).collection(PRIVATE_SUBCOLLECTION).document(SETTINGS_DOC_ID)
 
@@ -97,7 +105,7 @@ class MessagingRepository(
                 val hasCanonicalSchema = userSnap.exists() &&
                     userSnap.getString("userId") == uid &&
                     userSnap.getString("displayName") != null &&
-                    (userSnap.getString("handle")?.length ?: 0) >= 2 &&
+                    userSnap.getString("handle") != null &&
                     userSnap.getTimestamp("createdAt") != null
 
                 if (!hasCanonicalSchema) {
@@ -108,13 +116,8 @@ class MessagingRepository(
                         ?: ""
                     val displayName = rawName.take(60)
                     val existingHandle = userSnap.getString("handle")?.trim()?.lowercase()
-                        ?.replace(Regex("[^a-z0-9_]"), "")
-                        ?.takeIf { it.length in 2..32 }
-                    val sanitizedHandle = existingHandle ?: rawName.lowercase()
-                        .replace(Regex("[^a-z0-9_]"), "")
-                        .ifBlank { "user_${uid.take(6)}" }
-                        .take(28)
-                        .let { if (it.length < 2) "u_${uid.take(6)}" else it }
+                        ?.takeIf { UsernameValidator.HANDLE_REGEX.matches(it) }
+                    val sanitizedHandle = existingHandle.orEmpty()
                     val existingPhoto = userSnap.getString("photoUrl").orEmpty()
                     val photoUrl = (existingPhoto.ifBlank { pendingPhoto ?: firebaseUser.photoUrl?.toString().orEmpty() })
                         .take(MAX_PROFILE_PHOTO_LENGTH)
@@ -485,6 +488,58 @@ class MessagingRepository(
         }
     }
 
+    suspend fun checkUsernameAvailability(rawHandle: String): Result<UsernameAvailabilityState> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val uid = requireUserId()
+                when (val validation = UsernameValidator.validate(rawHandle)) {
+                    is UsernameValidationResult.Invalid -> UsernameAvailabilityState.INVALID
+                    is UsernameValidationResult.Valid -> {
+                        val snap = usernameDocRef(validation.normalized).get().await()
+                        if (!snap.exists()) {
+                            UsernameAvailabilityState.AVAILABLE
+                        } else if (snap.getString("uid") == uid) {
+                            UsernameAvailabilityState.CURRENT_OWNED
+                        } else {
+                            UsernameAvailabilityState.TAKEN
+                        }
+                    }
+                }
+            }
+        }
+
+    suspend fun lookupUserByUsername(rawHandle: String): Result<UserProfile?> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                requireUserId()
+                val validation = UsernameValidator.validate(rawHandle)
+                if (validation !is UsernameValidationResult.Valid) {
+                    return@runCatching null
+                }
+                val cleanHandle = validation.normalized
+                val usernameSnap = usernameDocRef(cleanHandle).get().await()
+                if (!usernameSnap.exists()) {
+                    return@runCatching null
+                }
+                if (usernameSnap.getBoolean("discoverable") == false) {
+                    return@runCatching null
+                }
+                val targetUid = usernameSnap.getString("uid")?.trim().orEmpty()
+                if (targetUid.isBlank()) {
+                    return@runCatching null
+                }
+                val userSnap = userDocRef(targetUid).get().await()
+                if (!userSnap.exists()) {
+                    return@runCatching null
+                }
+                val profile = userSnap.toObject(UserProfile::class.java) ?: return@runCatching null
+                if (profile.isDiscoverable == false) {
+                    return@runCatching null
+                }
+                profile
+            }
+        }
+
     suspend fun updateProfile(
         displayName: String,
         handle: String,
@@ -497,31 +552,111 @@ class MessagingRepository(
             val uid = requireUserId()
             val cleanName = displayName.trim().take(60)
             require(cleanName.isNotEmpty()) { "Display name cannot be empty." }
-            val cleanHandle = handle.trim().lowercase()
-                .replace(Regex("[^a-z0-9_]"), "")
-                .ifBlank {
-                    cleanName.lowercase()
-                        .replace(Regex("[^a-z0-9_]"), "")
-                        .ifBlank { "user_${uid.take(6)}" }
-                }
-                .let { if (it.length < 2) "u_${uid.take(6)}" else it }
-                .take(32)
+            val cleanHandle = when (val validation = UsernameValidator.validate(handle)) {
+                is UsernameValidationResult.Valid -> validation.normalized
+                is UsernameValidationResult.Invalid -> throw IllegalArgumentException(validation.reason)
+            }
+            val cleanBio = bio.trim().take(160)
+            val cleanVibe = statusVibe.trim().take(60).ifBlank { "Available" }
             val userRef = userDocRef(uid)
+            val newUsernameRef = usernameDocRef(cleanHandle)
             try {
-                userRef.update(
-                    mapOf(
-                        "displayName" to cleanName,
-                        "handle" to cleanHandle,
-                        "bio" to bio.trim().take(160),
-                        "statusVibe" to statusVibe.trim().take(60).ifBlank { "Available" },
-                        "isOnline" to isOnline,
-                        "isDiscoverable" to isDiscoverable,
-                        "lastSeenAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                db.runTransaction { tx ->
+                    val userSnap = tx.get(userRef)
+                    val newUsernameSnap = tx.get(newUsernameRef)
+                    val existingHandle = userSnap.getString("handle")?.trim()?.lowercase().orEmpty()
+                    val isHandleChanging = existingHandle.isNotBlank() && existingHandle != cleanHandle
+                    val oldUsernameRef = if (isHandleChanging) usernameDocRef(existingHandle) else null
+                    val oldUsernameSnap = oldUsernameRef?.let { tx.get(it) }
+
+                    if (newUsernameSnap.exists()) {
+                        val existingOwner = newUsernameSnap.getString("uid")
+                        if (existingOwner != uid) {
+                            throw IllegalStateException(
+                                "@$cleanHandle is already taken. Please choose another username."
+                            )
+                        }
+                    }
+
+                    if (isHandleChanging && oldUsernameSnap != null && oldUsernameSnap.exists()) {
+                        if (oldUsernameSnap.getString("uid") == uid) {
+                            val claimedAtMs = oldUsernameSnap.getTimestamp("createdAt")?.toMillisSafe() ?: 0L
+                            val elapsedMs = System.currentTimeMillis() - claimedAtMs
+                            if (claimedAtMs > 0L && elapsedMs < HANDLE_CHANGE_COOLDOWN_MS) {
+                                val remainingMs = HANDLE_CHANGE_COOLDOWN_MS - elapsedMs
+                                val daysLeft = ((remainingMs + DAY_MILLIS - 1L) / DAY_MILLIS).coerceAtLeast(1L)
+                                throw IllegalStateException(
+                                    "You can change your username once every 30 days. Try again in $daysLeft day(s)."
+                                )
+                            }
+                            tx.delete(oldUsernameRef!!)
+                        }
+                    }
+
+                    if (!newUsernameSnap.exists()) {
+                        tx.set(
+                            newUsernameRef,
+                            mapOf(
+                                "uid" to uid,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "discoverable" to isDiscoverable
+                            )
+                        )
+                    }
+
+                    if (userSnap.exists()) {
+                        tx.update(
+                            userRef,
+                            mapOf(
+                                "displayName" to cleanName,
+                                "handle" to cleanHandle,
+                                "bio" to cleanBio,
+                                "statusVibe" to cleanVibe,
+                                "isOnline" to isOnline,
+                                "isDiscoverable" to isDiscoverable,
+                                "lastSeenAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    } else {
+                        tx.set(
+                            userRef,
+                            mapOf(
+                                "userId" to uid,
+                                "displayName" to cleanName,
+                                "handle" to cleanHandle,
+                                "bio" to cleanBio,
+                                "photoUrl" to "",
+                                "statusVibe" to cleanVibe,
+                                "isOnline" to isOnline,
+                                "isDiscoverable" to isDiscoverable,
+                                "lastSeenAt" to FieldValue.serverTimestamp(),
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                    null
+                }.await()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: FirebaseFirestoreException) {
+                handleFirestoreError(e, OperationType.UPDATE, userRef.path, auth)
+                val friendly = when (e.code) {
+                    FirebaseFirestoreException.Code.ALREADY_EXISTS,
+                    FirebaseFirestoreException.Code.ABORTED ->
+                        IllegalStateException("@$cleanHandle was just taken by someone else. Please choose another.")
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> {
+                        val currentOwner = runCatching { newUsernameRef.get().await().getString("uid") }.getOrNull()
+                        if (currentOwner != null && currentOwner != uid) {
+                            IllegalStateException("@$cleanHandle was just taken by someone else. Please choose another.")
+                        } else {
+                            IllegalStateException("Could not claim @$cleanHandle. Remember usernames can only be changed once every 30 days.")
+                        }
+                    }
+                    else -> e
+                }
+                throw friendly
             } catch (e: Exception) {
                 handleFirestoreError(e, OperationType.UPDATE, userRef.path, auth)
                 throw e
@@ -639,7 +774,10 @@ class MessagingRepository(
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val uid = requireUserId()
-            val otherId = otherProfile.userId?.trim().orEmpty().ifBlank { uid }
+            val otherId = otherProfile.userId?.trim().orEmpty()
+            require(otherId.isNotBlank() && otherId != uid) {
+                "Direct chats require two distinct members."
+            }
             val convId = buildDirectConversationId(uid, otherId)
             val docRef = db.collection(CHATS_COLLECTION).document(convId)
 
@@ -655,23 +793,22 @@ class MessagingRepository(
             val members = listOf(uid, otherId).distinct()
             val myName = currentProfile.displayName.orEmpty().trim().take(60).ifBlank { "You" }
             val peerName = otherProfile.displayName.orEmpty().trim().take(60).ifBlank { "Member" }
-            val names = mutableMapOf(uid to myName).apply {
-                if (otherId != uid) put(otherId, peerName)
-            }
+            val names = mapOf(uid to myName, otherId to peerName)
             val photos = mutableMapOf<String, String>().apply {
                 currentProfile.photoUrl?.takeIf { it.isNotBlank() && it.length <= MAX_PROFILE_PHOTO_LENGTH }?.let { put(uid, it) }
-                if (otherId != uid) {
-                    otherProfile.photoUrl?.takeIf { it.isNotBlank() && it.length <= MAX_PROFILE_PHOTO_LENGTH }?.let { put(otherId, it) }
-                }
+                otherProfile.photoUrl?.takeIf { it.isNotBlank() && it.length <= MAX_PROFILE_PHOTO_LENGTH }?.let { put(otherId, it) }
             }
             val unreadCounts = members.associateWith { 0L }
 
             val payload = mapOf(
                 "type" to Conversation.TYPE_DIRECT,
+                "name" to "",
+                "photoUrl" to "",
                 "title" to "",
                 "topic" to "",
                 "createdBy" to uid,
                 "members" to members,
+                "admins" to emptyList<String>(),
                 "participantNames" to names,
                 "participantPhotos" to photos,
                 "lastMessageText" to "",
@@ -699,19 +836,27 @@ class MessagingRepository(
         title: String,
         topic: String,
         currentProfile: UserProfile,
-        selectedMembers: List<UserProfile>
+        selectedMembers: List<UserProfile>,
+        photoUrl: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val uid = requireUserId()
-            val cleanTitle = title.trim().take(80)
-            require(cleanTitle.isNotEmpty()) { "Group title is required." }
+            val cleanName = title.trim().take(80)
+            require(cleanName.isNotEmpty()) { "Group name is required." }
+
+            val cleanPhotoUrl = photoUrl.orEmpty().trim().take(MAX_PROFILE_PHOTO_LENGTH)
+            require(cleanPhotoUrl.length <= MAX_PROFILE_PHOTO_LENGTH) { "Group photo is too large." }
 
             val distinctPeers = selectedMembers
                 .filter { !it.userId.isNullOrBlank() && it.userId != uid }
                 .distinctBy { it.userId }
-                .take(49)
+                .take(MAX_GROUP_MEMBERS - 1)
 
             val members = (listOf(uid) + distinctPeers.mapNotNull { it.userId }).distinct()
+            require(members.size in 2..MAX_GROUP_MEMBERS) {
+                "A group requires 2 to $MAX_GROUP_MEMBERS members."
+            }
+
             val names = mutableMapOf(uid to currentProfile.displayName.orEmpty().trim().take(60).ifBlank { "Member" })
             val photos = mutableMapOf<String, String>()
             currentProfile.photoUrl?.takeIf { it.isNotBlank() && it.length <= MAX_PROFILE_PHOTO_LENGTH }?.let { photos[uid] = it }
@@ -725,10 +870,13 @@ class MessagingRepository(
             val docRef = db.collection(CHATS_COLLECTION).document()
             val payload = mapOf(
                 "type" to Conversation.TYPE_GROUP,
-                "title" to cleanTitle,
+                "name" to cleanName,
+                "photoUrl" to cleanPhotoUrl,
+                "title" to cleanName,
                 "topic" to topic.trim().take(160),
                 "createdBy" to uid,
                 "members" to members,
+                "admins" to listOf(uid),
                 "participantNames" to names,
                 "participantPhotos" to photos,
                 "lastMessageText" to "",
@@ -922,12 +1070,28 @@ class MessagingRepository(
         }
     }
 
+    suspend fun getCachedLinkPreview(url: String): LinkPreview? {
+        return LinkPreviewService.getCachedPreview(
+            rawUrl = url,
+            dao = localDb?.linkPreviewDao()
+        )
+    }
+
+    suspend fun resolveLinkPreview(url: String): LinkPreview? {
+        return LinkPreviewService.fetchOrGetPreview(
+            rawUrl = url,
+            dao = localDb?.linkPreviewDao(),
+            auth = auth
+        )
+    }
+
     suspend fun sendTextMessage(
         conversation: Conversation,
         senderProfile: UserProfile,
         text: String,
         replyTo: Message? = null,
-        encryptedPayload: EncryptedPayload? = null
+        encryptedPayload: EncryptedPayload? = null,
+        linkPreview: LinkPreview? = null
     ): Result<Unit> = sendMessageInternal(
         conversation = conversation,
         senderProfile = senderProfile,
@@ -935,7 +1099,8 @@ class MessagingRepository(
         text = text.trim().take(4000),
         previewText = if (encryptedPayload != null) "🔒 Encrypted message" else text.trim().take(300),
         replyTo = replyTo,
-        encryptedPayload = encryptedPayload
+        encryptedPayload = encryptedPayload,
+        linkPreview = linkPreview
     )
 
     suspend fun sendImageMessage(
@@ -1034,7 +1199,8 @@ class MessagingRepository(
             audioDurationSec = original.audioDurationSec,
             pollQuestion = original.pollQuestion?.take(200),
             pollOptions = original.pollOptions?.take(6),
-            isForwarded = true
+            isForwarded = true,
+            linkPreview = original.linkPreview
         )
     }
 
@@ -1052,7 +1218,8 @@ class MessagingRepository(
         pollOptions: List<String>? = null,
         isForwarded: Boolean = false,
         replyTo: Message? = null,
-        encryptedPayload: EncryptedPayload? = null
+        encryptedPayload: EncryptedPayload? = null,
+        linkPreview: LinkPreview? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val uid = requireUserId()
@@ -1108,6 +1275,30 @@ class MessagingRepository(
                 msgPayload["ephemeralPublicKey"] = encryptedPayload.ephemeralPublicKeyBase64.take(256)
                 msgPayload["encryptionIv"] = encryptedPayload.ivBase64.take(64)
                 msgPayload["senderIdentityKey"] = encryptedPayload.senderIdentityKeyBase64.take(256)
+            }
+
+            if (linkPreview != null && linkPreview.hasDisplayableContent()) {
+                val safePreviewUrl = LinkUtils.sanitizeWebUrl(linkPreview.url)
+                if (safePreviewUrl != null) {
+                    val previewMap = mutableMapOf<String, Any>(
+                        "url" to safePreviewUrl.take(2048)
+                    )
+                    linkPreview.title?.trim()?.take(240)?.takeIf { it.isNotBlank() }?.let {
+                        previewMap["title"] = it
+                    }
+                    linkPreview.description?.trim()?.take(500)?.takeIf { it.isNotBlank() }?.let {
+                        previewMap["description"] = it
+                    }
+                    linkPreview.siteName?.trim()?.take(120)?.takeIf { it.isNotBlank() }?.let {
+                        previewMap["siteName"] = it
+                    }
+                    LinkUtils.sanitizeWebUrl(linkPreview.imageUrl)?.take(2048)?.let { safeImg ->
+                        previewMap["imageUrl"] = safeImg
+                    }
+                    if (previewMap.size > 1) {
+                        msgPayload["linkPreview"] = previewMap
+                    }
+                }
             }
 
             val updatedUnreads = conversation.unreadCounts.orEmpty().toMutableMap()
@@ -1454,22 +1645,30 @@ class MessagingRepository(
     suspend fun updateGroupInfo(
         conversation: Conversation,
         title: String,
-        topic: String
+        topic: String,
+        photoUrl: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            requireUserId()
+            val uid = requireUserId()
+            require(conversation.type == Conversation.TYPE_GROUP) { "Not a group conversation." }
+            require(conversation.isGroupAdmin(uid)) { "Only group admins can update group info." }
             val convId = conversation.id.orEmpty()
-            val cleanTitle = title.trim().take(80)
-            require(cleanTitle.isNotEmpty()) { "Group title cannot be empty." }
+            val cleanName = title.trim().take(80)
+            require(cleanName.isNotEmpty()) { "Group name cannot be empty." }
+            val updates = mutableMapOf<String, Any>(
+                "name" to cleanName,
+                "title" to cleanName,
+                "topic" to topic.trim().take(160),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (photoUrl != null) {
+                val cleanPhoto = photoUrl.trim()
+                require(cleanPhoto.length <= MAX_PROFILE_PHOTO_LENGTH) { "Group photo is too large." }
+                updates["photoUrl"] = cleanPhoto
+            }
             val convRef = db.collection(CHATS_COLLECTION).document(convId)
             try {
-                convRef.update(
-                    mapOf(
-                        "title" to cleanTitle,
-                        "topic" to topic.trim().take(160),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                convRef.update(updates).await()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1482,19 +1681,26 @@ class MessagingRepository(
 
     suspend fun addGroupMembers(
         conversation: Conversation,
-        newMembers: List<UserProfile>
+        newMembers: List<UserProfile>,
+        actorProfile: UserProfile? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            requireUserId()
+            val uid = requireUserId()
+            require(conversation.type == Conversation.TYPE_GROUP) { "Not a group conversation." }
+            require(conversation.isGroupAdmin(uid)) { "Only group admins can add members." }
+
             val convId = conversation.id.orEmpty()
             val existingMembers = conversation.members.orEmpty()
+            val remainingCapacity = (MAX_GROUP_MEMBERS - existingMembers.size).coerceAtLeast(0)
+            require(remainingCapacity > 0) { "Group has reached the $MAX_GROUP_MEMBERS member limit." }
+
             val toAdd = newMembers.filter {
                 val id = it.userId.orEmpty()
                 id.isNotBlank() && id !in existingMembers
-            }
+            }.distinctBy { it.userId }.take(remainingCapacity)
             if (toAdd.isEmpty()) return@runCatching
 
-            val nextMembers = (existingMembers + toAdd.mapNotNull { it.userId }).distinct().take(50)
+            val nextMembers = (existingMembers + toAdd.mapNotNull { it.userId }).distinct().take(MAX_GROUP_MEMBERS)
             val nextNames = conversation.participantNames.orEmpty().toMutableMap()
             val nextPhotos = conversation.participantPhotos.orEmpty().toMutableMap()
             val nextUnreads = conversation.unreadCounts.orEmpty().toMutableMap()
@@ -1508,11 +1714,83 @@ class MessagingRepository(
                 nextUnreads.putIfAbsent(mid, 0L)
             }
 
+            val actorName = actorProfile?.displayName?.trim()?.take(60)?.takeIf { it.isNotBlank() }
+                ?: conversation.participantNames?.get(uid)?.trim()?.take(60)?.takeIf { it.isNotBlank() }
+                ?: "Member"
+            val addedNames = toAdd.joinToString(", ") {
+                it.displayName.orEmpty().trim().take(60).ifBlank { "Member" }
+            }
+            val systemText = "$actorName added $addedNames".take(400)
+
+            val convRef = db.collection(CHATS_COLLECTION).document(convId)
+            val msgRef = convRef.collection(MESSAGES_SUBCOLLECTION).document()
+            val msgPayload = mapOf(
+                "conversationId" to convId,
+                "senderId" to uid,
+                "senderName" to actorName,
+                "members" to nextMembers,
+                "type" to Message.TYPE_SYSTEM,
+                "text" to systemText,
+                "isEdited" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            try {
+                convRef.update(
+                    mapOf(
+                        "members" to nextMembers,
+                        "participantNames" to nextNames,
+                        "participantPhotos" to nextPhotos,
+                        "unreadCounts" to nextUnreads,
+                        "lastMessageText" to systemText.take(300),
+                        "lastMessageSenderId" to uid,
+                        "lastMessageSenderName" to actorName,
+                        "lastMessageType" to Message.TYPE_SYSTEM,
+                        "lastMessageAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                msgRef.set(msgPayload).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.UPDATE, convRef.path, auth)
+                throw e
+            }
+            Unit
+        }
+    }
+
+    suspend fun removeGroupMember(
+        conversation: Conversation,
+        targetUserId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val uid = requireUserId()
+            require(conversation.type == Conversation.TYPE_GROUP) { "Not a group conversation." }
+            require(conversation.isGroupAdmin(uid)) { "Only group admins can remove members." }
+            require(targetUserId.isNotBlank() && targetUserId != uid) { "Use Leave group to remove yourself." }
+
+            val convId = conversation.id.orEmpty()
+            val existingMembers = conversation.members.orEmpty()
+            require(targetUserId in existingMembers) { "User is not a member of this group." }
+
+            val nextMembers = existingMembers.filter { it != targetUserId }
+            require(nextMembers.isNotEmpty()) { "Group must have at least one member." }
+
+            val nextAdmins = conversation.admins.orEmpty().filter { it != targetUserId && it in nextMembers }.distinct()
+            require(nextAdmins.isNotEmpty()) { "Group must keep at least one admin." }
+
+            val nextNames = conversation.participantNames.orEmpty().toMutableMap().apply { remove(targetUserId) }
+            val nextPhotos = conversation.participantPhotos.orEmpty().toMutableMap().apply { remove(targetUserId) }
+            val nextUnreads = conversation.unreadCounts.orEmpty().toMutableMap().apply { remove(targetUserId) }
+
             val convRef = db.collection(CHATS_COLLECTION).document(convId)
             try {
                 convRef.update(
                     mapOf(
                         "members" to nextMembers,
+                        "admins" to nextAdmins,
                         "participantNames" to nextNames,
                         "participantPhotos" to nextPhotos,
                         "unreadCounts" to nextUnreads,
@@ -1529,26 +1807,119 @@ class MessagingRepository(
         }
     }
 
-    suspend fun leaveGroup(conversation: Conversation): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun setGroupAdmin(
+        conversation: Conversation,
+        targetUserId: String,
+        makeAdmin: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val uid = requireUserId()
+            require(conversation.type == Conversation.TYPE_GROUP) { "Not a group conversation." }
+            require(conversation.isGroupAdmin(uid)) { "Only group admins can update admin roles." }
+
+            val existingMembers = conversation.members.orEmpty()
+            require(targetUserId in existingMembers) { "User must be a member of this group." }
+
+            val currentAdmins = conversation.admins.orEmpty().filter { it in existingMembers }.distinct()
+            val nextAdmins = if (makeAdmin) {
+                (currentAdmins + targetUserId).distinct()
+            } else {
+                currentAdmins.filter { it != targetUserId }
+            }
+            require(nextAdmins.isNotEmpty()) { "Group must have at least one admin." }
+
+            val convRef = db.collection(CHATS_COLLECTION).document(conversation.id.orEmpty())
+            try {
+                convRef.update(
+                    mapOf(
+                        "admins" to nextAdmins,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.UPDATE, convRef.path, auth)
+                throw e
+            }
+            Unit
+        }
+    }
+
+    suspend fun leaveGroup(
+        conversation: Conversation,
+        actorProfile: UserProfile? = null,
+        nextAdminUserId: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val uid = requireUserId()
+            require(conversation.type == Conversation.TYPE_GROUP) { "Not a group conversation." }
             val convId = conversation.id.orEmpty()
-            val nextMembers = conversation.members.orEmpty().filter { it != uid }
+            val existingMembers = conversation.members.orEmpty()
+            require(uid in existingMembers) { "You are not a member of this group." }
+
+            val nextMembers = existingMembers.filter { it != uid }
+            val existingAdmins = conversation.admins.orEmpty().filter { it in existingMembers }.distinct()
+            val isCurrentAdmin = uid in existingAdmins
+            val remainingAdmins = existingAdmins.filter { it != uid }
+            val isLastAdminWithPeers = isCurrentAdmin && remainingAdmins.isEmpty() && nextMembers.isNotEmpty()
+
+            if (isLastAdminWithPeers) {
+                val chosenAdmin = nextAdminUserId?.trim().orEmpty()
+                require(chosenAdmin.isNotEmpty() && chosenAdmin in nextMembers) {
+                    "Select another admin before leaving the group."
+                }
+            }
+
+            val nextAdmins = buildList {
+                addAll(remainingAdmins)
+                if (isLastAdminWithPeers && !nextAdminUserId.isNullOrBlank()) {
+                    add(nextAdminUserId.trim())
+                }
+            }.distinct()
+
+            val actorName = actorProfile?.displayName?.trim()?.take(60)?.takeIf { it.isNotBlank() }
+                ?: conversation.participantNames?.get(uid)?.trim()?.take(60)?.takeIf { it.isNotBlank() }
+                ?: "Member"
+            val systemText = "$actorName left".take(400)
+
             val nextNames = conversation.participantNames.orEmpty().toMutableMap().apply { remove(uid) }
             val nextPhotos = conversation.participantPhotos.orEmpty().toMutableMap().apply { remove(uid) }
             val nextUnreads = conversation.unreadCounts.orEmpty().toMutableMap().apply { remove(uid) }
 
             val convRef = db.collection(CHATS_COLLECTION).document(convId)
+            val msgRef = convRef.collection(MESSAGES_SUBCOLLECTION).document()
+            val msgPayload = mapOf(
+                "conversationId" to convId,
+                "senderId" to uid,
+                "senderName" to actorName,
+                "members" to existingMembers,
+                "type" to Message.TYPE_SYSTEM,
+                "text" to systemText,
+                "isEdited" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val convUpdates = mutableMapOf<String, Any>(
+                "members" to nextMembers,
+                "participantNames" to nextNames,
+                "participantPhotos" to nextPhotos,
+                "unreadCounts" to nextUnreads,
+                "lastMessageText" to systemText.take(300),
+                "lastMessageSenderId" to uid,
+                "lastMessageSenderName" to actorName,
+                "lastMessageType" to Message.TYPE_SYSTEM,
+                "lastMessageAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isCurrentAdmin && nextAdmins != existingAdmins) {
+                convUpdates["admins"] = nextAdmins
+            }
+
             try {
-                convRef.update(
-                    mapOf(
-                        "members" to nextMembers,
-                        "participantNames" to nextNames,
-                        "participantPhotos" to nextPhotos,
-                        "unreadCounts" to nextUnreads,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                // Write the "X left" system message while uid is still a member of the group
+                msgRef.set(msgPayload).await()
+                convRef.update(convUpdates).await()
                 localDb?.conversationDao()?.deleteById(convId)
             } catch (e: CancellationException) {
                 throw e
@@ -1561,49 +1932,39 @@ class MessagingRepository(
     }
 
     suspend fun deleteConversation(conversation: Conversation): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            requireUserId()
-            val convId = conversation.id.orEmpty()
-            val convRef = db.collection(CHATS_COLLECTION).document(convId)
-            try {
-                convRef.delete().await()
-                localDb?.conversationDao()?.deleteById(convId)
-                localDb?.messageDao()?.deleteByConversation(convId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                handleFirestoreError(e, OperationType.DELETE, convRef.path, auth)
-                throw e
-            }
-            Unit
-        }
+        Result.failure(UnsupportedOperationException("Chats cannot be deleted from the client."))
     }
 
-    suspend fun removeOrDeleteConversation(conversation: Conversation): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun removeOrDeleteConversation(
+        conversation: Conversation,
+        actorProfile: UserProfile? = null,
+        nextAdminUserId: String? = null
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
-            val uid = requireUserId()
-            val shouldDelete = conversation.type == Conversation.TYPE_DIRECT || conversation.createdBy == uid
-            if (shouldDelete) {
-                deleteConversation(conversation).getOrThrow()
-                true
-            } else {
-                leaveGroup(conversation).getOrThrow()
-                false
+            requireUserId()
+            require(conversation.type == Conversation.TYPE_GROUP) {
+                "Direct conversations cannot be deleted from the client."
             }
+            leaveGroup(conversation, actorProfile, nextAdminUserId).getOrThrow()
+            false
         }
     }
 
     companion object {
         private const val TAG = "MessagingRepository"
         const val USERS_COLLECTION = "users"
+        const val USERNAMES_COLLECTION = "usernames"
         const val PRIVATE_SUBCOLLECTION = "private"
         const val SETTINGS_DOC_ID = "settings"
         const val CHATS_COLLECTION = "chats"
         const val MESSAGES_SUBCOLLECTION = "messages"
+        const val MAX_GROUP_MEMBERS = 256
         const val MAX_PROFILE_PHOTO_LENGTH = 60_000
         const val MAX_MESSAGE_IMAGE_LENGTH = 80_000
         const val MAX_VOICE_BASE64_LENGTH = 95_000
         const val MAX_VOICE_URL_LENGTH = 2_000
+        private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+        const val HANDLE_CHANGE_COOLDOWN_MS = 30L * DAY_MILLIS
         private const val MAX_CACHED_CONVERSATIONS = 250
         private const val MAX_CACHED_MESSAGES_PER_CHAT = 200
         private const val MAX_CONCURRENT_USER_FETCHES = 8

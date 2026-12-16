@@ -115,6 +115,14 @@
           "enum": ["direct", "group"],
           "description": "Conversation type."
         },
+        "name": {
+          "type": "string",
+          "description": "Group name (empty for direct messages)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional group avatar URL or compressed base64 JPEG data URI."
+        },
         "title": {
           "type": "string",
           "description": "Group channel title (empty for direct messages)."
@@ -129,7 +137,11 @@
         },
         "members": {
           "type": "array",
-          "description": "Bounded list of member UIDs (max 50)."
+          "description": "Bounded list of member UIDs (2 for direct; 2-256 for group)."
+        },
+        "admins": {
+          "type": "array",
+          "description": "List of group admin UIDs (empty for direct; creator is initial admin for group)."
         },
         "participantNames": {
           "type": "object",
@@ -153,7 +165,7 @@
         },
         "lastMessageType": {
           "type": "string",
-          "description": "Type of latest message (text, image, poll, audio)."
+          "description": "Type of latest message (text, image, poll, audio, system)."
         },
         "lastMessageAt": {
           "type": "string",
@@ -203,7 +215,7 @@
           "description": "Server timestamp when conversation was updated."
         }
       },
-      "required": ["type", "title", "createdBy", "members", "createdAt", "updatedAt"]
+      "required": ["type", "name", "photoUrl", "members", "admins", "createdBy", "createdAt", "updatedAt"]
     },
     "Message": {
       "title": "Message",
@@ -232,7 +244,7 @@
         },
         "type": {
           "type": "string",
-          "enum": ["text", "image", "poll", "audio"],
+          "enum": ["text", "image", "poll", "audio", "system"],
           "description": "Message payload type."
         },
         "text": {
@@ -310,6 +322,10 @@
         "senderIdentityKey": {
           "type": "string",
           "description": "Base64-encoded sender EC P-256 public identity key used to establish the shared secret."
+        },
+        "linkPreview": {
+          "type": "object",
+          "description": "Optional sender-fetched link preview metadata {url, title, description, imageUrl, siteName} stored at send time."
         },
         "createdAt": {
           "type": "string",
@@ -437,9 +453,34 @@
         }
       },
       "required": ["callId", "senderId", "participantIds", "sdpMid", "sdpMLineIndex", "candidate", "createdAt"]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Unique case-insensitive lowercase username reservation document keyed by handle.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the user who claimed this handle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this username was claimed (used to enforce 30-day change cooldown)."
+        },
+        "discoverable": {
+          "type": "boolean",
+          "description": "Whether exact username lookup should return this user."
+        }
+      },
+      "required": ["uid", "createdAt", "discoverable"]
     }
   },
   "firestore": {
+    "/usernames/{handle}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Unique lowercase username claims; get-only for signed-in users, create-only when unclaimed with owner UID and valid handle regex, no update, owner-only delete."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Public user profile documents; get-only by signed-in users (no collection listing) and writable only by the owner."

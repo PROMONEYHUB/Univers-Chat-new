@@ -220,14 +220,23 @@ object PushNotificationDispatcher {
             messageType == Message.TYPE_IMAGE -> "📷 Photo"
             messageType == Message.TYPE_AUDIO -> "🎤 Voice message"
             messageType == Message.TYPE_POLL -> "📊 Poll: ${pollQuestion?.take(80) ?: "Vote now"}"
+            messageType == Message.TYPE_SYSTEM -> previewText.ifBlank { "Group update" }.take(160)
             isEncrypted -> "🔒 Encrypted message"
             else -> previewText.ifBlank { "New message" }.take(160)
         }
 
-        val resolvedTitle = if (conversation.type == Conversation.TYPE_GROUP) {
-            "${senderName.ifBlank { "Someone" }} in ${conversation.title.orEmpty().ifBlank { "Group Chat" }}"
+        val isGroup = conversation.type == Conversation.TYPE_GROUP
+        val cleanSender = senderName.trim().ifBlank { "Someone" }
+        val groupName = conversation.resolvedGroupName()
+        val resolvedTitle = if (isGroup) {
+            "$cleanSender @ $groupName"
         } else {
             senderName.ifBlank { "Univers Chat" }
+        }
+        val resolvedBody = if (isGroup) {
+            NotificationHelper.formatGroupNotificationText(cleanSender, groupName, resolvedPreview)
+        } else {
+            resolvedPreview
         }
 
         val chatId = conversation.id.orEmpty()
@@ -237,7 +246,7 @@ object PushNotificationDispatcher {
                 toUid = toUid,
                 chatId = chatId,
                 title = resolvedTitle,
-                body = resolvedPreview,
+                body = resolvedBody,
                 messageId = messageId
             )
         }

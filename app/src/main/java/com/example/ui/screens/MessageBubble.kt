@@ -1,11 +1,17 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,6 +26,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +49,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Forward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -50,12 +59,14 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -88,14 +99,20 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,10 +132,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.audio.VoicePlaybackState
 import com.example.audio.formatDurationSec
+import com.example.data.model.LinkPreview
 import com.example.data.model.Message
 import com.example.data.model.ReactionSummary
 import com.example.data.model.UserProfile
 import com.example.ui.components.ImageUtils
+import com.example.ui.components.LinkUtils
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.Motion
 import com.example.ui.components.UniversMotion
@@ -151,14 +170,49 @@ fun MessageBubble(
     voicePlaybackState: VoicePlaybackState = IdleVoicePlaybackState,
     voicePlaybackStateFlow: StateFlow<VoicePlaybackState>? = null,
     onToggleVoicePlayback: ((Message) -> Unit)? = null,
+    showLinkPreviews: Boolean = true,
     animateEntrance: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsTelegramDark.current
     val tokens = LocalGlassTokens.current
     val reduceMotion = LocalReduceMotion.current
+
+    if (message.type == Message.TYPE_SYSTEM) {
+        val systemId = message.id.orEmpty()
+        val systemText = message.text.orEmpty()
+        if (systemText.isNotBlank()) {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 6.dp)
+                    .testTag("system_message_$systemId"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (tokens.isDark) Color(0xFF161B25) else Color(0xFFE8EEF7),
+                    modifier = Modifier.border(0.5.dp, tokens.borderMid, CircleShape)
+                ) {
+                    Text(
+                        text = systemText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = tokens.textSecondary,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val haptics = rememberIosHaptics()
     val bubbleScope = rememberCoroutineScope()
+    var selectedLinkForActions by remember { mutableStateOf<String?>(null) }
 
     val messageId = message.id.orEmpty()
     val messageText = message.text.orEmpty()
@@ -586,14 +640,76 @@ fun MessageBubble(
                                     )
                                 }
                                 messageText.isNotBlank() && remoteImageUrl == null -> {
-                                    Text(
+                                    val linkTintColor = if (isOwnMessage) Color(0xFFE0F2FE) else tokens.accentCyan
+                                    val customTabToolbarColor = if (tokens.isDark) Color(0xFF0D1017) else tokens.accentBlue
+                                    LinkifiedMessageText(
                                         text = messageText,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = 14.5.sp,
                                             lineHeight = 20.sp,
                                             letterSpacing = 0.05.sp
                                         ),
-                                        color = textColor
+                                        color = textColor,
+                                        linkColor = linkTintColor,
+                                        onOpenLink = { url ->
+                                            haptics.lightTap()
+                                            LinkUtils.openUrlInCustomTab(
+                                                context = context,
+                                                rawUrl = url,
+                                                toolbarColor = customTabToolbarColor
+                                            )
+                                        },
+                                        onLongPressLink = { url ->
+                                            haptics.impactMedium()
+                                            selectedLinkForActions = url
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (showLinkPreviews &&
+                                remoteImageUrl == null &&
+                                !isVoiceMsg &&
+                                message.type != Message.TYPE_POLL &&
+                                message.type != Message.TYPE_SYSTEM
+                            ) {
+                                val preview = message.linkPreview
+                                val safePreviewUrl = remember(preview?.url) {
+                                    LinkUtils.sanitizeWebUrl(preview?.url)
+                                }
+                                if (message.isLinkPreviewLoading) {
+                                    LinkPreviewSkeletonCard(
+                                        isOwnMessage = isOwnMessage,
+                                        accentBarColor = accentBarColor,
+                                        tokens = tokens,
+                                        reduceMotion = reduceMotion
+                                    )
+                                } else if (
+                                    preview != null &&
+                                    preview.hasDisplayableContent() &&
+                                    safePreviewUrl != null
+                                ) {
+                                    val customTabToolbarColor = if (tokens.isDark) Color(0xFF0D1017) else tokens.accentBlue
+                                    LinkPreviewCard(
+                                        preview = preview,
+                                        safeUrl = safePreviewUrl,
+                                        isOwnMessage = isOwnMessage,
+                                        accentBarColor = accentBarColor,
+                                        textColor = textColor,
+                                        subtleColor = subtleColor,
+                                        tokens = tokens,
+                                        onClick = {
+                                            haptics.lightTap()
+                                            LinkUtils.openUrlInCustomTab(
+                                                context = context,
+                                                rawUrl = safePreviewUrl,
+                                                toolbarColor = customTabToolbarColor
+                                            )
+                                        },
+                                        onLongClick = {
+                                            haptics.impactMedium()
+                                            selectedLinkForActions = safePreviewUrl
+                                        }
                                     )
                                 }
                             }
@@ -693,6 +809,421 @@ fun MessageBubble(
                     },
                     modifier = Modifier
                         .padding(top = 3.dp, start = 4.dp, end = 4.dp)
+                )
+            }
+        }
+    }
+
+    selectedLinkForActions?.let { rawLink ->
+        val safeUrl = remember(rawLink) { LinkUtils.sanitizeWebUrl(rawLink) }
+        if (safeUrl == null) {
+            selectedLinkForActions = null
+        } else {
+            val customTabToolbarColor = if (tokens.isDark) Color(0xFF0D1017) else tokens.accentBlue
+            LinkOptionsDialog(
+                url = safeUrl,
+                onOpen = {
+                    selectedLinkForActions = null
+                    LinkUtils.openUrlInCustomTab(
+                        context = context,
+                        rawUrl = safeUrl,
+                        toolbarColor = customTabToolbarColor
+                    )
+                },
+                onCopy = {
+                    selectedLinkForActions = null
+                    clipboardManager.setText(AnnotatedString(safeUrl))
+                    Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                },
+                onShare = {
+                    selectedLinkForActions = null
+                    LinkUtils.shareWebUrl(context, safeUrl)
+                },
+                onDismiss = { selectedLinkForActions = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LinkifiedMessageText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    linkColor: Color,
+    onOpenLink: (String) -> Unit,
+    onLongPressLink: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val detectedLinks = remember(text) { LinkUtils.extractDetectedLinks(text) }
+    if (detectedLinks.isEmpty()) {
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            modifier = modifier
+        )
+        return
+    }
+
+    val annotatedText = remember(text, linkColor, onOpenLink) {
+        LinkUtils.buildLinkifiedAnnotatedString(
+            text = text,
+            linkColor = linkColor,
+            onLinkClick = onOpenLink
+        )
+    }
+    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+
+    Text(
+        text = annotatedText,
+        style = style,
+        color = color,
+        onTextLayout = { textLayoutResult = it },
+        modifier = modifier.pointerInput(annotatedText, detectedLinks) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val layout = textLayoutResult ?: return@awaitEachGesture
+                val charOffset = layout.getOffsetForPosition(down.position)
+                val line = layout.getLineForOffset(charOffset)
+                val isWithinLineBounds = down.position.x >= layout.getLineLeft(line) - 6f &&
+                    down.position.x <= layout.getLineRight(line) + 6f
+                val hitUrl = if (isWithinLineBounds) {
+                    detectedLinks.firstOrNull { charOffset >= it.start && charOffset < it.end }?.normalizedUrl
+                } else {
+                    null
+                }
+                if (hitUrl == null) {
+                    return@awaitEachGesture
+                }
+
+                down.consume()
+                val touchSlop = viewConfiguration.touchSlop
+                val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                val downPos = down.position
+                var cancelledByDrag = false
+                var longPressTriggered = false
+
+                val releasedBeforeLongPress = withTimeoutOrNull(longPressTimeoutMs) {
+                    while (true) {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val activePointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!activePointer.pressed) {
+                            activePointer.consume()
+                            return@withTimeoutOrNull true
+                        }
+                        if ((activePointer.position - downPos).getDistance() > touchSlop) {
+                            cancelledByDrag = true
+                            return@withTimeoutOrNull true
+                        }
+                        activePointer.consume()
+                    }
+                    true
+                }
+
+                if (releasedBeforeLongPress == null && !cancelledByDrag) {
+                    longPressTriggered = true
+                    onLongPressLink(hitUrl)
+                    while (true) {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                        if (event.changes.none { it.pressed }) break
+                    }
+                } else if (!cancelledByDrag && !longPressTriggered) {
+                    onOpenLink(hitUrl)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun LinkPreviewSkeletonCard(
+    isOwnMessage: Boolean,
+    accentBarColor: Color,
+    tokens: GlassTokens,
+    reduceMotion: Boolean
+) {
+    val cardShape = RoundedCornerShape(12.dp)
+    val bg = if (isOwnMessage) {
+        Color.White.copy(alpha = 0.14f)
+    } else if (tokens.isDark) {
+        Color(0xFF1F2633)
+    } else {
+        Color(0xFFF3F6FB)
+    }
+    val borderColor = if (isOwnMessage) Color.White.copy(alpha = 0.22f) else tokens.borderMid
+
+    val shimmerAlpha = if (reduceMotion) {
+        0.22f
+    } else {
+        val transition = rememberInfiniteTransition(label = "link_preview_skeleton")
+        val value by transition.animateFloat(
+            initialValue = 0.14f,
+            targetValue = 0.34f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "link_preview_alpha"
+        )
+        value
+    }
+    val barTint = if (isOwnMessage) {
+        Color.White.copy(alpha = shimmerAlpha)
+    } else {
+        tokens.textSecondary.copy(alpha = shimmerAlpha)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp)
+            .height(IntrinsicSize.Min)
+            .clip(cardShape)
+            .background(bg)
+            .border(0.6.dp, borderColor, cardShape)
+            .testTag("link_preview_skeleton")
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .background(accentBarColor)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.42f)
+                        .height(9.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(barTint)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.86f)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(barTint)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(barTint)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(barTint)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LinkPreviewCard(
+    preview: LinkPreview,
+    safeUrl: String,
+    isOwnMessage: Boolean,
+    accentBarColor: Color,
+    textColor: Color,
+    subtleColor: Color,
+    tokens: GlassTokens,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val cardShape = RoundedCornerShape(12.dp)
+    val bg = if (isOwnMessage) {
+        Color.White.copy(alpha = 0.14f)
+    } else if (tokens.isDark) {
+        Color(0xFF1F2633)
+    } else {
+        Color(0xFFF3F6FB)
+    }
+    val borderColor = if (isOwnMessage) Color.White.copy(alpha = 0.22f) else tokens.borderMid
+
+    val siteLabel = preview.siteName?.trim()?.takeIf { it.isNotBlank() }
+        ?: LinkUtils.extractHostLabel(safeUrl)
+        ?: "Link"
+    val titleText = preview.title?.trim().orEmpty()
+    val descriptionText = preview.description?.trim().orEmpty()
+    val safeThumbUrl = remember(preview.imageUrl) {
+        LinkUtils.sanitizeWebUrl(preview.imageUrl)
+    }
+
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val thumbPx = remember(density) { with(density) { 58.dp.roundToPx().coerceAtLeast(1) } }
+    val thumbRequest = remember(safeThumbUrl, context, thumbPx) {
+        safeThumbUrl?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(thumbPx, thumbPx)
+                .scale(Scale.FILL)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .crossfade(140)
+                .build()
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp)
+            .height(IntrinsicSize.Min)
+            .clip(cardShape)
+            .background(bg)
+            .border(0.6.dp, borderColor, cardShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag("link_preview_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .background(accentBarColor)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = siteLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentBarColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (titleText.isNotBlank()) {
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (descriptionText.isNotBlank()) {
+                    Text(
+                        text = descriptionText,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        ),
+                        color = subtleColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (thumbRequest != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                AsyncImage(
+                    model = thumbRequest,
+                    contentDescription = titleText.ifBlank { siteLabel },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.08f))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkOptionsDialog(
+    url: String,
+    onOpen: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = 0.8.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    shape = MaterialTheme.shapes.extraLarge
+                )
+                .testTag("link_options_dialog")
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Link,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = url,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(6.dp))
+
+                ActionRow(
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    label = "Open",
+                    onClick = onOpen,
+                    modifier = Modifier.testTag("link_action_open")
+                )
+                ActionRow(
+                    icon = Icons.Rounded.ContentCopy,
+                    label = "Copy",
+                    onClick = onCopy,
+                    modifier = Modifier.testTag("link_action_copy")
+                )
+                ActionRow(
+                    icon = Icons.Rounded.Share,
+                    label = "Share",
+                    onClick = onShare,
+                    modifier = Modifier.testTag("link_action_share")
                 )
             }
         }
@@ -1668,11 +2199,13 @@ private fun ActionRow(
     icon: ImageVector,
     label: String,
     tint: Color = MaterialTheme.colorScheme.onSurface,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 12.dp),

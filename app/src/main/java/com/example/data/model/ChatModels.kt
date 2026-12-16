@@ -92,10 +92,13 @@ data class UserProfile(
 data class Conversation(
     @DocumentId val id: String? = null,
     val type: String? = null,
+    val name: String? = null,
+    val photoUrl: String? = null,
     val title: String? = null,
     val topic: String? = null,
     val createdBy: String? = null,
     val members: List<String>? = null,
+    val admins: List<String>? = null,
     val participantNames: Map<String, String>? = null,
     val participantPhotos: Map<String, String>? = null,
     val lastMessageText: String? = null,
@@ -114,8 +117,22 @@ data class Conversation(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun resolvedGroupName(): String {
+        return name?.takeIf { it.isNotBlank() }
+            ?: title?.takeIf { it.isNotBlank() }
+            ?: "Group"
+    }
+
+    fun resolvedGroupPhotoUrl(): String? {
+        return photoUrl?.takeIf { it.isNotBlank() }
+    }
+
+    fun isGroupAdmin(userId: String): Boolean {
+        return userId in admins.orEmpty()
+    }
+
     fun displayTitleFor(currentUserId: String): String {
-        if (type == TYPE_GROUP) return title.orEmpty().ifBlank { "Group" }
+        if (type == TYPE_GROUP) return resolvedGroupName()
         val otherId = members.orEmpty().firstOrNull { it != currentUserId }
         return if (otherId != null) {
             participantNames?.get(otherId)?.takeIf { it.isNotBlank() } ?: "Direct Chat"
@@ -197,6 +214,26 @@ data class Conversation(
 @Keep
 @Immutable
 @IgnoreExtraProperties
+data class LinkPreview(
+    val url: String? = null,
+    val title: String? = null,
+    val description: String? = null,
+    val imageUrl: String? = null,
+    val siteName: String? = null
+) {
+    fun hasDisplayableContent(): Boolean {
+        return !url.isNullOrBlank() && (
+            !title.isNullOrBlank() ||
+                !description.isNullOrBlank() ||
+                !siteName.isNullOrBlank() ||
+                !imageUrl.isNullOrBlank()
+            )
+    }
+}
+
+@Keep
+@Immutable
+@IgnoreExtraProperties
 data class Message(
     @DocumentId val id: String? = null,
     val conversationId: String? = null,
@@ -227,9 +264,12 @@ data class Message(
     val ephemeralPublicKey: String? = null,
     val encryptionIv: String? = null,
     val senderIdentityKey: String? = null,
+    val linkPreview: LinkPreview? = null,
     val deliveredTo: Map<String, Timestamp>? = null,
     @get:Exclude
     val syncStatus: String = SYNC_SENT,
+    @get:Exclude
+    val isLinkPreviewLoading: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -274,6 +314,7 @@ data class Message(
         const val TYPE_IMAGE = "image"
         const val TYPE_POLL = "poll"
         const val TYPE_AUDIO = "audio"
+        const val TYPE_SYSTEM = "system"
 
         const val SYNC_SENDING = "sending"
         const val SYNC_SENT = "sent"
@@ -297,3 +338,85 @@ fun buildDirectConversationId(uidA: String, uidB: String): String {
 }
 
 fun Timestamp.toMillisSafe(): Long = seconds * 1000L + nanoseconds / 1_000_000L
+
+enum class UsernameAvailabilityState {
+    IDLE,
+    CHECKING,
+    AVAILABLE,
+    TAKEN,
+    CURRENT_OWNED,
+    INVALID
+}
+
+@Immutable
+data class UsernameCheckUiState(
+    val normalizedHandle: String = "",
+    val state: UsernameAvailabilityState = UsernameAvailabilityState.IDLE,
+    val message: String? = null
+)
+
+sealed interface UsernameValidationResult {
+    data class Valid(val normalized: String) : UsernameValidationResult
+    data class Invalid(val reason: String) : UsernameValidationResult
+}
+
+object UsernameValidator {
+    const val MIN_LENGTH = 3
+    const val MAX_LENGTH = 20
+    val HANDLE_REGEX = Regex("^[a-z][a-z0-9_]{2,19}$")
+
+    val RESERVED_WORDS: Set<String> = setOf(
+        "admin",
+        "administrator",
+        "support",
+        "help",
+        "univers",
+        "universchat",
+        "system",
+        "system_auth_bot",
+        "staff",
+        "mod",
+        "moderator",
+        "official",
+        "security",
+        "root",
+        "api",
+        "bot",
+        "team",
+        "verified",
+        "null",
+        "undefined",
+        "about",
+        "settings",
+        "profile",
+        "info",
+        "service",
+        "owner",
+        "operator"
+    )
+
+    fun normalizeInput(raw: String): String {
+        return raw.trim().removePrefix("@").lowercase()
+    }
+
+    fun validate(raw: String): UsernameValidationResult {
+        val clean = normalizeInput(raw)
+        if (clean.isEmpty()) {
+            return UsernameValidationResult.Invalid("Invalid: username is required (3–20 characters)")
+        }
+        if (clean.length < MIN_LENGTH || clean.length > MAX_LENGTH) {
+            return UsernameValidationResult.Invalid("Invalid: must be 3–20 characters")
+        }
+        if (clean.first() !in 'a'..'z') {
+            return UsernameValidationResult.Invalid("Invalid: must start with a letter (a–z)")
+        }
+        if (!HANDLE_REGEX.matches(clean)) {
+            return UsernameValidationResult.Invalid("Invalid: use only a–z, 0–9, and _")
+        }
+        if (clean in RESERVED_WORDS) {
+            return UsernameValidationResult.Invalid("Invalid: '$clean' is a reserved username")
+        }
+        return UsernameValidationResult.Valid(clean)
+    }
+}
+

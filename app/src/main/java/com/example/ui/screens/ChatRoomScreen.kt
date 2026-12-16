@@ -176,6 +176,7 @@ fun ChatRoomScreen(
     onToggleMuteConversation: (Conversation) -> Unit = {},
     onToggleBlockUser: (targetUserId: String, blocked: Boolean) -> Unit = { _, _ -> },
     onOpenUserProfile: ((String) -> Unit)? = null,
+    linkPreviewsEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -338,6 +339,7 @@ fun ChatRoomScreen(
             ) == true
             val isDelivered = isRead || msg.deliveredTo.orEmpty().any { it.key != viewModel.currentUserId }
             val baseType = when {
+                msg.type == Message.TYPE_SYSTEM -> "system"
                 msg.type == Message.TYPE_AUDIO || resolveVoiceAudioUrl(msg) != null -> "audio"
                 msg.type == Message.TYPE_IMAGE || !msg.imageBase64.isNullOrBlank() -> "image"
                 msg.type == Message.TYPE_POLL -> "poll"
@@ -903,7 +905,7 @@ fun ChatRoomScreen(
                                     searchQuery = inChatSearchQuery
                                 )
                             } else {
-                                val onSelectMessageAction = remember { { msg: Message -> selectedMessageForActions = msg } }
+                                val onSelectMessageAction = remember { { msg: Message -> if (msg.type != Message.TYPE_SYSTEM) selectedMessageForActions = msg } }
                                 val onToggleMessageReaction = remember(viewModel) { { msg: Message, emoji: String -> viewModel.toggleReaction(msg, emoji) } }
                                 val onInspectMessageReactions = remember { { msgId: String -> reactionDetailsMessageId = msgId } }
                                 val onVoteMessagePoll = remember(viewModel) { { msg: Message, idx: Int -> viewModel.votePoll(msg, idx) } }
@@ -926,6 +928,7 @@ fun ChatRoomScreen(
                                     listState = listState,
                                     isGroup = isGroup,
                                     currentUserId = viewModel.currentUserId,
+                                    showLinkPreviews = linkPreviewsEnabled,
                                     voicePlaybackStateFlow = voicePlayer.state,
                                     initialMessageKeys = initialMessageKeys,
                                     hasCapturedInitialKeys = hasCapturedInitialKeys,
@@ -1162,7 +1165,8 @@ fun ChatRoomScreen(
                                 conversation = conv,
                                 senderProfile = profile,
                                 text = trimmed,
-                                peerE2eeKey = peerE2eeKey
+                                peerE2eeKey = peerE2eeKey,
+                                linkPreviewsEnabled = linkPreviewsEnabled
                             ) {}
                         },
                         isRecordingAudio = isRecordingAudio,
@@ -1289,25 +1293,26 @@ fun ChatRoomScreen(
             allPeople = allPeople.filter { it.userId.orEmpty() !in blockedUserIds },
             currentUserId = viewModel.currentUserId,
             onDismiss = { showGroupInfoDialog = false },
-            onUpdateGroupInfo = { newTitle, newTopic ->
-                viewModel.updateGroupInfo(conversation, newTitle, newTopic)
+            onUpdateGroupInfo = { newTitle, newTopic, newPhotoUrl ->
+                viewModel.updateGroupInfo(conversation, newTitle, newTopic, newPhotoUrl)
                 showGroupInfoDialog = false
             },
             onAddMembers = { members ->
-                viewModel.addMembers(conversation, members)
+                viewModel.addMembers(conversation, members, currentUserProfile)
             },
-            onLeaveGroup = {
-                viewModel.leaveGroup(conversation) {
+            onRemoveMember = { targetId ->
+                viewModel.removeGroupMember(conversation, targetId)
+            },
+            onSetAdmin = { targetId, makeAdmin ->
+                viewModel.setGroupAdmin(conversation, targetId, makeAdmin)
+            },
+            onLeaveGroup = { nextAdminUserId ->
+                viewModel.leaveGroup(conversation, currentUserProfile, nextAdminUserId) {
                     showGroupInfoDialog = false
                     onBack()
                 }
             },
-            onDeleteChannel = {
-                viewModel.deleteConversation(conversation) {
-                    showGroupInfoDialog = false
-                    onBack()
-                }
-            },
+            onLookupUsername = viewModel::lookupUserByUsername,
             photoMessages = photoMessages,
             onOpenPhoto = { bmp, sender, cap ->
                 showGroupInfoDialog = false
@@ -1492,6 +1497,7 @@ fun ChatRoomScreen(
 
 private fun areClusteredMessages(first: Message?, second: Message?): Boolean {
     if (first == null || second == null) return false
+    if (first.type == Message.TYPE_SYSTEM || second.type == Message.TYPE_SYSTEM) return false
     if (first.senderId != second.senderId) return false
     val t1 = first.createdAt?.toDate()?.time ?: return false
     val t2 = second.createdAt?.toDate()?.time ?: return false
@@ -1579,7 +1585,11 @@ private fun ChatRoomHeaderIdentityRow(
         Box(modifier = Modifier.sharedChatAvatar(conversationId)) {
             UserAvatar(
                 name = title,
-                photoUrl = if (isGroup || isSelfChat) null else (otherProfile?.photoUrl ?: conversation?.participantPhotos?.get(otherId)),
+                photoUrl = when {
+                    isGroup -> conversation?.resolvedGroupPhotoUrl()
+                    isSelfChat -> null
+                    else -> otherProfile?.photoUrl ?: conversation?.participantPhotos?.get(otherId)
+                },
                 size = 40.dp,
                 isGroup = isGroup,
                 isSavedMessages = isSelfChat,
@@ -1685,6 +1695,7 @@ private fun ChatRoomMessageList(
     listState: LazyListState,
     isGroup: Boolean,
     currentUserId: String,
+    showLinkPreviews: Boolean,
     voicePlaybackStateFlow: StateFlow<VoicePlaybackState>,
     initialMessageKeys: Set<String>,
     hasCapturedInitialKeys: Boolean,
@@ -1735,6 +1746,7 @@ private fun ChatRoomMessageList(
                     onOpenImage = { bmp -> onOpenImage(bmp, msg.senderName.orEmpty(), msg.text.orEmpty()) },
                     voicePlaybackStateFlow = voicePlaybackStateFlow,
                     onToggleVoicePlayback = onToggleVoicePlayback,
+                    showLinkPreviews = showLinkPreviews,
                     animateEntrance = shouldAnimateEntrance
                 )
             }

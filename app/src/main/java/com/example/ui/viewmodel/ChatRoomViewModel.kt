@@ -8,11 +8,13 @@ import com.example.audio.RecordedVoiceFile
 import com.example.crypto.EncryptedPayload
 import com.example.crypto.SignalProtocolEngine
 import com.example.data.model.Conversation
+import com.example.data.model.LinkPreview
 import com.example.data.model.Message
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.repository.ChatVoiceUploader
 import com.example.data.repository.MessagingRepository
+import com.example.ui.components.LinkUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 
@@ -290,6 +293,7 @@ class ChatRoomViewModel(
         text: String,
         encryptedPayload: EncryptedPayload? = null,
         peerE2eeKey: String? = null,
+        linkPreviewsEnabled: Boolean = true,
         onSuccess: () -> Unit
     ) {
         val editing = _editingMessage.value
@@ -300,7 +304,8 @@ class ChatRoomViewModel(
         lastTypingHeartbeatMs = 0L
 
         if (editing == null) {
-            // Optimistic sending: immediately display message with clock / sending status
+            val firstWebUrl = if (linkPreviewsEnabled) LinkUtils.extractFirstWebUrl(text) else null
+            // Optimistic sending: immediately display message with clock / sending status and preview skeleton
             val pendingId = "pending_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
             val optimistic = Message(
                 id = pendingId,
@@ -314,6 +319,7 @@ class ChatRoomViewModel(
                 replyToMessageId = replying?.id,
                 replyToSenderName = replying?.senderName,
                 replyToPreview = replying?.text?.take(160),
+                isLinkPreviewLoading = firstWebUrl != null,
                 createdAt = Timestamp.now(),
                 syncStatus = Message.SYNC_SENDING
             )
@@ -323,6 +329,32 @@ class ChatRoomViewModel(
 
             viewModelScope.launch(Dispatchers.Default) {
                 _isSending.value = true
+                val resolvedPreview: LinkPreview? = if (firstWebUrl != null) {
+                    val cached = repository.getCachedLinkPreview(firstWebUrl)
+                    if (cached != null) {
+                        _optimisticMessages.update { current ->
+                            val existing = current[pendingId]
+                            if (existing != null) {
+                                current + (pendingId to existing.copy(linkPreview = cached, isLinkPreviewLoading = false))
+                            } else current
+                        }
+                        cached
+                    } else {
+                        val fetched = withTimeoutOrNull(4500L) {
+                            repository.resolveLinkPreview(firstWebUrl)
+                        }
+                        _optimisticMessages.update { current ->
+                            val existing = current[pendingId]
+                            if (existing != null) {
+                                current + (pendingId to existing.copy(linkPreview = fetched, isLinkPreviewLoading = false))
+                            } else current
+                        }
+                        fetched
+                    }
+                } else {
+                    null
+                }
+
                 val isGroup = conversation.type == Conversation.TYPE_GROUP
                 val resolvedPayload = encryptedPayload ?: if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
                     SignalProtocolEngine.encryptMessage(
@@ -336,7 +368,14 @@ class ChatRoomViewModel(
                     null
                 }
 
-                val result = repository.sendTextMessage(conversation, senderProfile, text, replying, resolvedPayload)
+                val result = repository.sendTextMessage(
+                    conversation = conversation,
+                    senderProfile = senderProfile,
+                    text = text,
+                    replyTo = replying,
+                    encryptedPayload = resolvedPayload,
+                    linkPreview = resolvedPreview
+                )
                 withContext(Dispatchers.Main) {
                     _isSending.value = false
                     result.onSuccess {
@@ -346,7 +385,10 @@ class ChatRoomViewModel(
                         _optimisticMessages.update { current ->
                             val existing = current[pendingId]
                             if (existing != null) {
-                                current + (pendingId to existing.copy(syncStatus = Message.SYNC_FAILED))
+                                current + (pendingId to existing.copy(
+                                    syncStatus = Message.SYNC_FAILED,
+                                    isLinkPreviewLoading = false
+                                ))
                             } else current
                         }
                         _errorBanner.value = err.localizedMessage ?: "Failed to send message. Tap retry."
@@ -390,13 +432,43 @@ class ChatRoomViewModel(
         failedMessageId: String,
         conversation: Conversation,
         senderProfile: UserProfile,
-        peerE2eeKey: String? = null
+        peerE2eeKey: String? = null,
+        linkPreviewsEnabled: Boolean = true
     ) {
         val failed = _optimisticMessages.value[failedMessageId] ?: return
-        _optimisticMessages.update { it + (failedMessageId to failed.copy(syncStatus = Message.SYNC_SENDING)) }
+        val failedText = failed.text.orEmpty()
+        val firstWebUrl = if (linkPreviewsEnabled && failed.linkPreview == null) {
+            LinkUtils.extractFirstWebUrl(failedText)
+        } else {
+            null
+        }
+        _optimisticMessages.update {
+            it + (failedMessageId to failed.copy(
+                syncStatus = Message.SYNC_SENDING,
+                isLinkPreviewLoading = firstWebUrl != null
+            ))
+        }
         viewModelScope.launch(Dispatchers.Default) {
+            val resolvedPreview = if (failed.linkPreview != null) {
+                failed.linkPreview
+            } else if (firstWebUrl != null) {
+                withTimeoutOrNull(4500L) {
+                    repository.resolveLinkPreview(firstWebUrl)
+                }
+            } else {
+                null
+            }
+            _optimisticMessages.update { current ->
+                val existing = current[failedMessageId]
+                if (existing != null) {
+                    current + (failedMessageId to existing.copy(
+                        linkPreview = resolvedPreview ?: existing.linkPreview,
+                        isLinkPreviewLoading = false
+                    ))
+                } else current
+            }
+
             val isGroup = conversation.type == Conversation.TYPE_GROUP
-            val failedText = failed.text.orEmpty()
             val resolvedPayload = if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
                 SignalProtocolEngine.encryptMessage(
                     context = applicationContext,
@@ -409,7 +481,14 @@ class ChatRoomViewModel(
                 null
             }
 
-            val result = repository.sendTextMessage(conversation, senderProfile, failedText, null, resolvedPayload)
+            val result = repository.sendTextMessage(
+                conversation = conversation,
+                senderProfile = senderProfile,
+                text = failedText,
+                replyTo = null,
+                encryptedPayload = resolvedPayload,
+                linkPreview = resolvedPreview
+            )
             withContext(Dispatchers.Main) {
                 result.onSuccess {
                     _optimisticMessages.update { it - failedMessageId }
@@ -417,7 +496,10 @@ class ChatRoomViewModel(
                     _optimisticMessages.update { current ->
                         val existing = current[failedMessageId]
                         if (existing != null) {
-                            current + (failedMessageId to existing.copy(syncStatus = Message.SYNC_FAILED))
+                            current + (failedMessageId to existing.copy(
+                                syncStatus = Message.SYNC_FAILED,
+                                isLinkPreviewLoading = false
+                            ))
                         } else current
                     }
                 }
@@ -627,27 +709,85 @@ class ChatRoomViewModel(
         }
     }
 
-    fun updateGroupInfo(conversation: Conversation, title: String, topic: String) {
+    fun lookupUserByUsername(
+        rawHandle: String,
+        onResult: (UserProfile?, String?) -> Unit
+    ) {
+        val clean = com.example.data.model.UsernameValidator.normalizeInput(rawHandle)
+        if (com.example.data.model.UsernameValidator.validate(clean) !is com.example.data.model.UsernameValidationResult.Valid) {
+            onResult(null, "User not found")
+            return
+        }
         viewModelScope.launch {
-            repository.updateGroupInfo(conversation, title, topic)
+            repository.lookupUserByUsername(clean)
+                .onSuccess { profile ->
+                    if (profile == null || profile.userId.isNullOrBlank()) {
+                        onResult(null, "User not found")
+                    } else if (profile.userId == currentUserId) {
+                        onResult(null, "You are already in this group")
+                    } else {
+                        onResult(profile, null)
+                    }
+                }
+                .onFailure {
+                    onResult(null, "User not found")
+                }
+        }
+    }
+
+    fun updateGroupInfo(
+        conversation: Conversation,
+        title: String,
+        topic: String,
+        photoUrl: String? = null
+    ) {
+        viewModelScope.launch {
+            repository.updateGroupInfo(conversation, title, topic, photoUrl)
                 .onFailure { err ->
                     _errorBanner.value = err.localizedMessage ?: "Failed to update group info"
                 }
         }
     }
 
-    fun addMembers(conversation: Conversation, newMembers: List<UserProfile>) {
+    fun addMembers(
+        conversation: Conversation,
+        newMembers: List<UserProfile>,
+        actorProfile: UserProfile? = null
+    ) {
         viewModelScope.launch {
-            repository.addGroupMembers(conversation, newMembers)
+            repository.addGroupMembers(conversation, newMembers, actorProfile)
                 .onFailure { err ->
                     _errorBanner.value = err.localizedMessage ?: "Failed to add members"
                 }
         }
     }
 
-    fun leaveGroup(conversation: Conversation, onLeft: () -> Unit) {
+    fun removeGroupMember(conversation: Conversation, targetUserId: String) {
         viewModelScope.launch {
-            repository.leaveGroup(conversation)
+            repository.removeGroupMember(conversation, targetUserId)
+                .onFailure { err ->
+                    _errorBanner.value = err.localizedMessage ?: "Failed to remove member"
+                }
+        }
+    }
+
+    fun setGroupAdmin(conversation: Conversation, targetUserId: String, makeAdmin: Boolean) {
+        viewModelScope.launch {
+            repository.setGroupAdmin(conversation, targetUserId, makeAdmin)
+                .onFailure { err ->
+                    _errorBanner.value = err.localizedMessage ?: "Failed to update admin role"
+                }
+        }
+    }
+
+    fun leaveGroup(
+        conversation: Conversation,
+        actorProfile: UserProfile? = null,
+        nextAdminUserId: String? = null,
+        onLeft: () -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.leaveGroup(conversation, actorProfile, nextAdminUserId)
                 .onSuccess { onLeft() }
                 .onFailure { err ->
                     _errorBanner.value = err.localizedMessage ?: "Failed to leave group"
@@ -660,7 +800,7 @@ class ChatRoomViewModel(
             repository.deleteConversation(conversation)
                 .onSuccess { onDeleted() }
                 .onFailure { err ->
-                    _errorBanner.value = err.localizedMessage ?: "Failed to delete conversation"
+                    _errorBanner.value = err.localizedMessage ?: "Conversations cannot be deleted"
                 }
         }
     }

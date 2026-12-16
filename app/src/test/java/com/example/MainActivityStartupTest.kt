@@ -170,7 +170,7 @@ class MainActivityStartupTest {
                             onSelectFilter = {},
                             onOpenConversation = {},
                             onStartDirectChat = {},
-                            onCreateGroupChat = { _, _, _ -> }
+                            onCreateGroupChat = { _, _, _, _ -> }
                         )
                         PeopleScreen(
                             currentUserId = "u1",

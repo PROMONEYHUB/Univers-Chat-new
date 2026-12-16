@@ -129,12 +129,22 @@ fun IosInAppNotificationBanner(
                                 )
                             }
                             Spacer(modifier = Modifier.height(2.dp))
-                            val displayBody = if (!showMessagePreview) {
-                                "New message"
-                            } else if (active.isGroup) {
-                                "${active.senderName.substringBefore(" ")}: ${active.previewText}"
-                            } else {
-                                active.previewText
+                            val displayBody = when {
+                                !showMessagePreview -> if (active.isGroup) {
+                                    com.example.notifications.NotificationHelper.formatGroupNotificationText(
+                                        senderName = active.senderName,
+                                        groupName = active.title,
+                                        messageText = "New message"
+                                    )
+                                } else {
+                                    "New message"
+                                }
+                                active.isGroup -> com.example.notifications.NotificationHelper.formatGroupNotificationText(
+                                    senderName = active.senderName,
+                                    groupName = active.title,
+                                    messageText = active.previewText
+                                )
+                                else -> active.previewText
                             }
                             Text(
                                 text = displayBody,

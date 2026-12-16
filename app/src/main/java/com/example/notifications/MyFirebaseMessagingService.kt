@@ -195,6 +195,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
         val conversation = Conversation(
             id = convId,
             type = if (isGroup) Conversation.TYPE_GROUP else Conversation.TYPE_DIRECT,
+            name = convTitle,
             title = convTitle
         )
 

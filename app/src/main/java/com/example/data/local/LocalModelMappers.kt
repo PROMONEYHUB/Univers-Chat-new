@@ -13,13 +13,17 @@ object LocalModelMappers {
             ?: updatedAt?.toMillisSafe()
             ?: createdAt?.toMillisSafe()
             ?: 0L
+        val resolvedName = name?.takeIf { it.isNotBlank() } ?: title.orEmpty()
         return CachedConversationEntity(
             id = id.orEmpty(),
             type = type ?: Conversation.TYPE_DIRECT,
+            name = resolvedName.take(160),
+            photoUrl = photoUrl.orEmpty().take(60_000),
             title = title.orEmpty().take(160),
             topic = topic.orEmpty().take(240),
             createdBy = createdBy.orEmpty(),
-            participantIdsCsv = members.orEmpty().take(50).joinToString(","),
+            participantIdsCsv = members.orEmpty().take(256).joinToString(","),
+            adminsCsv = admins.orEmpty().take(256).joinToString(","),
             lastMessageText = lastMessageText.orEmpty().take(400),
             lastMessageSenderId = lastMessageSenderId.orEmpty(),
             lastMessageSenderName = lastMessageSenderName.orEmpty().take(80),
@@ -41,7 +45,7 @@ object LocalModelMappers {
             senderId = senderId.orEmpty(),
             senderName = senderName.orEmpty(),
             senderPhotoUrl = senderPhotoUrl.orEmpty().take(60_000),
-            participantIdsCsv = members.orEmpty().take(50).joinToString(","),
+            participantIdsCsv = members.orEmpty().take(256).joinToString(","),
             type = type ?: Message.TYPE_TEXT,
             text = text.orEmpty(),
             imageBase64 = imageBase64,
@@ -59,6 +63,11 @@ object LocalModelMappers {
             ephemeralPublicKey = ephemeralPublicKey,
             encryptionIv = encryptionIv,
             senderIdentityKey = senderIdentityKey,
+            linkPreviewUrl = linkPreview?.url,
+            linkPreviewTitle = linkPreview?.title,
+            linkPreviewDescription = linkPreview?.description,
+            linkPreviewImageUrl = linkPreview?.imageUrl,
+            linkPreviewSiteName = linkPreview?.siteName,
             createdAtMillis = createdMillis,
             updatedAtMillis = updatedMillis,
             syncStatus = status
@@ -66,6 +75,15 @@ object LocalModelMappers {
     }
 
     fun CachedMessageEntity.toDomainModel(): Message {
+        val restoredPreview = linkPreviewUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            com.example.data.model.LinkPreview(
+                url = url,
+                title = linkPreviewTitle,
+                description = linkPreviewDescription,
+                imageUrl = linkPreviewImageUrl,
+                siteName = linkPreviewSiteName
+            ).takeIf { it.hasDisplayableContent() }
+        }
         return Message(
             id = id,
             conversationId = conversationId,
@@ -90,6 +108,7 @@ object LocalModelMappers {
             ephemeralPublicKey = ephemeralPublicKey,
             encryptionIv = encryptionIv,
             senderIdentityKey = senderIdentityKey,
+            linkPreview = restoredPreview,
             createdAt = Timestamp(Date(createdAtMillis)),
             updatedAt = Timestamp(Date(updatedAtMillis))
         )
@@ -101,13 +120,21 @@ object LocalModelMappers {
         } else {
             participantIdsCsv.split(",").filter { it.isNotBlank() }
         }
+        val adminList = if (adminsCsv.isBlank()) {
+            emptyList()
+        } else {
+            adminsCsv.split(",").filter { it.isNotBlank() }
+        }
         return Conversation(
             id = id,
             type = type,
+            name = name.ifBlank { title },
+            photoUrl = photoUrl,
             title = title,
             topic = topic,
             createdBy = createdBy,
             members = memberList,
+            admins = adminList,
             lastMessageText = lastMessageText,
             lastMessageSenderId = lastMessageSenderId,
             lastMessageSenderName = lastMessageSenderName,

@@ -112,4 +112,16 @@ class NotificationHelperTest {
         )
         assertTrue(NotificationHelper.areNotificationsEnabledLocally(context))
     }
+
+    @Test
+    fun formatGroupNotificationText_formatsSenderAtGroupColonMessage() {
+        assertEquals(
+            "Alice @ Design Team: Launching today!",
+            NotificationHelper.formatGroupNotificationText(
+                senderName = "Alice",
+                groupName = "Design Team",
+                messageText = "Launching today!"
+            )
+        )
+    }
 }

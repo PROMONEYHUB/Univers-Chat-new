@@ -157,20 +157,12 @@ fun UserAvatar(
                         modifier = Modifier.size(size * 0.44f)
                     )
                 }
-                isGroup -> {
-                    Icon(
-                        imageVector = Icons.Rounded.Groups,
-                        contentDescription = "$name group avatar",
-                        tint = Color.White,
-                        modifier = Modifier.size(size * 0.46f)
-                    )
-                }
                 decodedDataUriBitmap != null -> {
                     val resolvedBitmap = decodedDataUriBitmap
                     if (resolvedBitmap != null) {
                         Image(
                             bitmap = resolvedBitmap,
-                            contentDescription = "$name profile photo",
+                            contentDescription = if (isGroup) "$name group avatar" else "$name profile photo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -179,9 +171,17 @@ fun UserAvatar(
                 remoteRequest != null -> {
                     AsyncImage(
                         model = remoteRequest,
-                        contentDescription = "$name profile photo",
+                        contentDescription = if (isGroup) "$name group avatar" else "$name profile photo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
+                    )
+                }
+                isGroup -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = "$name group avatar",
+                        tint = Color.White,
+                        modifier = Modifier.size(size * 0.46f)
                     )
                 }
                 else -> {

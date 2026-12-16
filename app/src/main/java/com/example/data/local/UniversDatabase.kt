@@ -8,14 +8,16 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [
         CachedConversationEntity::class,
-        CachedMessageEntity::class
+        CachedMessageEntity::class,
+        CachedLinkPreviewEntity::class
     ],
-    version = 2,
+    version = 4,
     exportSchema = false
 )
 abstract class UniversDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDao
     abstract fun messageDao(): MessageDao
+    abstract fun linkPreviewDao(): LinkPreviewDao
 
     companion object {
         @Volatile

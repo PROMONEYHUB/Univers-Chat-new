@@ -45,10 +45,12 @@ lottieCompose = "6.6.7"
 haze = "1.6.10"
 profileinstaller = "1.4.1"
 metricsPerformance = "1.0.0-beta01"
+browser = "1.8.0"
 
 
 [libraries]
 haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
+androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "browser" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

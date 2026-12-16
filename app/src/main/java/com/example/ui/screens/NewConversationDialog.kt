@@ -67,13 +67,25 @@ import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
 
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import com.example.ui.components.ImageUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NewConversationDialog(
@@ -86,14 +98,39 @@ fun NewConversationDialog(
     initialGroupMode: Boolean = false,
     onDismiss: () -> Unit,
     onStartDirect: (UserProfile) -> Unit,
-    onCreateGroup: (title: String, topic: String, members: List<UserProfile>) -> Unit,
-    onLookupPhone: ((String, (UserProfile?, String?) -> Unit) -> Unit)? = null
+    onCreateGroup: (title: String, topic: String, photoUrl: String?, members: List<UserProfile>) -> Unit,
+    onLookupPhone: ((String, (UserProfile?, String?) -> Unit) -> Unit)? = null,
+    onLookupUsername: ((String, (UserProfile?, String?) -> Unit) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val haptics = rememberIosHaptics()
     var isGroupMode by remember { mutableStateOf(initialGroupMode) }
     var groupTitle by remember { mutableStateOf("") }
     var groupTopic by remember { mutableStateOf("") }
+    var groupPhotoUrl by remember { mutableStateOf<String?>(null) }
+    val groupPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    ImageUtils.encodeAvatarToDataUri(context, uri)
+                }
+                if (encoded != null) {
+                    groupPhotoUrl = encoded
+                } else {
+                    Toast.makeText(context, "Could not load selected photo", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     var search by remember { mutableStateOf("") }
+    var lookupByPhoneMode by remember { mutableStateOf(onLookupUsername == null && onLookupPhone != null) }
+    var usernameInput by remember { mutableStateOf("") }
+    var isLookingUpUsername by remember { mutableStateOf(false) }
+    var usernameLookupError by remember { mutableStateOf<String?>(null) }
+    var usernameLookupResult by remember { mutableStateOf<UserProfile?>(null) }
     var phoneInput by remember { mutableStateOf("") }
     var isLookingUpPhone by remember { mutableStateOf(false) }
     var phoneError by remember { mutableStateOf<String?>(null) }
@@ -217,9 +254,9 @@ fun NewConversationDialog(
                             Button(
                                 onClick = {
                                     haptics.success()
-                                    onCreateGroup(groupTitle, groupTopic, selectedPeople)
+                                    onCreateGroup(groupTitle, groupTopic, groupPhotoUrl, selectedPeople)
                                 },
-                                enabled = groupTitle.trim().isNotEmpty(),
+                                enabled = groupTitle.trim().isNotEmpty() && selectedPeople.isNotEmpty() && selectedPeople.size <= 255,
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.buttonColors(
@@ -267,17 +304,33 @@ fun NewConversationDialog(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(
                                             modifier = Modifier
-                                                .size(44.dp)
+                                                .size(48.dp)
                                                 .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                .clickable {
+                                                    haptics.lightTap()
+                                                    groupPhotoLauncher.launch(
+                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                    )
+                                                }
+                                                .testTag("group_photo_picker"),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Groups,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(22.dp)
-                                            )
+                                            if (!groupPhotoUrl.isNullOrBlank()) {
+                                                UserAvatar(
+                                                    name = groupTitle.ifBlank { "Group" },
+                                                    photoUrl = groupPhotoUrl,
+                                                    size = 48.dp,
+                                                    isGroup = true
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AddAPhoto,
+                                                    contentDescription = "Choose group photo",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
                                         }
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -328,6 +381,34 @@ fun NewConversationDialog(
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
                                             }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (selectedPeople.isEmpty()) {
+                                                "Select at least 1 member to create group"
+                                            } else {
+                                                "${selectedPeople.size + 1} members (including you)"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (!groupPhotoUrl.isNullOrBlank()) {
+                                            Text(
+                                                text = "Remove photo",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable { groupPhotoUrl = null }
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -385,92 +466,282 @@ fun NewConversationDialog(
                         }
                     }
 
-                    if (onLookupPhone != null) {
-                        val performLookup = {
-                            if (!isLookingUpPhone && phoneInput.count { it.isDigit() } >= 7) {
-                                isLookingUpPhone = true
-                                phoneError = null
-                                onLookupPhone(phoneInput) { found, errMsg ->
-                                    isLookingUpPhone = false
-                                    if (found != null && !found.userId.isNullOrBlank()) {
-                                        phoneInput = ""
-                                        phoneError = null
-                                        if (!isGroupMode) {
-                                            onStartDirect(found)
-                                        } else {
-                                            if (addedPhonePeople.none { it.userId == found.userId }) {
-                                                addedPhonePeople.add(found)
-                                            }
-                                            val uid = found.userId.orEmpty()
-                                            if (uid !in selectedIds) selectedIds.add(uid)
-                                        }
-                                    } else {
-                                        phoneError = errMsg ?: "This number is not on Univers Chat yet"
-                                    }
-                                }
-                            }
-                        }
+                    if (onLookupUsername != null || onLookupPhone != null) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp, vertical = 4.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = phoneInput,
-                                    onValueChange = {
-                                        phoneInput = it
-                                        phoneError = null
-                                    },
-                                    placeholder = { Text("Add by phone number (+1…)") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PersonAdd,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
+                            if (onLookupUsername != null && onLookupPhone != null) {
+                                val lookupTabs = remember {
+                                    listOf(
+                                        SegmentedTabItem(
+                                            value = false,
+                                            label = "Find by username",
+                                            testTag = "lookup_mode_username"
+                                        ),
+                                        SegmentedTabItem(
+                                            value = true,
+                                            label = "Find by phone",
+                                            testTag = "lookup_mode_phone"
                                         )
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Phone,
-                                        imeAction = ImeAction.Search
-                                    ),
-                                    keyboardActions = KeyboardActions(onSearch = { performLookup() }),
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("dialog_lookup_phone_input")
+                                    )
+                                }
+                                IosSegmentedControl(
+                                    items = lookupTabs,
+                                    selectedValue = lookupByPhoneMode,
+                                    onSelect = { lookupByPhoneMode = it },
+                                    modifier = Modifier.padding(bottom = 8.dp)
                                 )
-                                Button(
-                                    onClick = { performLookup() },
-                                    enabled = phoneInput.count { it.isDigit() } >= 7 && !isLookingUpPhone,
-                                    shape = CircleShape,
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("dialog_lookup_phone_button")
-                                ) {
-                                    if (isLookingUpPhone) {
-                                        CircularProgressIndicator(
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    } else {
-                                        Text("Find")
+                            }
+
+                            if (!lookupByPhoneMode && onLookupUsername != null) {
+                                val cleanQuery = usernameInput.trim().removePrefix("@").lowercase()
+                                val performUsernameLookup = {
+                                    if (!isLookingUpUsername && cleanQuery.isNotEmpty()) {
+                                        isLookingUpUsername = true
+                                        usernameLookupError = null
+                                        usernameLookupResult = null
+                                        onLookupUsername(cleanQuery) { found, errMsg ->
+                                            isLookingUpUsername = false
+                                            if (found != null && !found.userId.isNullOrBlank()) {
+                                                usernameLookupError = null
+                                                usernameLookupResult = found
+                                            } else {
+                                                usernameLookupResult = null
+                                                usernameLookupError = errMsg ?: "User not found"
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                            if (!phoneError.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = phoneError.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(start = 4.dp)
-                                )
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = usernameInput,
+                                        onValueChange = { next ->
+                                            usernameInput = next.lowercase().removePrefix("@").take(24)
+                                            usernameLookupError = null
+                                            usernameLookupResult = null
+                                        },
+                                        label = { Text("Find by username") },
+                                        placeholder = { Text("exact username") },
+                                        prefix = { Text("@") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AlternateEmail,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Ascii,
+                                            imeAction = ImeAction.Search
+                                        ),
+                                        keyboardActions = KeyboardActions(onSearch = { performUsernameLookup() }),
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("dialog_lookup_username_input")
+                                    )
+                                    Button(
+                                        onClick = { performUsernameLookup() },
+                                        enabled = cleanQuery.isNotEmpty() && !isLookingUpUsername,
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("dialog_lookup_username_button")
+                                    ) {
+                                        if (isLookingUpUsername) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Text("Find")
+                                        }
+                                    }
+                                }
+
+                                if (!usernameLookupError.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = usernameLookupError.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier
+                                            .padding(start = 4.dp)
+                                            .testTag("dialog_lookup_username_error")
+                                    )
+                                }
+
+                                usernameLookupResult?.let { found ->
+                                    val foundId = found.userId.orEmpty()
+                                    val foundName = found.displayName.orEmpty().ifBlank { "Member" }
+                                    val foundHandle = found.handle.orEmpty()
+                                    val isSelected = foundId in selectedIds
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(
+                                                width = 0.8.dp,
+                                                color = MaterialTheme.colorScheme.outlineVariant,
+                                                shape = RoundedCornerShape(16.dp)
+                                            )
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable {
+                                                if (!isGroupMode) {
+                                                    haptics.lightTap()
+                                                    onStartDirect(found)
+                                                } else {
+                                                    haptics.selectionTick()
+                                                    if (addedPhonePeople.none { it.userId == foundId }) {
+                                                        addedPhonePeople.add(found)
+                                                    }
+                                                    if (isSelected) selectedIds.remove(foundId)
+                                                    else if (foundId.isNotBlank()) selectedIds.add(foundId)
+                                                }
+                                            }
+                                            .testTag("dialog_lookup_username_result")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            UserAvatar(
+                                                name = foundName,
+                                                photoUrl = found.photoUrl,
+                                                size = 44.dp,
+                                                showPresence = true,
+                                                isOnline = found.isOnline == true
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = foundName,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (foundHandle.isNotBlank()) {
+                                                    Text(
+                                                        text = "@$foundHandle",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (isGroupMode) {
+                                                Icon(
+                                                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                    contentDescription = if (isSelected) "Selected" else "Add to group",
+                                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = "Message",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (onLookupPhone != null) {
+                                val performLookup = {
+                                    if (!isLookingUpPhone && phoneInput.count { it.isDigit() } >= 7) {
+                                        isLookingUpPhone = true
+                                        phoneError = null
+                                        onLookupPhone(phoneInput) { found, errMsg ->
+                                            isLookingUpPhone = false
+                                            if (found != null && !found.userId.isNullOrBlank()) {
+                                                phoneInput = ""
+                                                phoneError = null
+                                                if (!isGroupMode) {
+                                                    onStartDirect(found)
+                                                } else {
+                                                    if (addedPhonePeople.none { it.userId == found.userId }) {
+                                                        addedPhonePeople.add(found)
+                                                    }
+                                                    val uid = found.userId.orEmpty()
+                                                    if (uid !in selectedIds) selectedIds.add(uid)
+                                                }
+                                            } else {
+                                                phoneError = errMsg ?: "This number is not on Univers Chat yet"
+                                            }
+                                        }
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = phoneInput,
+                                        onValueChange = {
+                                            phoneInput = it
+                                            phoneError = null
+                                        },
+                                        placeholder = { Text("Add by phone number (+1…)") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PersonAdd,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Phone,
+                                            imeAction = ImeAction.Search
+                                        ),
+                                        keyboardActions = KeyboardActions(onSearch = { performLookup() }),
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("dialog_lookup_phone_input")
+                                    )
+                                    Button(
+                                        onClick = { performLookup() },
+                                        enabled = phoneInput.count { it.isDigit() } >= 7 && !isLookingUpPhone,
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("dialog_lookup_phone_button")
+                                    ) {
+                                        if (isLookingUpPhone) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Text("Find")
+                                        }
+                                    }
+                                }
+                                if (!phoneError.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = phoneError.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(start = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }

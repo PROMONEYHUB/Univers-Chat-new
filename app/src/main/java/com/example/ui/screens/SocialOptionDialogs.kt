@@ -98,7 +98,7 @@ fun ConversationOptionsDialog(
     val isPinned = conversation.isPinnedBy(currentUserId)
     val isMuted = conversation.isMutedBy(currentUserId)
     val hasUnread = conversation.unreadCountFor(currentUserId) > 0L
-    val isLeaveGroup = conversation.type == Conversation.TYPE_GROUP && conversation.createdBy != currentUserId
+    val isLeaveGroup = conversation.type == Conversation.TYPE_GROUP
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -175,18 +175,20 @@ fun ConversationOptionsDialog(
                         onDismiss()
                     }
                 )
-                OptionSheetRow(
-                    icon = if (isLeaveGroup) Icons.AutoMirrored.Rounded.ExitToApp else Icons.Rounded.DeleteOutline,
-                    iconTint = MaterialTheme.colorScheme.error,
-                    label = if (isLeaveGroup) "Leave group" else "Delete conversation",
-                    labelColor = MaterialTheme.colorScheme.error,
-                    testTag = "conv_option_delete",
-                    onClick = {
-                        haptics.impactMedium()
-                        onDeleteOrLeave()
-                        onDismiss()
-                    }
-                )
+                if (isLeaveGroup) {
+                    OptionSheetRow(
+                        icon = Icons.AutoMirrored.Rounded.ExitToApp,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        label = "Leave group",
+                        labelColor = MaterialTheme.colorScheme.error,
+                        testTag = "conv_option_delete",
+                        onClick = {
+                            haptics.impactMedium()
+                            onDeleteOrLeave()
+                            onDismiss()
+                        }
+                    )
+                }
             }
         }
     }
@@ -261,7 +263,7 @@ fun ForwardMessageDialog(
                             val title = conv.displayTitleFor(currentUserId)
                             val isGroup = conv.type == Conversation.TYPE_GROUP
                             val otherId = conv.otherParticipantId(currentUserId)
-                            val photo = if (isGroup) null else (otherId?.let { peopleMap[it]?.photoUrl ?: conv.participantPhotos?.get(it) })
+                            val photo = if (isGroup) conv.resolvedGroupPhotoUrl() else (otherId?.let { peopleMap[it]?.photoUrl ?: conv.participantPhotos?.get(it) })
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

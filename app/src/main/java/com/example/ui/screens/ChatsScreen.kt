@@ -33,11 +33,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -102,8 +107,8 @@ fun ChatsScreen(
     onSelectFilter: (ChatFilter) -> Unit,
     onOpenConversation: (String) -> Unit,
     onStartDirectChat: (UserProfile) -> Unit,
-    onCreateGroupChat: (title: String, topic: String, members: List<UserProfile>) -> Unit,
-    onDeleteConversation: (Conversation, onResult: (Boolean) -> Unit) -> Unit = { _, onResult -> onResult(false) },
+    onCreateGroupChat: (title: String, topic: String, photoUrl: String?, members: List<UserProfile>) -> Unit,
+    onDeleteConversation: (Conversation, nextAdminUserId: String?, onResult: (Boolean) -> Unit) -> Unit = { _, _, onResult -> onResult(false) },
     onProfileClick: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     onOpenNotifications: (() -> Unit)? = null,
@@ -120,6 +125,7 @@ fun ChatsScreen(
     externalNewGroupTrigger: Int = 0,
     externalCallHistoryTrigger: Int = 0,
     onLookupPhone: ((String, (UserProfile?, String?) -> Unit) -> Unit)? = null,
+    onLookupUsername: ((String, (UserProfile?, String?) -> Unit) -> Unit)? = null,
     onRetry: () -> Unit = {},
     hasFloatingBottomBar: Boolean = false,
     modifier: Modifier = Modifier
@@ -132,6 +138,7 @@ fun ChatsScreen(
     var openDialogInGroupMode by remember { mutableStateOf(false) }
     var showCallHistoryDialog by remember { mutableStateOf(false) }
     var optionsTargetConversation by remember { mutableStateOf<Conversation?>(null) }
+    var leaveGroupPickAdminTarget by remember { mutableStateOf<Conversation?>(null) }
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     val pendingDeleteIds = remember { mutableStateListOf<String>() }
 
@@ -658,12 +665,19 @@ fun ChatsScreen(
                                         onOpen = { if (convId.isNotBlank()) onOpenConversation(convId) },
                                         onLongPress = { optionsTargetConversation = conversation },
                                         onDeleteOrLeave = {
-                                            if (convId.isNotBlank() && convId !in pendingDeleteIds) {
-                                                pendingDeleteIds.add(convId)
-                                            }
-                                            onDeleteConversation(conversation) { success ->
-                                                if (!success && convId.isNotBlank()) {
-                                                    pendingDeleteIds.remove(convId)
+                                            val isLastAdmin = conversation.isGroupAdmin(currentUserId) &&
+                                                (conversation.admins.orEmpty().toSet() - currentUserId).isEmpty() &&
+                                                conversation.members.orEmpty().any { it.isNotBlank() && it != currentUserId }
+                                            if (isLastAdmin) {
+                                                leaveGroupPickAdminTarget = conversation
+                                            } else {
+                                                if (convId.isNotBlank() && convId !in pendingDeleteIds) {
+                                                    pendingDeleteIds.add(convId)
+                                                }
+                                                onDeleteConversation(conversation, null) { success ->
+                                                    if (!success && convId.isNotBlank()) {
+                                                        pendingDeleteIds.remove(convId)
+                                                    }
                                                 }
                                             }
                                         }
@@ -691,11 +705,12 @@ fun ChatsScreen(
                 showNewChatDialog = false
                 onStartDirectChat(person)
             },
-            onCreateGroup = { title, topic, members ->
+            onCreateGroup = { title, topic, photoUrl, members ->
                 showNewChatDialog = false
-                onCreateGroupChat(title, topic, members)
+                onCreateGroupChat(title, topic, photoUrl, members)
             },
-            onLookupPhone = onLookupPhone
+            onLookupPhone = onLookupPhone,
+            onLookupUsername = onLookupUsername
         )
     }
 
@@ -719,13 +734,103 @@ fun ChatsScreen(
             onToggleMute = { onToggleMuteConversation(targetConv) },
             onToggleMarkUnread = { onToggleMarkUnread(targetConv) },
             onDeleteOrLeave = {
-                if (targetId.isNotBlank() && targetId !in pendingDeleteIds) {
-                    pendingDeleteIds.add(targetId)
-                }
-                onDeleteConversation(targetConv) { success ->
-                    if (!success && targetId.isNotBlank()) {
-                        pendingDeleteIds.remove(targetId)
+                val isLastAdmin = targetConv.isGroupAdmin(currentUserId) &&
+                    (targetConv.admins.orEmpty().toSet() - currentUserId).isEmpty() &&
+                    targetConv.members.orEmpty().any { it.isNotBlank() && it != currentUserId }
+                if (isLastAdmin) {
+                    leaveGroupPickAdminTarget = targetConv
+                } else {
+                    if (targetId.isNotBlank() && targetId !in pendingDeleteIds) {
+                        pendingDeleteIds.add(targetId)
                     }
+                    onDeleteConversation(targetConv, null) { success ->
+                        if (!success && targetId.isNotBlank()) {
+                            pendingDeleteIds.remove(targetId)
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    leaveGroupPickAdminTarget?.let { targetConv ->
+        val targetId = targetConv.id.orEmpty()
+        val otherMembers = remember(targetConv.members, currentUserId) {
+            targetConv.members.orEmpty().filter { it.isNotBlank() && it != currentUserId }.distinct()
+        }
+        var selectedAdminId by remember(targetId) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { leaveGroupPickAdminTarget = null },
+            title = { Text("Choose New Admin", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "You are the last admin. Pick another member to become admin before leaving.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    otherMembers.forEach { uid ->
+                        val memberName = peopleMap[uid]?.displayName?.takeIf { it.isNotBlank() }
+                            ?: targetConv.participantNames?.get(uid)?.takeIf { it.isNotBlank() }
+                            ?: "Member"
+                        val memberPhoto = peopleMap[uid]?.photoUrl?.takeIf { it.isNotBlank() }
+                            ?: targetConv.participantPhotos?.get(uid)
+                        val selected = selectedAdminId == uid
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptics.selectionTick()
+                                    selectedAdminId = uid
+                                }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            UserAvatar(name = memberName, photoUrl = memberPhoto, size = 32.dp)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = memberName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val chosenAdmin = selectedAdminId ?: return@Button
+                        leaveGroupPickAdminTarget = null
+                        if (targetId.isNotBlank() && targetId !in pendingDeleteIds) {
+                            pendingDeleteIds.add(targetId)
+                        }
+                        onDeleteConversation(targetConv, chosenAdmin) { success ->
+                            if (!success && targetId.isNotBlank()) {
+                                pendingDeleteIds.remove(targetId)
+                            }
+                        }
+                    },
+                    enabled = !selectedAdminId.isNullOrBlank(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Leave Group")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { leaveGroupPickAdminTarget = null }) {
+                    Text("Cancel")
                 }
             }
         )

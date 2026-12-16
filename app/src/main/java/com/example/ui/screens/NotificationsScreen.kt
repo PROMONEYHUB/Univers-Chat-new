@@ -448,7 +448,7 @@ fun NotificationsScreen(
                         } else {
                             conv.displayTitleFor(currentUserId)
                         }
-                        val avatarUrl = if (conv.type == Conversation.TYPE_GROUP) null else otherProfile?.photoUrl
+                        val avatarUrl = if (conv.type == Conversation.TYPE_GROUP) conv.resolvedGroupPhotoUrl() else otherProfile?.photoUrl
                         val unreadCount = conv.unreadCountFor(currentUserId)
                         val preview = if (showMessagePreviews) {
                             conv.lastMessageText.orEmpty().ifBlank { "New message" }
@@ -570,7 +570,7 @@ fun NotificationsScreen(
                             ) {
                                 UserAvatar(
                                     name = title,
-                                    photoUrl = otherProfile?.photoUrl,
+                                    photoUrl = if (conv.type == Conversation.TYPE_GROUP) conv.resolvedGroupPhotoUrl() else otherProfile?.photoUrl,
                                     size = 42.dp,
                                     isGroup = conv.type == Conversation.TYPE_GROUP,
                                     showGlassRing = true
