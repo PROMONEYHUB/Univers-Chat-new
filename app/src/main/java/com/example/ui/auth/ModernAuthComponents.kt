@@ -355,16 +355,16 @@ fun UniversPhoneField(
 
     val fieldShape = RoundedCornerShape(16.dp)
     val fieldBg = if (tokens.isDark) {
-        if (isFocused) Color(0xFF1A202D) else Color(0xFF151A24)
+        if (isFocused) Color(0xFF1B2333) else Color(0xFF141A26)
     } else {
-        if (isFocused) Color.White else Color(0xFFF8FAFC)
+        Color.White
     }
     val borderColor by animateColorAsState(
         targetValue = if (isFocused) tokens.accentBlue else tokens.borderMid,
         animationSpec = Motion.fastTween(),
         label = "phone_border_color"
     )
-    val chipBg = if (tokens.isDark) Color(0xFF222938) else Color(0xFFEDF1F7)
+    val maxDigitsCap = (selectedCountry.maxDigits + 4).coerceAtLeast(10)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -378,30 +378,27 @@ fun UniversPhoneField(
                 color = borderColor,
                 shape = fieldShape
             )
-            .padding(horizontal = 10.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .defaultMinSize(minHeight = 38.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(chipBg)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
                 .clickable(enabled = enabled) {
                     haptics.light()
                     onCountryClick()
                 }
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(start = 14.dp, end = 10.dp)
                 .testTag("country_picker_chip")
         ) {
             Text(
                 text = selectedCountry.flag,
-                fontSize = 17.sp
+                fontSize = 18.sp
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = selectedCountry.dialCode,
                 color = tokens.textPrimary,
-                fontSize = 14.5.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.width(2.dp))
@@ -413,12 +410,17 @@ fun UniversPhoneField(
             )
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(26.dp)
+                .background(tokens.borderMid)
+        )
 
         BasicTextField(
             value = phoneInput,
             onValueChange = { raw ->
-                val filtered = raw.filter { it.isDigit() || it == ' ' }.take(16)
+                val filtered = raw.filter { it.isDigit() || it == ' ' }.take(maxDigitsCap)
                 onPhoneInputChange(filtered)
             },
             enabled = enabled,
@@ -427,7 +429,7 @@ fun UniversPhoneField(
                 color = tokens.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = 0.4.sp
+                letterSpacing = 0.3.sp
             ),
             cursorBrush = SolidColor(tokens.accentBlue),
             keyboardOptions = KeyboardOptions(
@@ -436,15 +438,16 @@ fun UniversPhoneField(
             ),
             modifier = Modifier
                 .weight(1f)
+                .padding(horizontal = 12.dp)
                 .onFocusChanged { isFocused = it.isFocused }
                 .testTag(testTag),
             decorationBox = { innerTextField ->
                 if (phoneInput.isEmpty()) {
                     Text(
-                        text = "98765 43210",
-                        color = tokens.textSecondary.copy(alpha = 0.60f),
+                        text = selectedCountry.sampleNumber,
+                        color = tokens.textSecondary.copy(alpha = 0.58f),
                         fontSize = 16.sp,
-                        letterSpacing = 0.4.sp
+                        letterSpacing = 0.3.sp
                     )
                 }
                 innerTextField()

@@ -126,7 +126,6 @@ fun AuthScreen(
     var isServerWakingUp by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var lastSubmittedOtp by rememberSaveable { mutableStateOf("") }
-    var detectedOtpCode by rememberSaveable { mutableStateOf<String?>(null) }
 
     val otpAnimationController = rememberTossOtpAnimationController()
 
@@ -158,21 +157,30 @@ fun AuthScreen(
     BackHandler(enabled = stage == ModernAuthScreenStage.VERIFY_OTP && !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
         errorMessage = null
         otpCode = ""
-        detectedOtpCode = null
         otpAnimationController.reset()
         currentStage = ModernAuthScreenStage.SIGN_IN.name
     }
 
     // Request OTP function
     fun requestOtp(isResend: Boolean = false) {
+        if (!isResend && !selectedCountry.isValidNationalNumber(phoneInput)) {
+            val expectedLen = if (selectedCountry.minDigits == selectedCountry.maxDigits) {
+                "${selectedCountry.minDigits}-digit"
+            } else {
+                "${selectedCountry.minDigits}–${selectedCountry.maxDigits} digit"
+            }
+            errorMessage = "Enter a valid $expectedLen phone number for ${selectedCountry.name}."
+            return
+        }
+
         val formattedE164 = if (isResend && submittedPhoneE164.isNotBlank()) {
             submittedPhoneE164
         } else {
-            formatE164PhoneNumber(selectedCountry.dialCode, phoneInput)
+            selectedCountry.formatE164(phoneInput)
         }
 
         if (!isValidE164PhoneNumber(formattedE164)) {
-            errorMessage = "Please enter a valid phone number (7–15 digits)."
+            errorMessage = "Please enter a valid phone number."
             return
         }
 
@@ -188,16 +196,24 @@ fun AuthScreen(
                 displayName = if (stage == ModernAuthScreenStage.SIGN_UP) nameInput else null
             )
             isPhoneLoading = false
-            result.onSuccess { resp ->
+            result.onSuccess {
                 resendSecondsRemaining = 60
-                detectedOtpCode = resp.otpCode
                 if (!isResend) {
                     otpCode = ""
                     currentStage = ModernAuthScreenStage.VERIFY_OTP.name
                 }
             }.onFailure { err ->
-                errorMessage = err.localizedMessage
-                    ?: "Can't reach the WhatsApp server. Please check your connection and try again."
+                val raw = err.message.orEmpty()
+                errorMessage = when {
+                    raw.contains("too many", ignoreCase = true) ||
+                        raw.contains("rate", ignoreCase = true) ->
+                        "Too many attempts. Please wait a minute and try again."
+                    err is java.io.IOException ||
+                        err is java.net.SocketTimeoutException ->
+                        "Can't reach the verification server. Check your connection and try again."
+                    else ->
+                        "Could not send verification code. Please check your number and try again."
+                }
             }
         }
     }
@@ -272,9 +288,10 @@ fun AuthScreen(
 
     // Demo login removed per security guidelines.
 
-    val formattedCandidate = formatE164PhoneNumber(selectedCountry.dialCode, phoneInput)
-    val isPhoneValid = isValidE164PhoneNumber(formattedCandidate)
-    val isSignUpValid = nameInput.trim().isNotBlank() && isPhoneValid
+    val formattedCandidate = selectedCountry.formatE164(phoneInput)
+    val isPhoneValid = selectedCountry.isValidNationalNumber(phoneInput) &&
+        isValidE164PhoneNumber(formattedCandidate)
+    val isSignUpValid = nameInput.trim().length in 1..60 && isPhoneValid
 
     LiquidGlassScreenHost(
         modifier = modifier.fillMaxSize()
@@ -376,8 +393,7 @@ fun AuthScreen(
                             otpAnimationController.reset()
                             currentStage = ModernAuthScreenStage.SIGN_IN.name
                         },
-                        onResend = { requestOtp(isResend = true) },
-                        detectedOtpCode = detectedOtpCode
+                        onResend = { requestOtp(isResend = true) }
                     )
                 }
             }
@@ -733,7 +749,6 @@ fun ModernVerifyOtpScreen(
     errorMessage: String?,
     onChangeNumber: () -> Unit,
     onResend: () -> Unit,
-    detectedOtpCode: String? = null,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
@@ -813,31 +828,6 @@ fun ModernVerifyOtpScreen(
                     isPhoneLoading = isPhoneLoading,
                     errorMessage = errorMessage
                 )
-
-                if (!detectedOtpCode.isNullOrBlank() && otpCode.length < 6) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    GlassSurface(
-                        shape = CircleShape,
-                        tintColor = tokens.accentBlue,
-                        tintAlpha = 0.28f,
-                        highlighted = true,
-                        highlightColor = tokens.accentCyan,
-                        enableBlur = false,
-                        pressScale = 0.96f,
-                        onClick = {
-                            haptics.selection()
-                            onOtpCodeChange(detectedOtpCode)
-                        },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = "Auto-detected code: $detectedOtpCode · Tap to fill",
-                            color = tokens.textPrimary,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
 
                 // Reserved space for inline error
                 Box(
@@ -1042,14 +1032,14 @@ fun ModernVerifyOtpScreen(
 // PREVIEWS FOR SIGN IN, SIGN UP & VERIFY OTP
 // ==========================================
 
-@Preview(name = "Sign In - Normal", showBackground = true, backgroundColor = 0xFF000000)
+@Preview(name = "Sign In - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
 @Composable
-fun PreviewSignInNormal() {
-    MaterialTheme {
+fun PreviewSignInDark() {
+    com.example.ui.theme.PulseChatTheme(darkTheme = true) {
         ModernSignInScreen(
             phoneInput = "97601 50227",
             onPhoneInputChange = {},
-            selectedCountry = CountryDialCode("IN", "India", "+91"),
+            selectedCountry = CountryDialCode("IN", "India", "+91", 10, 10, "98765 43210", "^[6-9]"),
             onCountryClick = {},
             isPhoneValid = true,
             isPhoneLoading = false,
@@ -1061,18 +1051,18 @@ fun PreviewSignInNormal() {
     }
 }
 
-@Preview(name = "Sign In - Loading & Slow Server", showBackground = true, backgroundColor = 0xFF000000)
+@Preview(name = "Sign In - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
 @Composable
-fun PreviewSignInLoading() {
-    MaterialTheme {
+fun PreviewSignInLight() {
+    com.example.ui.theme.PulseChatTheme(darkTheme = false) {
         ModernSignInScreen(
             phoneInput = "97601 50227",
             onPhoneInputChange = {},
-            selectedCountry = CountryDialCode("IN", "India", "+91"),
+            selectedCountry = CountryDialCode("IN", "India", "+91", 10, 10, "98765 43210", "^[6-9]"),
             onCountryClick = {},
             isPhoneValid = true,
-            isPhoneLoading = true,
-            isServerWakingUp = true,
+            isPhoneLoading = false,
+            isServerWakingUp = false,
             errorMessage = null,
             onContinue = {},
             onNavigateSignUp = {}
@@ -1080,35 +1070,16 @@ fun PreviewSignInLoading() {
     }
 }
 
-@Preview(name = "Sign In - Error", showBackground = true, backgroundColor = 0xFF000000)
+@Preview(name = "Sign Up - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
 @Composable
-fun PreviewSignInError() {
-    MaterialTheme {
-        ModernSignInScreen(
-            phoneInput = "123",
-            onPhoneInputChange = {},
-            selectedCountry = CountryDialCode("IN", "India", "+91"),
-            onCountryClick = {},
-            isPhoneValid = false,
-            isPhoneLoading = false,
-            isServerWakingUp = false,
-            errorMessage = "Can't reach the server. Retrying...",
-            onContinue = {},
-            onNavigateSignUp = {}
-        )
-    }
-}
-
-@Preview(name = "Sign Up - Normal", showBackground = true, backgroundColor = 0xFF000000)
-@Composable
-fun PreviewSignUpNormal() {
-    MaterialTheme {
+fun PreviewSignUpDark() {
+    com.example.ui.theme.PulseChatTheme(darkTheme = true) {
         ModernSignUpScreen(
             nameInput = "Alex Vance",
             onNameInputChange = {},
             phoneInput = "97601 50227",
             onPhoneInputChange = {},
-            selectedCountry = CountryDialCode("IN", "India", "+91"),
+            selectedCountry = CountryDialCode("IN", "India", "+91", 10, 10, "98765 43210", "^[6-9]"),
             onCountryClick = {},
             isSignUpValid = true,
             isPhoneLoading = false,
@@ -1120,10 +1091,10 @@ fun PreviewSignUpNormal() {
     }
 }
 
-@Preview(name = "Verify OTP - Entering", showBackground = true, backgroundColor = 0xFF000000)
+@Preview(name = "Verify OTP - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
 @Composable
-fun PreviewVerifyOtpEntering() {
-    MaterialTheme {
+fun PreviewVerifyOtpLight() {
+    com.example.ui.theme.PulseChatTheme(darkTheme = false) {
         val controller = rememberTossOtpAnimationController()
         ModernVerifyOtpScreen(
             submittedPhoneE164 = "+91 97601 50227",
@@ -1131,54 +1102,6 @@ fun PreviewVerifyOtpEntering() {
             onOtpCodeChange = {},
             otpAnimationController = controller,
             resendSecondsRemaining = 39,
-            isPhoneLoading = false,
-            isServerWakingUp = false,
-            errorMessage = null,
-            onChangeNumber = {},
-            onResend = {}
-        )
-    }
-}
-
-@Preview(name = "Verify OTP - Wrong Code Error", showBackground = true, backgroundColor = 0xFF000000)
-@Composable
-fun PreviewVerifyOtpError() {
-    MaterialTheme {
-        val controller = rememberTossOtpAnimationController()
-        ModernVerifyOtpScreen(
-            submittedPhoneE164 = "+91 97601 50227",
-            otpCode = "123456",
-            onOtpCodeChange = {},
-            otpAnimationController = controller,
-            resendSecondsRemaining = 12,
-            isPhoneLoading = false,
-            isServerWakingUp = false,
-            errorMessage = "Incorrect code. Try again.",
-            onChangeNumber = {},
-            onResend = {}
-        )
-    }
-}
-
-@Preview(name = "Verify OTP - Success Sequence", showBackground = true, backgroundColor = 0xFF000000)
-@Composable
-fun PreviewVerifyOtpSuccess() {
-    MaterialTheme {
-        val controller = rememberTossOtpAnimationController()
-        LaunchedEffect(Unit) {
-            controller.circleScale.snapTo(1f)
-            controller.checkmarkProgress.snapTo(1f)
-            controller.successLabelAlpha.snapTo(1f)
-            controller.successLabelOffsetY.snapTo(0f)
-            controller.surroundingUiAlpha.snapTo(0f)
-            controller.digitDissolve.snapTo(1f)
-        }
-        ModernVerifyOtpScreen(
-            submittedPhoneE164 = "+91 97601 50227",
-            otpCode = "942081",
-            onOtpCodeChange = {},
-            otpAnimationController = controller,
-            resendSecondsRemaining = 0,
             isPhoneLoading = false,
             isServerWakingUp = false,
             errorMessage = null,

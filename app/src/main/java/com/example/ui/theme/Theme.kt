@@ -18,7 +18,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
@@ -33,20 +35,20 @@ data class IosSurfaceColors(
 )
 
 private val LightIosSurfaces = IosSurfaceColors(
-    groupedBackground = Color(0xFFF4F6FA),
-    elevatedCard = Color(0xFFFFFFFF),
-    secondaryCard = Color(0xFFEBEEF5),
-    frostedGlass = Color(0xF8FFFFFF),
-    separatorHairline = Color(0x140F172A),
+    groupedBackground = TelegramLightBackground,
+    elevatedCard = TelegramLightCardSurface,
+    secondaryCard = TelegramLightElevatedSurface,
+    frostedGlass = TelegramLightCardSurface,
+    separatorHairline = TelegramLightDivider,
     inputUnderline = Color(0xFFD1D5DE)
 )
 
 private val DarkIosSurfaces = IosSurfaceColors(
-    groupedBackground = Color(0xFF0A0C10),
-    elevatedCard = Color(0xFF131720),
-    secondaryCard = Color(0xFF1A1F2B),
-    frostedGlass = Color(0xF511151E),
-    separatorHairline = Color(0x14FFFFFF),
+    groupedBackground = TelegramDarkBackground,
+    elevatedCard = TelegramDarkCardSurface,
+    secondaryCard = TelegramDarkElevatedSurface,
+    frostedGlass = TelegramDarkCardSurface,
+    separatorHairline = TelegramDarkDivider,
     inputUnderline = Color(0xFF283042)
 )
 
@@ -55,15 +57,15 @@ val LocalUniversAccent = compositionLocalOf { UniversAccentTheme.OCEAN }
 val LocalIosSurfaces = compositionLocalOf { DarkIosSurfaces }
 
 private val DarkColorScheme: ColorScheme = darkColorScheme(
-    primary = TelegramDarkBlue,
+    primary = UniversPrimary,
     onPrimary = Color.White,
     primaryContainer = IosBlueContainerDark,
     onPrimaryContainer = IosOnBlueContainerDark,
     secondary = Color(0xFF94A3B8),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFF1A1F2B),
+    secondaryContainer = TelegramDarkElevatedSurface,
     onSecondaryContainer = Color(0xFFF1F5F9),
-    tertiary = TelegramGreen,
+    tertiary = UniversSuccess,
     onTertiary = Color.White,
     tertiaryContainer = IosGreenContainerDark,
     onTertiaryContainer = IosOnGreenContainerDark,
@@ -71,33 +73,33 @@ private val DarkColorScheme: ColorScheme = darkColorScheme(
     onBackground = TelegramDarkLabel,
     surface = TelegramDarkCardSurface,
     onSurface = TelegramDarkLabel,
-    surfaceVariant = TelegramDarkFill,
+    surfaceVariant = TelegramDarkElevatedSurface,
     onSurfaceVariant = TelegramDarkSecondaryLabel,
-    surfaceDim = Color(0xFF0A0C10),
-    surfaceBright = Color(0xFF1E2432),
-    surfaceContainerLowest = Color(0xFF0A0C10),
-    surfaceContainerLow = Color(0xFF0E1117),
-    surfaceContainer = Color(0xFF131720),
-    surfaceContainerHigh = Color(0xFF1A1F2B),
-    surfaceContainerHighest = Color(0xFF222836),
-    outline = Color(0xFF2B3344),
+    surfaceDim = TelegramDarkBackground,
+    surfaceBright = Color(0xFF222B3F),
+    surfaceContainerLowest = TelegramDarkBackground,
+    surfaceContainerLow = Color(0xFF101520),
+    surfaceContainer = TelegramDarkCardSurface,
+    surfaceContainerHigh = TelegramDarkElevatedSurface,
+    surfaceContainerHighest = Color(0xFF232D42),
+    outline = Color(0xFF2A354B),
     outlineVariant = TelegramDarkDivider,
-    error = IosDarkRed,
+    error = UniversError,
     onError = Color.White,
     errorContainer = ErrorContainerDark,
     onErrorContainer = IosOnRedContainerDark
 )
 
 private val LightColorScheme: ColorScheme = lightColorScheme(
-    primary = TelegramBlue,
+    primary = UniversPrimary,
     onPrimary = Color.White,
     primaryContainer = TelegramBlueContainerLight,
     onPrimaryContainer = TelegramOnBlueContainerLight,
     secondary = Color(0xFF64748B),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFEBEEF5),
+    secondaryContainer = TelegramLightElevatedSurface,
     onSecondaryContainer = Color(0xFF0F172A),
-    tertiary = Color(0xFF16A34A),
+    tertiary = UniversSuccess,
     onTertiary = Color.White,
     tertiaryContainer = TelegramGreenContainerLight,
     onTertiaryContainer = TelegramOnGreenContainerLight,
@@ -105,29 +107,29 @@ private val LightColorScheme: ColorScheme = lightColorScheme(
     onBackground = TelegramLightLabel,
     surface = TelegramLightCardSurface,
     onSurface = TelegramLightLabel,
-    surfaceVariant = TelegramLightFill,
+    surfaceVariant = TelegramLightElevatedSurface,
     onSurfaceVariant = TelegramLightSecondaryLabel,
-    surfaceDim = Color(0xFFE8ECF4),
+    surfaceDim = Color(0xFFEAEDF4),
     surfaceBright = Color(0xFFFFFFFF),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFBFE),
-    surfaceContainer = Color(0xFFF4F6FA),
-    surfaceContainerHigh = Color(0xFFEBEEF5),
-    surfaceContainerHighest = Color(0xFFE2E6F0),
+    surfaceContainerLow = Color(0xFFF9FAFD),
+    surfaceContainer = TelegramLightBackground,
+    surfaceContainerHigh = TelegramLightElevatedSurface,
+    surfaceContainerHighest = Color(0xFFE5E9F2),
     outline = Color(0xFFCBD5E1),
     outlineVariant = TelegramLightDivider,
-    error = TelegramRed,
+    error = UniversError,
     onError = Color.White,
     errorContainer = TelegramRedContainerLight,
     onErrorContainer = TelegramOnRedContainerLight
 )
 
 val PulseShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(Dimens.CardRadius),
+    large = RoundedCornerShape(Dimens.CardRadius),
+    extraLarge = RoundedCornerShape(Dimens.PillRadius)
 )
 
 @Composable
@@ -135,6 +137,7 @@ fun AppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     accentTheme: UniversAccentTheme = UniversAccentTheme.OCEAN,
     dynamicColor: Boolean = false,
+    fontScaleMultiplier: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -163,6 +166,11 @@ fun AppTheme(
     }
 
     val iosSurfaces = if (darkTheme) DarkIosSurfaces else LightIosSurfaces
+    val currentDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = currentDensity.density,
+        fontScale = currentDensity.fontScale * fontScaleMultiplier.coerceIn(0.82f, 1.25f)
+    )
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -179,7 +187,8 @@ fun AppTheme(
     CompositionLocalProvider(
         LocalIsTelegramDark provides darkTheme,
         LocalUniversAccent provides accentTheme,
-        LocalIosSurfaces provides iosSurfaces
+        LocalIosSurfaces provides iosSurfaces,
+        LocalDensity provides scaledDensity
     ) {
         GlassTheme(darkTheme = darkTheme) {
             MaterialTheme(
@@ -197,12 +206,14 @@ fun PulseChatTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     accentTheme: UniversAccentTheme = UniversAccentTheme.OCEAN,
     dynamicColor: Boolean = false,
+    fontScaleMultiplier: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     AppTheme(
         darkTheme = darkTheme,
         accentTheme = accentTheme,
         dynamicColor = dynamicColor,
+        fontScaleMultiplier = fontScaleMultiplier,
         content = content
     )
 }

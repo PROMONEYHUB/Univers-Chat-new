@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -28,36 +27,30 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.Dimens
 import com.example.ui.theme.LocalGlassTokens
-import com.example.ui.theme.LocalHazeState
-import dev.chrisbanes.haze.HazeState
 
 /**
- * Lightweight screen host providing theme tokens with zero runtime blur or multi-blob overdraw.
+ * Lightweight flat-canvas screen host without runtime blur or Haze passes.
  */
 @Composable
 fun LiquidGlassScreenHost(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    CompositionLocalProvider(LocalHazeState provides null) {
-        Box(modifier = modifier.fillMaxSize()) {
-            LiquidGlassMeshBackground(
-                modifier = Modifier.fillMaxSize(),
-                blurSourceState = null
-            )
-            content()
-        }
+    Box(modifier = modifier.fillMaxSize()) {
+        LiquidGlassMeshBackground(modifier = Modifier.fillMaxSize())
+        content()
     }
 }
 
 /**
- * Clean flat canvas background with zero per-frame radial gradient overdraw.
+ * Flat background canvas matching Dark (#0B0F17) / Light (#F6F7FB).
  */
 @Composable
 fun LiquidGlassMeshBackground(
     modifier: Modifier = Modifier,
-    @Suppress("UNUSED_PARAMETER") blurSourceState: HazeState? = LocalHazeState.current
+    @Suppress("UNUSED_PARAMETER") blurSourceState: Any? = null
 ) {
     val tokens = LocalGlassTokens.current
     Box(
@@ -68,15 +61,14 @@ fun LiquidGlassMeshBackground(
 }
 
 /**
- * High-speed single-pass tonal surface with crisp hairline border.
- * Eliminates stacked multi-gradient fills, offscreen outline allocations, and noise shaders.
+ * Single-pass tonal card surface with crisp hairline border and 16.dp default radius.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
-    @Suppress("UNUSED_PARAMETER") blurRadius: Dp = 16.dp,
+    shape: Shape = RoundedCornerShape(Dimens.CardRadius),
+    @Suppress("UNUSED_PARAMETER") blurRadius: Dp = 0.dp,
     tintAlpha: Float? = null,
     tintColor: Color? = null,
     highlighted: Boolean = false,
@@ -123,10 +115,10 @@ fun GlassSurface(
                 tintColor.copy(alpha = alpha).compositeOver(tokens.fallbackGlassTop)
             }
             effectivePressed -> {
-                if (tokens.isDark) Color(0xFF1D2330) else Color(0xFFF1F5F9)
+                if (tokens.isDark) Color(0xFF1B2333) else Color(0xFFF0F2F8)
             }
             effectiveHighlighted -> {
-                if (tokens.isDark) Color(0xFF19202D) else Color(0xFFFFFFFF)
+                if (tokens.isDark) Color(0xFF192131) else Color(0xFFFFFFFF)
             }
             tintAlpha != null && tintAlpha > 0.3f && !tokens.isDark -> Color.White
             else -> tokens.fallbackGlassTop
@@ -136,7 +128,6 @@ fun GlassSurface(
     val borderColor = remember(
         highlightColor,
         effectiveHighlighted,
-        tokens.isDark,
         tokens.borderMid,
         tokens.accentCyan
     ) {

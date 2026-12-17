@@ -133,20 +133,52 @@ const contactIndexSchema = new mongoose.Schema(
 );
 const ContactIndex = mongoose.model("ContactIndex", contactIndexSchema);
 
-function computePhoneVariants(rawPhone) {
+const syncedContactsSchema = new mongoose.Schema(
+  {
+    ownerUid: { type: String, required: true, unique: true, index: true },
+    contactHmacs: { type: [String], default: [], index: true },
+  },
+  { timestamps: true }
+);
+const SyncedContacts = mongoose.model("SyncedContacts", syncedContactsSchema);
+
+const contactSyncRateSchema = new mongoose.Schema(
+  {
+    uid: { type: String, required: true, unique: true, index: true },
+    count: { type: Number, required: true, default: 0 },
+    windowStart: { type: Date, required: true },
+    expiresAt: { type: Date, required: true, index: { expireAfterSeconds: 0 } },
+  },
+  { timestamps: true }
+);
+const ContactSyncRate = mongoose.model("ContactSyncRate", contactSyncRateSchema);
+
+const contactJoinAlertLogSchema = new mongoose.Schema(
+  {
+    pairKey: { type: String, required: true, unique: true, index: true },
+    recipientUid: { type: String, required: true, index: true },
+    joinedUid: { type: String, required: true, index: true },
+  },
+  { timestamps: true }
+);
+const ContactJoinAlertLog = mongoose.model("ContactJoinAlertLog", contactJoinAlertLogSchema);
+
+function normalizeE164Digits(rawPhone) {
   const digits = String(rawPhone || "").replace(/\D/g, "");
-  if (digits.length < 7) return [];
-  const variants = new Set([digits]);
-  if (digits.length >= 10) {
-    variants.add(digits.slice(-10));
-  }
-  return Array.from(variants);
+  if (digits.length < 7 || digits.length > 15) return "";
+  return digits;
 }
 
-function hmacPhoneVariant(digitsVariant) {
+function computePhoneVariants(rawPhone) {
+  const digits = normalizeE164Digits(rawPhone);
+  if (!digits) return [];
+  return [`+${digits}`, digits];
+}
+
+function hmacPhoneVariant(variant) {
   return crypto
     .createHmac("sha256", CONTACT_HMAC_SECRET)
-    .update(`univers_contact_v1:${digitsVariant}`)
+    .update(`univers_contact_v1:${variant}`)
     .digest("hex");
 }
 
@@ -418,14 +450,18 @@ const DEFAULT_MONGODB_URI =
   "mongodb+srv://Universchat:sbza0knNv4pWKa8f@cluster0.j6mpzsi.mongodb.net/universchat_push?retryWrites=true&w=majority";
 const MONGODB_URI = process.env.MONGODB_URI || DEFAULT_MONGODB_URI;
 
-const mongoConnectPromise = mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 }).catch(() => {});
+let mongoConnectPromise = null;
 
 async function ensureMongoConnected() {
   if (mongoose.connection.readyState === 1) return true;
+  if (!mongoConnectPromise && require.main === module) {
+    mongoConnectPromise = mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 }).catch(() => {});
+  }
   try {
-    await mongoConnectPromise;
+    if (mongoConnectPromise) await mongoConnectPromise;
   } catch (_) {}
   if (mongoose.connection.readyState === 1) return true;
+  if (require.main !== module) return false;
   try {
     await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
   } catch (_) {}
@@ -436,6 +472,9 @@ async function resolveUserPushState(userId) {
   const tokenSet = new Set();
   const firestoreRefs = [];
   let notificationsEnabled = true;
+  let contactJoinedNotifications = true;
+  let notifyContactsOnJoin = true;
+  let displayName = "";
   const blockedSet = new Set();
 
   if (mongoose.connection.readyState === 1) {
@@ -457,6 +496,11 @@ async function resolveUserPushState(userId) {
         if (!doc || !doc.exists) continue;
         const data = doc.data() || {};
         if (data.notificationsEnabled === false) notificationsEnabled = false;
+        if (data.contactJoinedNotifications === false) contactJoinedNotifications = false;
+        if (data.notifyContactsOnJoin === false) notifyContactsOnJoin = false;
+        if (typeof data.displayName === "string" && data.displayName.trim()) {
+          displayName = data.displayName.trim();
+        }
         if (Array.isArray(data.blockedUserIds)) {
           data.blockedUserIds.forEach((uid) => { if (typeof uid === "string" && uid.trim()) blockedSet.add(uid.trim()); });
         }
@@ -472,6 +516,9 @@ async function resolveUserPushState(userId) {
     userId,
     tokens: Array.from(tokenSet),
     notificationsEnabled,
+    contactJoinedNotifications,
+    notifyContactsOnJoin,
+    displayName,
     blockedUserIds: Array.from(blockedSet),
     firestoreRefs,
   };
@@ -609,6 +656,27 @@ async function requireFirebaseBearerOrApiKey(req, res, next) {
   return requireApiKey(req, res, next);
 }
 
+async function requireFirebaseAuth(req, res, next) {
+  const authHeader = String(req.headers.authorization || "");
+  if (!authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({ ok: false, error: "Authorization Bearer token required" });
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) {
+    return res.status(401).json({ ok: false, error: "Unauthorized" });
+  }
+  if (!firebaseApp) {
+    return res.status(503).json({ ok: false, error: "Authentication service unavailable" });
+  }
+  try {
+    const decoded = await admin.auth().verifyIdToken(idToken);
+    req.firebaseUid = decoded.uid;
+    return next();
+  } catch (_) {
+    return res.status(401).json({ ok: false, error: "Invalid Firebase token" });
+  }
+}
+
 async function callMintToken(uid) {
   if (MINT_SECRET) {
     const mintUrl = `${PUSH_WORKER_URL}/mint-token`;
@@ -640,6 +708,324 @@ app.get("/ping", (req, res) => {
   res.json({ status: "awake", whatsappConnected: Boolean(isWhatsAppConnected && sock && sock.user) });
 });
 
+async function consumeHourlySyncQuota(uid, maxPerHour = 5) {
+  const now = new Date();
+  const hourExpiry = new Date(now.getTime() + 3600000);
+  const existing = await ContactSyncRate.findOne({ uid });
+  if (!existing || !existing.expiresAt || existing.expiresAt <= now) {
+    await ContactSyncRate.findOneAndUpdate(
+      { uid },
+      { $set: { count: 1, windowStart: now, expiresAt: hourExpiry } },
+      { upsert: true, new: true }
+    );
+    return { allowed: true, remaining: maxPerHour - 1 };
+  }
+  if (existing.count >= maxPerHour) {
+    return { allowed: false, remaining: 0 };
+  }
+  const updated = await ContactSyncRate.findOneAndUpdate(
+    { uid, count: { $lt: maxPerHour }, expiresAt: { $gt: now } },
+    { $inc: { count: 1 } },
+    { new: true }
+  );
+  if (!updated) {
+    return { allowed: false, remaining: 0 };
+  }
+  return { allowed: true, remaining: Math.max(0, maxPerHour - updated.count) };
+}
+
+app.post("/contacts/sync", requireFirebaseAuth, async (req, res) => {
+  try {
+    const callerUid = String(req.firebaseUid || "").trim();
+    const rawNumbers = Array.isArray(req.body?.numbers)
+      ? req.body.numbers
+      : (Array.isArray(req.body?.contacts) ? req.body.contacts : null);
+
+    if (!rawNumbers) {
+      return res.status(400).json({ ok: false, error: "numbers array is required." });
+    }
+    if (rawNumbers.length > 500) {
+      return res.status(400).json({ ok: false, error: "At most 500 numbers allowed per sync request." });
+    }
+
+    const dbReady = await ensureMongoConnected();
+    if (!dbReady) {
+      return res.status(503).json({ ok: false, error: "Database temporarily unavailable." });
+    }
+
+    const quota = await consumeHourlySyncQuota(callerUid, 5);
+    if (!quota.allowed) {
+      return res.status(429).json({ ok: false, error: "Contact sync limit reached. Try again in an hour." });
+    }
+
+    const appendMode = req.body?.append === true;
+    const perIndexEntries = [];
+    const allHashes = new Set();
+    const primaryHmacToDigits = new Map();
+
+    rawNumbers.forEach((raw, index) => {
+      if (typeof raw !== "string") return;
+      const digits = normalizeE164Digits(raw);
+      if (!digits) return;
+      const primaryHmac = hmacPhoneVariant(`+${digits}`);
+      const legacyHmac = hmacPhoneVariant(digits);
+      perIndexEntries.push({ inputIndex: index, digits, primaryHmac, legacyHmac });
+      allHashes.add(primaryHmac);
+      allHashes.add(legacyHmac);
+      primaryHmacToDigits.set(primaryHmac, digits);
+    });
+
+    // Store ONLY HMAC hashes — never raw phone numbers
+    const storedHashes = Array.from(allHashes);
+    if (appendMode) {
+      if (storedHashes.length > 0) {
+        await SyncedContacts.findOneAndUpdate(
+          { ownerUid: callerUid },
+          { $addToSet: { contactHmacs: { $each: storedHashes } } },
+          { upsert: true }
+        );
+      }
+    } else {
+      await SyncedContacts.findOneAndUpdate(
+        { ownerUid: callerUid },
+        { $set: { contactHmacs: storedHashes } },
+        { upsert: true }
+      );
+    }
+
+    if (perIndexEntries.length === 0) {
+      return res.json({ ok: true, matches: [] });
+    }
+
+    const hashToUid = new Map();
+    const indexedDocs = await ContactIndex.find({
+      phoneHmacs: { $in: storedHashes },
+    })
+      .select("uid phoneHmacs")
+      .lean();
+
+    for (const doc of indexedDocs) {
+      if (!doc?.uid || doc.uid === callerUid || !Array.isArray(doc.phoneHmacs)) continue;
+      for (const h of doc.phoneHmacs) {
+        if (allHashes.has(h) && !hashToUid.has(h)) {
+          hashToUid.set(h, doc.uid);
+        }
+      }
+    }
+
+    // Backfill ContactIndex for any legacy accounts not yet indexed
+    if (firestoreDb) {
+      const missingDigits = perIndexEntries
+        .filter((e) => !hashToUid.has(e.primaryHmac) && !hashToUid.has(e.legacyHmac))
+        .map((e) => e.digits);
+      const uniqueMissingDigits = Array.from(new Set(missingDigits)).slice(0, 500);
+      for (let i = 0; i < uniqueMissingDigits.length; i += 100) {
+        const batchDigits = uniqueMissingDigits.slice(i, i + 100);
+        const refs = batchDigits.map((d) => firestoreDb.collection("users").doc(`p${d}`));
+        try {
+          const snaps = await firestoreDb.getAll(...refs);
+          const backfillOps = [];
+          snaps.forEach((snap, idx) => {
+            if (snap && snap.exists && snap.id !== callerUid) {
+              const digits = batchDigits[idx];
+              const pHmac = hmacPhoneVariant(`+${digits}`);
+              const lHmac = hmacPhoneVariant(digits);
+              hashToUid.set(pHmac, snap.id);
+              hashToUid.set(lHmac, snap.id);
+              backfillOps.push({
+                updateOne: {
+                  filter: { uid: snap.id },
+                  update: { $addToSet: { phoneHmacs: { $each: [pHmac, lHmac] } } },
+                  upsert: true,
+                },
+              });
+            }
+          });
+          if (backfillOps.length > 0) {
+            await ContactIndex.bulkWrite(backfillOps, { ordered: false }).catch(() => {});
+          }
+        } catch (_) {}
+      }
+    }
+
+    const callerState = await resolveUserPushState(callerUid);
+    const callerBlocked = new Set(callerState.blockedUserIds);
+
+    const matches = [];
+    const seenUids = new Set();
+    for (const entry of perIndexEntries) {
+      const matchedUid = hashToUid.get(entry.primaryHmac) || hashToUid.get(entry.legacyHmac);
+      if (!matchedUid || matchedUid === callerUid) continue;
+      if (callerBlocked.has(matchedUid)) continue;
+      if (seenUids.has(matchedUid)) continue;
+      seenUids.add(matchedUid);
+      matches.push({ inputIndex: entry.inputIndex, uid: matchedUid });
+    }
+
+    return res.json({ ok: true, matches });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: "Contact sync failed." });
+  }
+});
+
+app.delete("/contacts/sync", requireFirebaseAuth, async (req, res) => {
+  try {
+    const callerUid = String(req.firebaseUid || "").trim();
+    const dbReady = await ensureMongoConnected();
+    if (dbReady) {
+      await SyncedContacts.deleteOne({ ownerUid: callerUid });
+    }
+    if (firestoreDb) {
+      await firestoreDb
+        .collection("users")
+        .doc(callerUid)
+        .collection("private")
+        .doc("settings")
+        .set({ contactHashes: [], syncContactsEnabled: false, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true })
+        .catch(() => {});
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: "Failed to delete synced contacts." });
+  }
+});
+
+app.post("/users/profile-completed", requireFirebaseAuth, async (req, res) => {
+  try {
+    const joinedUid = String(req.firebaseUid || "").trim();
+    const isNewAccount = req.body?.isNewAccount !== false;
+    if (!isNewAccount) {
+      return res.json({ ok: true, sentCount: 0, skipped: "existing_account" });
+    }
+
+    const dbReady = await ensureMongoConnected();
+    if (!dbReady) {
+      return res.status(503).json({ ok: false, error: "Database temporarily unavailable." });
+    }
+
+    const userState = await resolveUserPushState(joinedUid);
+    if (!userState.notifyContactsOnJoin) {
+      return res.json({ ok: true, sentCount: 0, skipped: "notifyContactsOnJoin_off" });
+    }
+
+    const displayName =
+      userState.displayName ||
+      String(req.body?.displayName || "").trim().slice(0, 60) ||
+      "A contact";
+
+    let myHmacs = [];
+    const indexDoc = await ContactIndex.findOne({ uid: joinedUid }).select("phoneHmacs").lean();
+    if (indexDoc && Array.isArray(indexDoc.phoneHmacs) && indexDoc.phoneHmacs.length > 0) {
+      myHmacs = indexDoc.phoneHmacs;
+    } else if (/^p\d{7,15}$/.test(joinedUid)) {
+      myHmacs = computePhoneHmacs(joinedUid.slice(1));
+      if (myHmacs.length > 0) {
+        await ContactIndex.findOneAndUpdate(
+          { uid: joinedUid },
+          { $addToSet: { phoneHmacs: { $each: myHmacs } } },
+          { upsert: true }
+        ).catch(() => {});
+      }
+    }
+
+    if (myHmacs.length === 0) {
+      return res.json({ ok: true, sentCount: 0, skipped: "no_phone_hash" });
+    }
+
+    const matchingOwners = await SyncedContacts.find({
+      contactHmacs: { $in: myHmacs },
+      ownerUid: { $ne: joinedUid },
+    })
+      .select("ownerUid")
+      .lean();
+
+    if (!matchingOwners || matchingOwners.length === 0) {
+      return res.json({ ok: true, sentCount: 0 });
+    }
+
+    const myBlocked = new Set(userState.blockedUserIds);
+    const eligibleRecipients = [];
+
+    for (const row of matchingOwners) {
+      const recipientUid = String(row.ownerUid || "").trim();
+      if (!recipientUid || recipientUid === joinedUid) continue;
+      if (myBlocked.has(recipientUid)) continue;
+
+      const recipientState = await resolveUserPushState(recipientUid);
+      if (!recipientState.notificationsEnabled || !recipientState.contactJoinedNotifications) continue;
+      if (recipientState.blockedUserIds.includes(joinedUid)) continue;
+      if (!recipientState.tokens.length) continue;
+
+      const pairKey = `${recipientUid}__${joinedUid}`;
+      try {
+        await ContactJoinAlertLog.create({ pairKey, recipientUid, joinedUid });
+      } catch (dupErr) {
+        // Duplicate pair -> never notify more than once per pair
+        continue;
+      }
+
+      eligibleRecipients.push(recipientUid);
+    }
+
+    if (eligibleRecipients.length === 0) {
+      return res.json({ ok: true, sentCount: 0 });
+    }
+
+    const alertText = `${displayName} joined Univers Chat`;
+    const pushResult = await sendDataPushToUsers(eligibleRecipients, {
+      senderId: joinedUid,
+      ignoreMuteCheck: true,
+      data: {
+        type: "contact_joined",
+        uid: joinedUid,
+        joinedUserId: joinedUid,
+        joinedDisplayName: displayName,
+        title: alertText,
+        body: alertText,
+      },
+      title: alertText,
+      body: alertText,
+    });
+
+    return res.json({ ok: true, sentCount: pushResult.successCount });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: "Failed to notify contacts." });
+  }
+});
+
+app.delete("/account", requireFirebaseAuth, async (req, res) => {
+  try {
+    const uid = String(req.firebaseUid || "").trim();
+    const dbReady = await ensureMongoConnected();
+    if (dbReady) {
+      await Promise.all([
+        SyncedContacts.deleteOne({ ownerUid: uid }).catch(() => {}),
+        ContactIndex.deleteOne({ uid }).catch(() => {}),
+        DeviceToken.deleteMany({ userId: uid }).catch(() => {}),
+        ContactSyncRate.deleteOne({ uid }).catch(() => {}),
+      ]);
+    }
+    if (firestoreDb) {
+      const userSnap = await firestoreDb.collection("users").doc(uid).get().catch(() => null);
+      const handle = userSnap?.exists ? String(userSnap.data()?.handle || "").trim().toLowerCase() : "";
+      const deletes = [
+        firestoreDb.collection("users").doc(uid).collection("private").doc("settings").delete().catch(() => {}),
+        firestoreDb.collection("users").doc(uid).delete().catch(() => {}),
+      ];
+      if (handle) {
+        deletes.push(firestoreDb.collection("usernames").doc(handle).delete().catch(() => {}));
+      }
+      await Promise.all(deletes);
+    }
+    if (firebaseApp) {
+      await admin.auth().deleteUser(uid).catch(() => {});
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: "Failed to delete account." });
+  }
+});
+
 app.post("/contacts/match", requireFirebaseBearerOrApiKey, async (req, res) => {
   try {
     const rawContacts = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
@@ -653,9 +1039,9 @@ app.post("/contacts/match", requireFirebaseBearerOrApiKey, async (req, res) => {
     const candidateDigitsSet = new Set();
     for (const raw of capped) {
       if (typeof raw !== "string") continue;
-      const clean = raw.replace(/\D/g, "");
-      if (clean.length < 7) continue;
-      if (clean.length >= 10) candidateDigitsSet.add(clean);
+      const clean = normalizeE164Digits(raw);
+      if (!clean) continue;
+      candidateDigitsSet.add(clean);
       for (const h of computePhoneHmacs(clean)) {
         hmacSet.add(h);
       }
@@ -890,9 +1276,22 @@ app.post("/api/devices/register", async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Backend running on port ${PORT}`);
-  initOrGetWASocket().catch(() => {});
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Backend running on port ${PORT}`);
+    initOrGetWASocket().catch(() => {});
+  });
+}
 
-module.exports = { app, initOrGetWASocket };
+module.exports = {
+  app,
+  initOrGetWASocket,
+  normalizeE164Digits,
+  computePhoneVariants,
+  hmacPhoneVariant,
+  computePhoneHmacs,
+  SyncedContacts,
+  ContactIndex,
+  ContactSyncRate,
+  ContactJoinAlertLog,
+};
