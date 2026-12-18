@@ -57,6 +57,7 @@ data class ActiveCallUiState(
     val hasRemoteVideo: Boolean = false,
     val isMinimized: Boolean = false,
     val qualityPreset: CallQualityPreset = CallQualityPreset.HD_720P,
+    val isPoorConnection: Boolean = false,
     val endReasonBanner: String? = null
 )
 
@@ -442,7 +443,6 @@ class CallViewModel(
     fun toggleMute() {
         val next = !_callState.value.isMuted
         _callState.update { it.copy(isMuted = next) }
-        if (next) _audioLevel.value = 0f
         rtcScope.launch { rtcEngine?.setMicrophoneMuted(next) }
     }
 
@@ -639,7 +639,7 @@ class CallViewModel(
                 startAudioLevelSamplingIfNeeded()
             }
             PeerConnection.PeerConnectionState.DISCONNECTED -> {
-                _callState.update { it.copy(phase = CallConnectionPhase.RECONNECTING) }
+                _callState.update { it.copy(phase = CallConnectionPhase.RECONNECTING, isPoorConnection = false) }
                 audioLevelJob?.cancel()
                 audioLevelJob = null
                 _audioLevel.value = 0f
@@ -755,9 +755,12 @@ class CallViewModel(
                 delay(AUDIO_LEVEL_INTERVAL_MS)
                 val state = _callState.value
                 val engine = rtcEngine
-                if (state.phase == CallConnectionPhase.CONNECTED && !state.isMuted && engine != null) {
-                    engine.sampleAudioLevel { level ->
+                if (state.phase == CallConnectionPhase.CONNECTED && engine != null) {
+                    engine.sampleCallTelemetry(isMuted = state.isMuted) { level, isPoor ->
                         _audioLevel.value = level
+                        if (_callState.value.isPoorConnection != isPoor) {
+                            _callState.update { it.copy(isPoorConnection = isPoor) }
+                        }
                     }
                 } else {
                     _audioLevel.value = 0f
@@ -837,7 +840,7 @@ class CallViewModel(
     private companion object {
         const val TAG = "CallViewModel"
         const val MAX_BUFFERED_ICE_CANDIDATES = 64
-        const val AUDIO_LEVEL_INTERVAL_MS = 200L // ~5Hz throttled equalizer telemetry
+        const val AUDIO_LEVEL_INTERVAL_MS = 100L // 10Hz throttled audio-level & connection telemetry
     }
 }
 

@@ -81,6 +81,9 @@ object MessageNotificationCoordinator {
     private val _pendingDeepLinkUserId = MutableStateFlow<String?>(null)
     val pendingDeepLinkUserId: StateFlow<String?> = _pendingDeepLinkUserId.asStateFlow()
 
+    private val _pendingDeepLinkHandle = MutableStateFlow<String?>(null)
+    val pendingDeepLinkHandle: StateFlow<String?> = _pendingDeepLinkHandle.asStateFlow()
+
     private val _pendingCallAcceptId = MutableStateFlow<String?>(null)
     val pendingCallAcceptId: StateFlow<String?> = _pendingCallAcceptId.asStateFlow()
 
@@ -124,6 +127,16 @@ object MessageNotificationCoordinator {
 
     fun consumeDeepLinkUser() {
         _pendingDeepLinkUserId.value = null
+    }
+
+    fun emitDeepLinkHandle(handle: String?) {
+        if (!handle.isNullOrBlank()) {
+            _pendingDeepLinkHandle.value = handle
+        }
+    }
+
+    fun consumeDeepLinkHandle() {
+        _pendingDeepLinkHandle.value = null
     }
 
     fun updateLocalContactDirectory(hashToName: Map<String, String>) {

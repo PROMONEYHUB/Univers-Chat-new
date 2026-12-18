@@ -6,9 +6,14 @@ import com.example.data.local.LocalModelMappers.toDomainModel
 import com.example.data.local.LocalModelMappers.toEntity
 import com.example.data.local.UniversDatabase
 import com.example.data.model.Conversation
+import com.example.data.model.EditProfileDraft
 import com.example.data.model.LinkPreview
 import com.example.data.model.Message
 import com.example.data.model.PrivateUser
+import com.example.data.model.ProfileBirthday
+import com.example.data.model.ProfileLink
+import com.example.data.model.StatusDurationPreset
+import com.example.data.model.UserAvatarDoc
 import com.example.data.model.UserProfile
 import com.example.data.model.UsernameAvailabilityState
 import com.example.data.model.UsernameValidationResult
@@ -20,6 +25,7 @@ import com.example.data.remote.handleFirestoreError
 import com.example.notifications.PushNotificationDispatcher
 import com.example.ui.auth.AuthProfilePrefill
 import com.example.ui.components.LinkUtils
+import com.example.ui.profile.ProfileColorPalette
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -48,6 +54,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MessagingRepository(
@@ -69,6 +76,9 @@ class MessagingRepository(
 
     private fun privateSettingsRef(uid: String) =
         userDocRef(uid).collection(PRIVATE_SUBCOLLECTION).document(SETTINGS_DOC_ID)
+
+    private fun avatarsCollectionRef(uid: String) =
+        userDocRef(uid).collection(AVATARS_SUBCOLLECTION)
 
     suspend fun syncCurrentUserProfile(
         firebaseUser: FirebaseUser,
@@ -144,7 +154,7 @@ class MessagingRepository(
                         "userId" to uid,
                         "displayName" to displayName,
                         "handle" to sanitizedHandle,
-                        "bio" to existingBio.take(160),
+                        "bio" to existingBio.take(MAX_BIO_LENGTH),
                         "photoUrl" to photoUrl,
                         "statusVibe" to existingVibe.take(60),
                         "isOnline" to true,
@@ -297,6 +307,47 @@ class MessagingRepository(
         }
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             if (firebaseAuth.currentUser?.uid != uid) {
+                registration.remove()
+                close()
+            }
+        }
+        auth.addAuthStateListener(authListener)
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            registration.remove()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun observeUserAvatars(userId: String): Flow<List<UserAvatarDoc>> = callbackFlow {
+        val sessionUid = auth.currentUser?.uid
+        if (userId.isBlank() || sessionUid.isNullOrBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val query = avatarsCollectionRef(userId).orderBy("orderIndex", Query.Direction.ASCENDING)
+        val registration = query.addSnapshotListener(MetadataChanges.EXCLUDE) { snapshot, error ->
+            if (error != null) {
+                val activeUid = auth.currentUser?.uid
+                if (activeUid == null && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    close()
+                    return@addSnapshotListener
+                }
+                if (activeUid != null) {
+                    handleFirestoreError(error, OperationType.LIST, avatarsCollectionRef(userId).path, auth)
+                }
+                close(error)
+                return@addSnapshotListener
+            }
+            val list = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                runCatching {
+                    doc.toObject(UserAvatarDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }.getOrNull()
+            }.sortedBy { it.orderIndex ?: Int.MAX_VALUE }
+            trySend(list)
+        }
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser?.uid != sessionUid) {
                 registration.remove()
                 close()
             }
@@ -556,7 +607,7 @@ class MessagingRepository(
                 is UsernameValidationResult.Valid -> validation.normalized
                 is UsernameValidationResult.Invalid -> throw IllegalArgumentException(validation.reason)
             }
-            val cleanBio = bio.trim().take(160)
+            val cleanBio = bio.trim().take(MAX_BIO_LENGTH)
             val cleanVibe = statusVibe.trim().take(60).ifBlank { "Available" }
             val userRef = userDocRef(uid)
             val newUsernameRef = usernameDocRef(cleanHandle)
@@ -662,6 +713,372 @@ class MessagingRepository(
                 throw e
             }
             Unit
+        }
+    }
+
+    suspend fun fetchPublicUserSnapshot(userId: String): Result<Pair<UserProfile?, List<UserAvatarDoc>>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                requireUserId()
+                val cleanUid = userId.trim()
+                require(cleanUid.isNotBlank()) { "Invalid user id." }
+                val userSnap = userDocRef(cleanUid).get().await()
+                val profile = if (userSnap.exists()) {
+                    userSnap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                } else {
+                    null
+                }
+                val avatarsSnap = avatarsCollectionRef(cleanUid)
+                    .orderBy("orderIndex", Query.Direction.ASCENDING)
+                    .get()
+                    .await()
+                val avatars = avatarsSnap.documents.mapNotNull { doc ->
+                    runCatching {
+                        doc.toObject(UserAvatarDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    }.getOrNull()
+                }.sortedBy { it.orderIndex ?: Int.MAX_VALUE }
+                profile to avatars
+            }
+        }
+
+    suspend fun fetchUsernameCooldownDaysRemaining(currentHandle: String): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val uid = requireUserId()
+                val clean = UsernameValidator.normalizeInput(currentHandle)
+                if (clean.isEmpty()) return@runCatching 0
+                val snap = usernameDocRef(clean).get().await()
+                if (!snap.exists() || snap.getString("uid") != uid) return@runCatching 0
+                val claimedAtMs = snap.getTimestamp("createdAt")?.toMillisSafe() ?: return@runCatching 0
+                val elapsedMs = System.currentTimeMillis() - claimedAtMs
+                if (elapsedMs >= HANDLE_CHANGE_COOLDOWN_MS) {
+                    0
+                } else {
+                    val remainingMs = HANDLE_CHANGE_COOLDOWN_MS - elapsedMs
+                    ((remainingMs + DAY_MILLIS - 1L) / DAY_MILLIS).toInt().coerceIn(1, 30)
+                }
+            }
+        }
+
+    suspend fun resolveHandleToUid(rawHandle: String): Result<String?> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                requireUserId()
+                val validation = UsernameValidator.validate(rawHandle)
+                if (validation !is UsernameValidationResult.Valid) return@runCatching null
+                val snap = usernameDocRef(validation.normalized).get().await()
+                if (!snap.exists()) return@runCatching null
+                snap.getString("uid")?.trim()?.takeIf { it.isNotBlank() }
+            }
+        }
+
+    /**
+     * Saves the Edit Profile draft cleanly.
+     * - If the username handle changed, executes ONE Firestore transaction on `usernames/{handle}` + `users/{uid}.handle`.
+     * - Applies all profile fields, visibility separation (deleting hidden fields from `users/{uid}` and
+     *   storing them in `users/{uid}/private/settings`), and `users/{uid}/avatars/{slot_0..slot_2}` in ONE `WriteBatch`.
+     * - Supports offline persistence: waits briefly for server ACK and returns `true` when queued offline so
+     *   writes reflect immediately via local cache and sync automatically when online.
+     */
+    suspend fun saveEditedProfile(
+        draft: EditProfileDraft,
+        originalHandle: String,
+        originalAvatarDocs: List<UserAvatarDoc>
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val uid = requireUserId()
+            val cleanName = draft.displayName.trim()
+            require(cleanName.length in 1..60) { "Name must be 1 to 60 characters." }
+
+            val cleanBio = draft.bio.trim()
+            require(cleanBio.length <= MAX_BIO_LENGTH) { "Bio cannot exceed 140 characters." }
+
+            val cleanEmoji = draft.statusEmoji.trim().take(16)
+            val cleanStatusText = draft.statusText.trim()
+            require(cleanStatusText.length <= MAX_STATUS_LENGTH) { "Status text cannot exceed 60 characters." }
+
+            draft.birthday?.let { bday ->
+                require(bday.isValid()) { "Please enter a valid birthday." }
+            }
+
+            require(draft.links.size <= MAX_PROFILE_LINKS) { "You can add up to 3 links." }
+            draft.links.forEach { link ->
+                require(link.label?.trim().orEmpty().length in 1..24) {
+                    "Link label must be 1 to 24 characters."
+                }
+                val cleanUrl = link.url?.trim().orEmpty()
+                require(
+                    cleanUrl.startsWith("https://") &&
+                        cleanUrl.length in 9..512 &&
+                        !cleanUrl.any { it.isWhitespace() }
+                ) {
+                    "Links must start with https://"
+                }
+            }
+
+            val colorId = ProfileColorPalette.resolve(draft.profileColor).id
+            val avatars = draft.avatars.take(AVATAR_SLOT_IDS.size)
+            avatars.forEach { avatar ->
+                require(
+                    avatar.dataUri.startsWith("data:image/jpeg;base64,") &&
+                        avatar.dataUri.length in 30..MAX_AVATAR_DOC_LENGTH
+                ) {
+                    "Each avatar must be a compressed JPEG up to 40KB."
+                }
+            }
+
+            val normalizedOriginalHandle = UsernameValidator.normalizeInput(originalHandle)
+            val normalizedDraftHandle = UsernameValidator.normalizeInput(draft.handle)
+            val isHandleChanging = normalizedDraftHandle != normalizedOriginalHandle
+
+            val userRef = userDocRef(uid)
+            val privateRef = privateSettingsRef(uid)
+
+            if (isHandleChanging) {
+                val cleanNewHandle = when (val validation = UsernameValidator.validate(normalizedDraftHandle)) {
+                    is UsernameValidationResult.Valid -> validation.normalized
+                    is UsernameValidationResult.Invalid -> throw IllegalArgumentException(validation.reason)
+                }
+                val newUsernameRef = usernameDocRef(cleanNewHandle)
+                try {
+                    db.runTransaction { tx ->
+                        val userSnap = tx.get(userRef)
+                        val newUsernameSnap = tx.get(newUsernameRef)
+                        val existingServerHandle = userSnap.getString("handle")?.trim()?.lowercase().orEmpty()
+                        val oldHandleToCheck = existingServerHandle.ifBlank { normalizedOriginalHandle }
+                        val isActuallyDifferent = oldHandleToCheck.isNotBlank() && oldHandleToCheck != cleanNewHandle
+                        val oldUsernameRef = if (isActuallyDifferent) usernameDocRef(oldHandleToCheck) else null
+                        val oldUsernameSnap = oldUsernameRef?.let { tx.get(it) }
+
+                        if (newUsernameSnap.exists() && newUsernameSnap.getString("uid") != uid) {
+                            throw IllegalStateException("@$cleanNewHandle is already taken.")
+                        }
+
+                        if (isActuallyDifferent && oldUsernameSnap != null && oldUsernameSnap.exists()) {
+                            if (oldUsernameSnap.getString("uid") == uid) {
+                                val claimedAtMs = oldUsernameSnap.getTimestamp("createdAt")?.toMillisSafe() ?: 0L
+                                val elapsedMs = System.currentTimeMillis() - claimedAtMs
+                                if (claimedAtMs > 0L && elapsedMs < HANDLE_CHANGE_COOLDOWN_MS) {
+                                    val remainingMs = HANDLE_CHANGE_COOLDOWN_MS - elapsedMs
+                                    val daysLeft = ((remainingMs + DAY_MILLIS - 1L) / DAY_MILLIS).toInt().coerceIn(1, 30)
+                                    throw IllegalStateException(
+                                        "Username can only be changed every 30 days. $daysLeft day(s) remaining."
+                                    )
+                                }
+                                tx.delete(oldUsernameRef)
+                            }
+                        }
+
+                        if (!newUsernameSnap.exists()) {
+                            tx.set(
+                                newUsernameRef,
+                                mapOf(
+                                    "uid" to uid,
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "discoverable" to draft.isDiscoverable
+                                )
+                            )
+                        }
+
+                        if (userSnap.exists()) {
+                            tx.update(
+                                userRef,
+                                mapOf(
+                                    "handle" to cleanNewHandle,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        } else {
+                            tx.set(
+                                userRef,
+                                mapOf(
+                                    "userId" to uid,
+                                    "displayName" to cleanName,
+                                    "handle" to cleanNewHandle,
+                                    "isDiscoverable" to draft.isDiscoverable,
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                        null
+                    }.await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: FirebaseFirestoreException) {
+                    handleFirestoreError(e, OperationType.UPDATE, userRef.path, auth)
+                    val friendly = when (e.code) {
+                        FirebaseFirestoreException.Code.UNAVAILABLE ->
+                            IllegalStateException("Connect to the internet to change your username. Other edits can still be saved offline.")
+                        FirebaseFirestoreException.Code.ALREADY_EXISTS,
+                        FirebaseFirestoreException.Code.ABORTED ->
+                            IllegalStateException("@$cleanNewHandle was just taken by someone else.")
+                        FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                            IllegalStateException("Cannot change username yet. Usernames can be changed once every 30 days.")
+                        else -> e
+                    }
+                    throw friendly
+                } catch (e: Exception) {
+                    handleFirestoreError(e, OperationType.UPDATE, userRef.path, auth)
+                    throw e
+                }
+            }
+
+            // Compute resolved status expiry
+            val hasStatusContent = cleanEmoji.isNotEmpty() || cleanStatusText.isNotEmpty()
+            val resolvedStatusExpiry: Timestamp? = when {
+                !hasStatusContent -> null
+                draft.statusExpiresChanged -> draft.statusDuration.computeExpiresAt()
+                else -> draft.existingStatusExpiresAt
+            }
+
+            val publicUpdates = mutableMapOf<String, Any>(
+                "displayName" to cleanName,
+                "profileColor" to colorId,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (avatars.isNotEmpty()) {
+                publicUpdates["photoUrl"] = avatars.first().dataUri
+            } else if (draft.photosModified || originalAvatarDocs.isNotEmpty()) {
+                publicUpdates["photoUrl"] = ""
+            }
+            val privateUpdates = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "bioVisible" to draft.bioVisible,
+                "statusVisible" to draft.statusVisible,
+                "birthdayVisible" to draft.birthdayVisible,
+                "linksVisible" to draft.linksVisible,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            // 1. Bio visibility separation
+            if (draft.bioVisible) {
+                publicUpdates["bio"] = cleanBio
+                privateUpdates["hiddenBio"] = FieldValue.delete()
+            } else {
+                publicUpdates["bio"] = FieldValue.delete()
+                if (cleanBio.isNotEmpty()) {
+                    privateUpdates["hiddenBio"] = cleanBio
+                } else {
+                    privateUpdates["hiddenBio"] = FieldValue.delete()
+                }
+            }
+
+            // 2. Status visibility separation
+            if (draft.statusVisible && hasStatusContent) {
+                publicUpdates["statusEmoji"] = cleanEmoji
+                publicUpdates["statusText"] = cleanStatusText
+                publicUpdates["statusExpiresAt"] = resolvedStatusExpiry ?: FieldValue.delete()
+                publicUpdates["statusVibe"] = listOf(cleanEmoji, cleanStatusText)
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" ")
+                    .take(60)
+                privateUpdates["hiddenStatus"] = FieldValue.delete()
+            } else if (!draft.statusVisible && hasStatusContent) {
+                publicUpdates["statusEmoji"] = FieldValue.delete()
+                publicUpdates["statusText"] = FieldValue.delete()
+                publicUpdates["statusExpiresAt"] = FieldValue.delete()
+                publicUpdates["statusVibe"] = ""
+                val hiddenStatusMap = mutableMapOf<String, Any>(
+                    "emoji" to cleanEmoji,
+                    "text" to cleanStatusText
+                )
+                if (resolvedStatusExpiry != null) {
+                    hiddenStatusMap["expiresAt"] = resolvedStatusExpiry
+                }
+                privateUpdates["hiddenStatus"] = hiddenStatusMap
+            } else {
+                publicUpdates["statusEmoji"] = FieldValue.delete()
+                publicUpdates["statusText"] = FieldValue.delete()
+                publicUpdates["statusExpiresAt"] = FieldValue.delete()
+                publicUpdates["statusVibe"] = ""
+                privateUpdates["hiddenStatus"] = FieldValue.delete()
+            }
+
+            // 3. Birthday visibility separation
+            val validBirthdayMap = draft.birthday?.let { b ->
+                val map = mutableMapOf<String, Any>(
+                    "day" to (b.day ?: 1),
+                    "month" to (b.month ?: 1)
+                )
+                b.year?.let { map["year"] = it }
+                map
+            }
+            if (draft.birthdayVisible && validBirthdayMap != null) {
+                publicUpdates["birthday"] = validBirthdayMap
+                privateUpdates["hiddenBirthday"] = FieldValue.delete()
+            } else if (!draft.birthdayVisible && validBirthdayMap != null) {
+                publicUpdates["birthday"] = FieldValue.delete()
+                privateUpdates["hiddenBirthday"] = validBirthdayMap
+            } else {
+                publicUpdates["birthday"] = FieldValue.delete()
+                privateUpdates["hiddenBirthday"] = FieldValue.delete()
+            }
+
+            // 4. Links visibility separation
+            val linkMaps = draft.links.map {
+                mapOf(
+                    "label" to it.label?.trim().orEmpty(),
+                    "url" to it.url?.trim().orEmpty()
+                )
+            }
+            if (draft.linksVisible && linkMaps.isNotEmpty()) {
+                publicUpdates["links"] = linkMaps
+                privateUpdates["hiddenLinks"] = FieldValue.delete()
+            } else if (!draft.linksVisible && linkMaps.isNotEmpty()) {
+                publicUpdates["links"] = FieldValue.delete()
+                privateUpdates["hiddenLinks"] = linkMaps
+            } else {
+                publicUpdates["links"] = FieldValue.delete()
+                privateUpdates["hiddenLinks"] = FieldValue.delete()
+            }
+
+            val batch = db.batch()
+            batch.update(userRef, publicUpdates)
+            batch.set(privateRef, privateUpdates, SetOptions.merge())
+
+            val existingSlotIds = originalAvatarDocs.mapNotNull { it.id }.toSet()
+            val avatarsCol = avatarsCollectionRef(uid)
+            avatars.forEachIndexed { index, item ->
+                val slotId = AVATAR_SLOT_IDS[index]
+                val slotRef = avatarsCol.document(slotId)
+                if (slotId in existingSlotIds) {
+                    batch.update(
+                        slotRef,
+                        mapOf(
+                            "dataUri" to item.dataUri,
+                            "orderIndex" to index,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                } else {
+                    batch.set(
+                        slotRef,
+                        mapOf(
+                            "userId" to uid,
+                            "dataUri" to item.dataUri,
+                            "orderIndex" to index,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            val activeSlots = AVATAR_SLOT_IDS.take(avatars.size).toSet()
+            existingSlotIds.filter { it !in activeSlots }.forEach { obsoleteSlotId ->
+                batch.delete(avatarsCol.document(obsoleteSlotId))
+            }
+
+            val commitTask = batch.commit()
+            commitTask.addOnFailureListener { err ->
+                handleFirestoreError(err, OperationType.WRITE, userRef.path, auth)
+            }
+            val completed = withTimeoutOrNull(OFFLINE_COMMIT_WAIT_MS) {
+                commitTask.await()
+                true
+            } ?: false
+
+            !completed
         }
     }
 
@@ -1954,17 +2371,24 @@ class MessagingRepository(
         private const val TAG = "MessagingRepository"
         const val USERS_COLLECTION = "users"
         const val USERNAMES_COLLECTION = "usernames"
+        const val AVATARS_SUBCOLLECTION = "avatars"
         const val PRIVATE_SUBCOLLECTION = "private"
         const val SETTINGS_DOC_ID = "settings"
         const val CHATS_COLLECTION = "chats"
         const val MESSAGES_SUBCOLLECTION = "messages"
         const val MAX_GROUP_MEMBERS = 256
         const val MAX_PROFILE_PHOTO_LENGTH = 60_000
+        const val MAX_AVATAR_DOC_LENGTH = 40_000
+        const val MAX_BIO_LENGTH = 140
+        const val MAX_STATUS_LENGTH = 60
+        const val MAX_PROFILE_LINKS = 3
+        val AVATAR_SLOT_IDS = listOf("slot_0", "slot_1", "slot_2")
         const val MAX_MESSAGE_IMAGE_LENGTH = 80_000
         const val MAX_VOICE_BASE64_LENGTH = 95_000
         const val MAX_VOICE_URL_LENGTH = 2_000
         private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
         const val HANDLE_CHANGE_COOLDOWN_MS = 30L * DAY_MILLIS
+        private const val OFFLINE_COMMIT_WAIT_MS = 3_500L
         private const val MAX_CACHED_CONVERSATIONS = 250
         private const val MAX_CACHED_MESSAGES_PER_CHAT = 200
         private const val MAX_CONCURRENT_USER_FETCHES = 8

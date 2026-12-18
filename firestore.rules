@@ -66,13 +66,82 @@ service cloud.firestore {
 
     // --- Entity Validation Blueprints ---
 
+    function isValidProfileColor(c) {
+      return c is string &&
+             c in ['ocean', 'cobalt', 'indigo', 'violet', 'plum', 'rose', 'coral', 'amber', 'emerald', 'teal', 'cyan', 'slate'];
+    }
+
+    function isValidStatusExpiry(ts) {
+      return ts is timestamp && ts <= request.time + duration.value(366, 'd');
+    }
+
+    function isValidBirthdayMap(b) {
+      return b is map &&
+             b.keys().hasAll(['day', 'month']) &&
+             b.keys().hasOnly(['day', 'month', 'year']) &&
+             b.day is int && b.day >= 1 && b.day <= 31 &&
+             b.month is int && b.month >= 1 && b.month <= 12 &&
+             (b.month != 2 || b.day <= 29) &&
+             (!(b.month in [4, 6, 9, 11]) || b.day <= 30) &&
+             (!('year' in b) || b.year == null || (b.year is int && b.year >= 1900 && b.year <= 2100));
+    }
+
+    function isValidProfileLink(item) {
+      return item is map &&
+             item.keys().hasAll(['label', 'url']) &&
+             item.keys().hasOnly(['label', 'url']) &&
+             item.label is string &&
+             item.label.size() >= 1 &&
+             item.label.size() <= 24 &&
+             item.url is string &&
+             item.url.size() >= 9 &&
+             item.url.size() <= 512 &&
+             item.url.matches('^https://[^\\s]+$');
+    }
+
+    function isValidProfileLinksList(links) {
+      return links is list &&
+             links.size() <= 3 &&
+             (links.size() < 1 || isValidProfileLink(links[0])) &&
+             (links.size() < 2 || isValidProfileLink(links[1])) &&
+             (links.size() < 3 || isValidProfileLink(links[2]));
+    }
+
+    function isValidHiddenStatusMap(s) {
+      return s is map &&
+             s.keys().hasOnly(['emoji', 'text', 'expiresAt']) &&
+             (!('emoji' in s) || s.emoji == null || (s.emoji is string && s.emoji.size() <= 16)) &&
+             (!('text' in s) || s.text == null || (s.text is string && s.text.size() <= 60)) &&
+             (!('expiresAt' in s) || s.expiresAt == null || isValidStatusExpiry(s.expiresAt));
+    }
+
+    function isValidAvatarDoc(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.dataUri is string &&
+             data.dataUri.size() >= 30 &&
+             data.dataUri.size() <= 40000 &&
+             data.dataUri.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$') &&
+             data.orderIndex is int &&
+             data.orderIndex >= 0 &&
+             data.orderIndex <= 2 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidPublicUser(data) {
       return data.userId is string && isValidId(data.userId) &&
              data.displayName is string && data.displayName.size() <= 60 &&
              data.handle is string && (data.handle == '' || isValidUsernameHandle(data.handle)) &&
-             (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 160)) &&
+             (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 140)) &&
              (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 60000)) &&
              (!('statusVibe' in data) || data.statusVibe == null || (data.statusVibe is string && data.statusVibe.size() <= 60)) &&
+             (!('statusEmoji' in data) || data.statusEmoji == null || (data.statusEmoji is string && data.statusEmoji.size() <= 16)) &&
+             (!('statusText' in data) || data.statusText == null || (data.statusText is string && data.statusText.size() <= 60)) &&
+             (!('statusExpiresAt' in data) || data.statusExpiresAt == null || isValidStatusExpiry(data.statusExpiresAt)) &&
+             (!('birthday' in data) || data.birthday == null || isValidBirthdayMap(data.birthday)) &&
+             (!('links' in data) || data.links == null || isValidProfileLinksList(data.links)) &&
+             (!('profileColor' in data) || data.profileColor == null || isValidProfileColor(data.profileColor)) &&
              (!('isOnline' in data) || data.isOnline == null || data.isOnline is bool) &&
              (!('isDiscoverable' in data) || data.isDiscoverable == null || data.isDiscoverable is bool) &&
              (!('e2eeIdentityKey' in data) || data.e2eeIdentityKey == null || (data.e2eeIdentityKey is string && data.e2eeIdentityKey.size() <= 256)) &&
@@ -89,6 +158,14 @@ service cloud.firestore {
              (!('blockedUserIds' in data) || data.blockedUserIds == null || (data.blockedUserIds is list && data.blockedUserIds.size() <= 100 && (data.blockedUserIds.size() == 0 || data.blockedUserIds[0] is string))) &&
              (!('contactHashes' in data) || data.contactHashes == null || (data.contactHashes is list && data.contactHashes.size() <= 500 && (data.contactHashes.size() == 0 || data.contactHashes[0] is string))) &&
              (!('fcmTokens' in data) || data.fcmTokens == null || (data.fcmTokens is list && data.fcmTokens.size() <= 20 && (data.fcmTokens.size() == 0 || data.fcmTokens[0] is string))) &&
+             (!('bioVisible' in data) || data.bioVisible == null || data.bioVisible is bool) &&
+             (!('statusVisible' in data) || data.statusVisible == null || data.statusVisible is bool) &&
+             (!('birthdayVisible' in data) || data.birthdayVisible == null || data.birthdayVisible is bool) &&
+             (!('linksVisible' in data) || data.linksVisible == null || data.linksVisible is bool) &&
+             (!('hiddenBio' in data) || data.hiddenBio == null || (data.hiddenBio is string && data.hiddenBio.size() <= 140)) &&
+             (!('hiddenStatus' in data) || data.hiddenStatus == null || isValidHiddenStatusMap(data.hiddenStatus)) &&
+             (!('hiddenBirthday' in data) || data.hiddenBirthday == null || isValidBirthdayMap(data.hiddenBirthday)) &&
+             (!('hiddenLinks' in data) || data.hiddenLinks == null || isValidProfileLinksList(data.hiddenLinks)) &&
              (!('createdAt' in data) || data.createdAt == null || isValidTimestamp(data.createdAt)) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -468,7 +545,8 @@ service cloud.firestore {
                        incoming().keys().hasAll(['userId', 'displayName', 'handle', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'userId', 'displayName', 'handle', 'bio', 'photoUrl',
-                         'statusVibe', 'isOnline', 'isDiscoverable',
+                         'statusVibe', 'statusEmoji', 'statusText', 'statusExpiresAt',
+                         'birthday', 'links', 'profileColor', 'isOnline', 'isDiscoverable',
                          'e2eeIdentityKey', 'lastSeenAt', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidPublicUser(incoming()) &&
@@ -479,7 +557,6 @@ service cloud.firestore {
                        resource != null &&
                        request.auth.uid == userId &&
                        isValidPublicUser(incoming()) &&
-                       (incoming().handle == '' ? (!('handle' in existing()) || existing().handle == '') : hasClaimedHandleAfter(incoming().handle)) &&
                        (
                          (
                            'userId' in existing() &&
@@ -490,23 +567,54 @@ service cloud.firestore {
                            canTransitionUserHandle(existing().handle, incoming().handle) &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'displayName', 'handle', 'bio', 'photoUrl',
-                             'statusVibe', 'isOnline', 'isDiscoverable',
+                             'statusVibe', 'statusEmoji', 'statusText', 'statusExpiresAt',
+                             'birthday', 'links', 'profileColor', 'isOnline', 'isDiscoverable',
                              'e2eeIdentityKey', 'lastSeenAt', 'updatedAt'
                            ])
                          ) ||
                          (
                            (!('userId' in existing()) || !('handle' in existing()) || !('createdAt' in existing())) &&
                            incoming().userId == request.auth.uid &&
+                           (incoming().handle == '' ? (!('handle' in existing()) || existing().handle == '') : hasClaimedHandleAfter(incoming().handle)) &&
                            incoming().keys().hasAll(['userId', 'displayName', 'handle', 'createdAt', 'updatedAt']) &&
                            incoming().keys().hasOnly([
                              'userId', 'displayName', 'handle', 'bio', 'photoUrl',
-                             'statusVibe', 'isOnline', 'isDiscoverable',
+                             'statusVibe', 'statusEmoji', 'statusText', 'statusExpiresAt',
+                             'birthday', 'links', 'profileColor', 'isOnline', 'isDiscoverable',
                              'e2eeIdentityKey', 'lastSeenAt', 'updatedAt'
                            ])
                          )
                        );
 
       allow delete: if false;
+
+      // --- Avatars Subcollection (Up to 3 slots: slot_0, slot_1, slot_2; max 40KB JPEG each) ---
+      match /avatars/{avatarId} {
+        allow get, list: if isSignedIn() && isValidId(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         request.auth.uid == userId &&
+                         avatarId in ['slot_0', 'slot_1', 'slot_2'] &&
+                         incoming().keys().hasAll(['userId', 'dataUri', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'dataUri', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                         isValidAvatarDoc(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         resource != null &&
+                         request.auth.uid == userId &&
+                         avatarId in ['slot_0', 'slot_1', 'slot_2'] &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['dataUri', 'orderIndex', 'updatedAt']) &&
+                         isValidAvatarDoc(incoming());
+
+        allow delete: if isSignedIn() &&
+                         isValidId(userId) &&
+                         request.auth.uid == userId &&
+                         avatarId in ['slot_0', 'slot_1', 'slot_2'];
+      }
 
       // --- Private Settings Subcollection (Owner Only) ---
       match /private/settings {
@@ -521,6 +629,8 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'userId', 'email', 'contactHashes', 'fcmTokens',
                            'blockedUserIds', 'readReceiptsEnabled', 'notificationsEnabled',
+                           'bioVisible', 'statusVisible', 'birthdayVisible', 'linksVisible',
+                           'hiddenBio', 'hiddenStatus', 'hiddenBirthday', 'hiddenLinks',
                            'createdAt', 'updatedAt'
                          ]) &&
                          isValidPrivateSettings(incoming());
@@ -533,6 +643,8 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'userId', 'email', 'contactHashes', 'fcmTokens',
                            'blockedUserIds', 'readReceiptsEnabled', 'notificationsEnabled',
+                           'bioVisible', 'statusVisible', 'birthdayVisible', 'linksVisible',
+                           'hiddenBio', 'hiddenStatus', 'hiddenBirthday', 'hiddenLinks',
                            'createdAt', 'updatedAt'
                          ]) &&
                          isValidPrivateSettings(incoming());

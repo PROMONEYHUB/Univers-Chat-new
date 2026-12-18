@@ -116,6 +116,7 @@ import com.example.data.model.Conversation
 import com.example.data.model.Message
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.model.toMillisSafe
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.ImageUtils
 import com.example.ui.components.Motion
@@ -928,6 +929,8 @@ fun ChatRoomScreen(
                                     listState = listState,
                                     isGroup = isGroup,
                                     currentUserId = viewModel.currentUserId,
+                                    peopleMap = peopleMap,
+                                    currentUserProfile = currentUserProfile,
                                     showLinkPreviews = linkPreviewsEnabled,
                                     voicePlaybackStateFlow = voicePlayer.state,
                                     initialMessageKeys = initialMessageKeys,
@@ -1537,6 +1540,31 @@ private fun ChatRoomHeaderIdentityRow(
         }
     }
 
+    var statusClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val statusExpiryMs = otherProfile?.statusExpiresAt?.toMillisSafe()
+    LaunchedEffect(otherProfile?.userId, statusExpiryMs) {
+        statusClockMs = System.currentTimeMillis()
+        if (statusExpiryMs != null && statusExpiryMs > statusClockMs) {
+            delay((statusExpiryMs - statusClockMs + 250L).coerceAtMost(86_400_000L))
+            statusClockMs = System.currentTimeMillis()
+        }
+    }
+    val activeDirectStatus = remember(
+        isGroup,
+        isSelfChat,
+        isOtherBlocked,
+        otherProfile?.statusEmoji,
+        otherProfile?.statusText,
+        statusExpiryMs,
+        statusClockMs
+    ) {
+        if (!isGroup && !isSelfChat && !isOtherBlocked) {
+            otherProfile?.activeStatusDisplay(statusClockMs)
+        } else {
+            null
+        }
+    }
+
     val isOtherOnline = !isGroup && !isSelfChat && !isOtherBlocked && otherProfile?.isCurrentlyOnline(typingClockMs) == true
     val activeTypingIds = remember(conversation?.typingBy, blockedUserIds, typingClockMs) {
         conversation?.activeTypingUserIds(
@@ -1565,6 +1593,7 @@ private fun ChatRoomHeaderIdentityRow(
         conversation == null -> "connecting..."
         isOtherBlocked -> "blocked"
         typingHeaderSubtitle != null -> typingHeaderSubtitle
+        activeDirectStatus != null -> activeDirectStatus
         isSelfChat -> "personal notes"
         isGroup -> {
             val base = "${conversation.members.orEmpty().size} members"
@@ -1613,17 +1642,20 @@ private fun ChatRoomHeaderIdentityRow(
             Text(
                 text = when {
                     isConnectingColdStart -> "Connecting…"
-                    isOtherOnline && typingHeaderSubtitle == null -> "Online"
+                    typingHeaderSubtitle != null -> typingHeaderSubtitle
+                    activeDirectStatus != null -> activeDirectStatus
+                    isOtherOnline -> "Online"
                     else -> subtitle
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = when {
                     isConnectingColdStart -> Color(0xFFF59E0B)
                     typingHeaderSubtitle != null -> tokens.accentCyan
+                    activeDirectStatus != null -> tokens.textPrimary.copy(alpha = 0.86f)
                     isOtherOnline -> tokens.successGreen
                     else -> tokens.textSecondary
                 },
-                fontWeight = if (isConnectingColdStart || typingHeaderSubtitle != null || isOtherOnline) FontWeight.Medium else FontWeight.Normal,
+                fontWeight = if (isConnectingColdStart || typingHeaderSubtitle != null || isOtherOnline || activeDirectStatus != null) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1695,6 +1727,8 @@ private fun ChatRoomMessageList(
     listState: LazyListState,
     isGroup: Boolean,
     currentUserId: String,
+    peopleMap: Map<String, UserProfile>,
+    currentUserProfile: UserProfile?,
     showLinkPreviews: Boolean,
     voicePlaybackStateFlow: StateFlow<VoicePlaybackState>,
     initialMessageKeys: Set<String>,
@@ -1719,6 +1753,12 @@ private fun ChatRoomMessageList(
         ) { row ->
             val msg = row.originalMessage
             val shouldAnimateEntrance = hasCapturedInitialKeys && row.key !in initialMessageKeys
+            val senderProfileColorId = if (isGroup) {
+                peopleMap[msg.senderId]?.profileColor
+                    ?: if (row.isOwnMessage) currentUserProfile?.profileColor else null
+            } else {
+                null
+            }
             Column(
                 modifier = Modifier.animateItem(
                     fadeInSpec = Motion.fastTween(),
@@ -1747,7 +1787,8 @@ private fun ChatRoomMessageList(
                     voicePlaybackStateFlow = voicePlaybackStateFlow,
                     onToggleVoicePlayback = onToggleVoicePlayback,
                     showLinkPreviews = showLinkPreviews,
-                    animateEntrance = shouldAnimateEntrance
+                    animateEntrance = shouldAnimateEntrance,
+                    senderProfileColorId = senderProfileColorId
                 )
             }
         }

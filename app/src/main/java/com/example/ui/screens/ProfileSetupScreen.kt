@@ -1,9 +1,10 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +41,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -49,16 +48,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.model.UsernameAvailabilityState
 import com.example.data.model.UsernameCheckUiState
 import com.example.data.model.UsernameValidationResult
 import com.example.data.model.UsernameValidator
-import com.example.ui.components.GlassSurface
-import com.example.ui.components.UserAvatar
-import com.example.ui.components.rememberIosHaptics
+import com.example.ui.auth.AuthContinueButton
+import com.example.ui.auth.AuthStepTopBar
+import com.example.ui.components.rememberMotionHaptics
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.PulseChatTheme
 
 @Composable
 fun ProfileSetupScreen(
@@ -73,11 +73,15 @@ fun ProfileSetupScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
-    val haptics = rememberIosHaptics()
+    val haptics = rememberMotionHaptics()
     var nameInput by rememberSaveable { mutableStateOf(initialDisplayName.take(60)) }
     var usernameInput by rememberSaveable { mutableStateOf(UsernameValidator.normalizeInput(initialHandle).take(24)) }
     var nameTouched by rememberSaveable { mutableStateOf(false) }
     var usernameTouched by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = !isBusy) {
+        onSignOut()
+    }
 
     LaunchedEffect(initialDisplayName) {
         if (nameInput.isBlank() && initialDisplayName.isNotBlank()) {
@@ -156,64 +160,62 @@ fun ProfileSetupScreen(
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = tokens.accentBlue,
-        unfocusedBorderColor = tokens.borderMid,
+        unfocusedBorderColor = if (tokens.isDark) Color(0xFF263044) else Color(0xFFD5DCE6),
         errorBorderColor = tokens.errorRed,
-        focusedLabelColor = tokens.accentCyan,
+        focusedLabelColor = tokens.accentBlue,
         unfocusedLabelColor = tokens.textSecondary,
         focusedTextColor = tokens.textPrimary,
         unfocusedTextColor = tokens.textPrimary,
+        focusedContainerColor = if (tokens.isDark) Color(0xFF141A26) else Color.White,
+        unfocusedContainerColor = if (tokens.isDark) Color(0xFF141A26) else Color.White,
         cursorColor = tokens.accentBlue
     )
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
+            .background(tokens.canvasBase)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
-        contentAlignment = Alignment.Center
     ) {
-        GlassSurface(
+        AuthStepTopBar(
+            onBack = onSignOut,
+            backEnabled = !isBusy,
+            backContentDescription = "Use a different phone number"
+        )
+
+        Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .widthIn(max = 440.dp),
-            shape = RoundedCornerShape(24.dp),
-            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 26.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 440.dp)
             ) {
-                UserAvatar(
-                    name = trimmedName.ifBlank { "?" },
-                    photoUrl = null,
-                    size = 72.dp,
-                    showPresence = false,
-                    showGlassRing = true
-                )
-
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
                     text = "Set up your profile",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary,
-                    textAlign = TextAlign.Center
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Choose your display name and a unique username so people can find you.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.textSecondary,
-                    textAlign = TextAlign.Center
+                    text = "Add your display name and choose a unique username.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tokens.textSecondary
                 )
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(28.dp))
 
                 OutlinedTextField(
                     value = nameInput,
@@ -222,7 +224,7 @@ fun ProfileSetupScreen(
                         nameInput = next.take(60)
                     },
                     label = { Text("Display name") },
-                    placeholder = { Text("e.g. Alex Rivera") },
+                    placeholder = { Text("Your name") },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Person,
@@ -260,14 +262,14 @@ fun ProfileSetupScreen(
                         capitalization = KeyboardCapitalization.Words,
                         imeAction = ImeAction.Next
                     ),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("setup_profile_name_input")
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 OutlinedTextField(
                     value = usernameInput,
@@ -278,7 +280,7 @@ fun ProfileSetupScreen(
                         onUsernameChange(lowered)
                     },
                     label = { Text("Username") },
-                    placeholder = { Text("e.g. alex_rivera") },
+                    placeholder = { Text("username") },
                     prefix = {
                         Text(
                             text = "@",
@@ -350,7 +352,7 @@ fun ProfileSetupScreen(
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -361,74 +363,71 @@ fun ProfileSetupScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = tokens.errorRed,
-                        textAlign = TextAlign.Center,
+                        textAlign = TextAlign.Start,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("setup_profile_error_text")
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
-
-                GlassSurface(
-                    shape = RoundedCornerShape(16.dp),
-                    tintColor = tokens.accentBlue,
-                    tintAlpha = if (canContinue) 1f else 0.35f,
-                    borderWidth = 0.dp,
-                    pressScale = if (canContinue) 0.98f else null,
-                    enabled = canContinue,
-                    onClick = { submit() },
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .alpha(if (canContinue) 1f else 0.55f)
-                        .testTag("setup_profile_continue_button")
-                ) {
-                    if (isBusy) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Saving…",
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                fontSize = 15.sp
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "Continue",
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            fontSize = 15.sp
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                TextButton(
-                    onClick = onSignOut,
-                    enabled = !isBusy,
-                    modifier = Modifier.testTag("setup_profile_sign_out_button")
-                ) {
-                    Text(
-                        text = "Use a different phone number",
-                        color = tokens.textSecondary,
-                        fontSize = 13.sp
-                    )
-                }
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AuthContinueButton(
+                text = "Continue",
+                onClick = submit,
+                enabled = canContinue,
+                isLoading = isBusy,
+                modifier = Modifier.widthIn(max = 440.dp),
+                testTag = "setup_profile_continue_button"
+            )
+        }
+    }
+}
+
+@Preview(name = "Profile Setup - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Composable
+fun PreviewProfileSetupDark() {
+    PulseChatTheme(darkTheme = true) {
+        ProfileSetupScreen(
+            isBusy = false,
+            initialDisplayName = "Alex Rivera",
+            initialHandle = "alex_rivera",
+            usernameCheckState = UsernameCheckUiState(
+                normalizedHandle = "alex_rivera",
+                state = UsernameAvailabilityState.AVAILABLE,
+                message = "@alex_rivera is available"
+            ),
+            onSubmitProfile = { _, _ -> },
+            onSignOut = {}
+        )
+    }
+}
+
+@Preview(name = "Profile Setup - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
+@Composable
+fun PreviewProfileSetupLight() {
+    PulseChatTheme(darkTheme = false) {
+        ProfileSetupScreen(
+            isBusy = false,
+            initialDisplayName = "Alex Rivera",
+            initialHandle = "alex_rivera",
+            usernameCheckState = UsernameCheckUiState(
+                normalizedHandle = "alex_rivera",
+                state = UsernameAvailabilityState.AVAILABLE,
+                message = "@alex_rivera is available"
+            ),
+            onSubmitProfile = { _, _ -> },
+            onSignOut = {}
+        )
     }
 }

@@ -1106,4 +1106,277 @@ test("Messages allow valid http/https linkPreview on create and reject unsafe sc
   }
 });
 
+// --- 8. Edit Profile (bio<=140, status + expiry, birthday, https links<=3, 12 colors, visibility, avatars<=3) ---
+
+test("Edit profile enforces field bounds, visibility separation into private/settings, and max 3 JPEG avatars <=40KB", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const deleteField = () => aliceDb.app.firebase.firestore.FieldValue.delete();
+
+  // Bootstrap Alice public doc + private settings
+  await assertSucceeds(
+    aliceDb.runTransaction(async (tx) => {
+      tx.set(aliceDb.collection("usernames").doc("alice_edit"), {
+        uid: ALICE_UID,
+        createdAt: ts(),
+        discoverable: true,
+      });
+      tx.set(aliceDb.collection("users").doc(ALICE_UID), {
+        userId: ALICE_UID,
+        displayName: "Alice",
+        handle: "alice_edit",
+        bio: "",
+        photoUrl: "",
+        profileColor: "ocean",
+        isOnline: true,
+        isDiscoverable: true,
+        createdAt: ts(),
+        updatedAt: ts(),
+      });
+      tx.set(aliceDb.collection("users").doc(ALICE_UID).collection("private").doc("settings"), {
+        userId: ALICE_UID,
+        bioVisible: true,
+        statusVisible: true,
+        birthdayVisible: true,
+        linksVisible: true,
+        createdAt: ts(),
+        updatedAt: ts(),
+      });
+    })
+  );
+
+  // Bio: 140 succeeds, 141 fails
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      bio: "b".repeat(140),
+      updatedAt: ts(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      bio: "b".repeat(141),
+      updatedAt: ts(),
+    })
+  );
+
+  // Status + future expiry (4h) + birthday + https links (up to 3) + valid profile color succeed
+  const fourHoursFromNow = new Date(Date.now() + 4 * 60 * 60 * 1000);
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      statusEmoji: "🚀",
+      statusText: "Shipping profile updates",
+      statusExpiresAt: fourHoursFromNow,
+      birthday: { day: 29, month: 2, year: 1996 },
+      links: [
+        { label: "Website", url: "https://example.com" },
+        { label: "GitHub", url: "https://github.com/alice" },
+        { label: "Blog", url: "https://alice.dev/posts" },
+      ],
+      profileColor: "violet",
+      updatedAt: ts(),
+    })
+  );
+
+  // Invalid status length (>60) & far-future expiry (>366 days) fail
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      statusText: "s".repeat(61),
+      updatedAt: ts(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      statusExpiresAt: new Date(Date.now() + 400 * 24 * 60 * 60 * 1000),
+      updatedAt: ts(),
+    })
+  );
+
+  // Invalid birthdays (Feb 30, Apr 31, missing day) fail
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      birthday: { day: 30, month: 2 },
+      updatedAt: ts(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      birthday: { day: 31, month: 4 },
+      updatedAt: ts(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      birthday: { month: 5 },
+      updatedAt: ts(),
+    })
+  );
+
+  // Links: 4 links fails, non-https schemes fail, label > 24 fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      links: [
+        { label: "1", url: "https://a.com" },
+        { label: "2", url: "https://b.com" },
+        { label: "3", url: "https://c.com" },
+        { label: "4", url: "https://d.com" },
+      ],
+      updatedAt: ts(),
+    })
+  );
+  for (const badUrl of ["http://example.com", "javascript:alert(1)", "intent://open"]) {
+    await assertFails(
+      aliceDb.collection("users").doc(ALICE_UID).update({
+        links: [{ label: "Bad", url: badUrl }],
+        updatedAt: ts(),
+      })
+    );
+  }
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      links: [{ label: "x".repeat(25), url: "https://example.com" }],
+      updatedAt: ts(),
+    })
+  );
+
+  // Invalid profileColor fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      profileColor: "neon_pink",
+      updatedAt: ts(),
+    })
+  );
+
+  // Visibility toggle to Nobody: ONE WriteBatch removes values from public /users/{uid} and moves them to /private/settings
+  const hideBatch = aliceDb.batch();
+  hideBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    bio: deleteField(),
+    statusEmoji: deleteField(),
+    statusText: deleteField(),
+    statusExpiresAt: deleteField(),
+    birthday: deleteField(),
+    links: deleteField(),
+    updatedAt: ts(),
+  });
+  hideBatch.update(aliceDb.collection("users").doc(ALICE_UID).collection("private").doc("settings"), {
+    bioVisible: false,
+    statusVisible: false,
+    birthdayVisible: false,
+    linksVisible: false,
+    hiddenBio: "Secret bio",
+    hiddenStatus: {
+      emoji: "🚀",
+      text: "Shipping profile updates",
+      expiresAt: fourHoursFromNow,
+    },
+    hiddenBirthday: { day: 15, month: 8 },
+    hiddenLinks: [{ label: "Portfolio", url: "https://alice.dev" }],
+    updatedAt: ts(),
+  });
+  await assertSucceeds(hideBatch.commit());
+
+  // Bob reads public profile -> hidden fields are absent; private settings remain inaccessible
+  const publicSnap = await assertSucceeds(bobDb.collection("users").doc(ALICE_UID).get());
+  const publicData = publicSnap.data();
+  if ("bio" in publicData || "birthday" in publicData || "links" in publicData || "statusText" in publicData) {
+    throw new Error("Hidden fields leaked onto public user document");
+  }
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("private").doc("settings").get());
+
+  // Toggle visibility back to Everyone: deletes hidden* from private/settings and writes public fields
+  const showBatch = aliceDb.batch();
+  showBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    bio: "Secret bio",
+    birthday: { day: 15, month: 8 },
+    links: [{ label: "Portfolio", url: "https://alice.dev" }],
+    updatedAt: ts(),
+  });
+  showBatch.update(aliceDb.collection("users").doc(ALICE_UID).collection("private").doc("settings"), {
+    bioVisible: true,
+    birthdayVisible: true,
+    linksVisible: true,
+    hiddenBio: deleteField(),
+    hiddenBirthday: deleteField(),
+    hiddenLinks: deleteField(),
+    updatedAt: ts(),
+  });
+  await assertSucceeds(showBatch.commit());
+
+  // Avatars subcollection: slot_0..slot_2 (JPEG <=40KB) succeed, slot_3 / >40KB / PNG / non-owner fail
+  const validJpegUri = "data:image/jpeg;base64," + "A".repeat(4000);
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_0").set({
+      userId: ALICE_UID,
+      dataUri: validJpegUri,
+      orderIndex: 0,
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_1").set({
+      userId: ALICE_UID,
+      dataUri: validJpegUri,
+      orderIndex: 1,
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_2").set({
+      userId: ALICE_UID,
+      dataUri: validJpegUri,
+      orderIndex: 2,
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+  // 4th slot disallowed
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_3").set({
+      userId: ALICE_UID,
+      dataUri: validJpegUri,
+      orderIndex: 0,
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+  // Exceeds 40KB disallowed
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_0").update({
+      dataUri: "data:image/jpeg;base64," + "A".repeat(40001),
+      updatedAt: ts(),
+    })
+  );
+  // PNG instead of JPEG disallowed
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_0").update({
+      dataUri: "data:image/png;base64," + "A".repeat(100),
+      updatedAt: ts(),
+    })
+  );
+  // Out-of-range orderIndex disallowed
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_0").update({
+      orderIndex: 3,
+      updatedAt: ts(),
+    })
+  );
+  // Signed-in Bob can get/list Alice's avatars, cannot write/delete; unauthenticated cannot read
+  await assertSucceeds(bobDb.collection("users").doc(ALICE_UID).collection("avatars").get());
+  await assertSucceeds(bobDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_0").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_0").delete());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("avatars").get());
+  // Owner can reorder an avatar slot
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_0").update({
+      orderIndex: 1,
+      updatedAt: ts(),
+    })
+  );
+  // Owner can delete slot_2
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("avatars").doc("slot_2").delete());
+});
+
+
 

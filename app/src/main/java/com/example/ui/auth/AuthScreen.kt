@@ -1,9 +1,15 @@
 package com.example.ui.auth
 
-import android.provider.Settings
+import android.app.Activity
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -13,9 +19,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,24 +32,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,48 +51,61 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.rounded.CheckCircle
-import com.example.BuildConfig
-import com.example.FirebaseBootstrap
-import com.example.data.repository.MessagingRepository
-import com.example.notifications.FcmTokenManager
-import com.example.ui.components.GlassSurface
-import com.example.ui.components.LiquidGlassScreenHost
+import androidx.core.view.WindowCompat
+import com.example.R
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.Motion
 import com.example.ui.components.rememberMotionHaptics
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.PulseChatTheme
+import com.example.ui.theme.TelegramDarkBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 
-private enum class ModernAuthScreenStage {
-    SIGN_IN,
-    SIGN_UP,
-    VERIFY_OTP
+private enum class AuthStep {
+    HERO,
+    PHONE,
+    CODE
+}
+
+private val HeroBackground = TelegramDarkBackground
+private val HeroPrimaryText = Color.White
+private val HeroSecondaryText = Color(0xFF94A3B8)
+
+private fun isNetworkOnline(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
 /**
- * Root Auth Screen managing Sign In, Sign Up, and Verify OTP flows.
- * Preserves all ViewModels, repositories, and backend calls.
+ * Single unified auth flow:
+ * Hero -> Phone -> Code -> (MainActivity routes new users to ProfileSetup, existing users to Chats).
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
@@ -103,140 +113,147 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberMotionHaptics()
+    val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
 
-    var currentStage by rememberSaveable { mutableStateOf(ModernAuthScreenStage.SIGN_IN.name) }
-    val stage = remember(currentStage) {
-        ModernAuthScreenStage.entries.firstOrNull { it.name == currentStage } ?: ModernAuthScreenStage.SIGN_IN
+    var currentStepName by rememberSaveable { mutableStateOf(AuthStep.HERO.name) }
+    val step = remember(currentStepName) {
+        AuthStep.entries.firstOrNull { it.name == currentStepName } ?: AuthStep.HERO
     }
 
-    var selectedCountryIso by rememberSaveable { mutableStateOf(defaultCountryDialCode().iso) }
+    val initialCountryIso = remember {
+        PhoneNumberHelper.resolveDefaultCountryDialCode(context).iso
+    }
+    var selectedCountryIso by rememberSaveable { mutableStateOf(initialCountryIso) }
     val selectedCountry = remember(selectedCountryIso) {
-        AllCountryCodes.firstOrNull { it.iso == selectedCountryIso } ?: defaultCountryDialCode()
+        AllCountryCodes.firstOrNull { it.iso == selectedCountryIso }
+            ?: PhoneNumberHelper.resolveDefaultCountryDialCode(context)
     }
     var showCountryPicker by rememberSaveable { mutableStateOf(false) }
 
-    var nameInput by rememberSaveable { mutableStateOf("") }
     var phoneInput by rememberSaveable { mutableStateOf("") }
     var otpCode by rememberSaveable { mutableStateOf("") }
     var submittedPhoneE164 by rememberSaveable { mutableStateOf("") }
-    var resendSecondsRemaining by rememberSaveable { mutableIntStateOf(60) }
+    var resendSecondsRemaining by rememberSaveable { mutableIntStateOf(30) }
 
     var isPhoneLoading by remember { mutableStateOf(false) }
-    var isServerWakingUp by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var lastSubmittedOtp by rememberSaveable { mutableStateOf("") }
+    var legalSheetDoc by rememberSaveable { mutableStateOf<LegalDocumentType?>(null) }
 
     val otpAnimationController = rememberTossOtpAnimationController()
 
-    // Pre-warm the backend when auth opens
     LaunchedEffect(Unit) {
         WhatsAppOtpClient.warmUpBackend()
     }
 
-    // Slow server detector (>3s)
-    LaunchedEffect(isPhoneLoading) {
-        if (isPhoneLoading) {
-            isServerWakingUp = false
-            delay(3000L)
-            isServerWakingUp = true
-        } else {
-            isServerWakingUp = false
-        }
-    }
-
-    // Countdown timer for OTP resend (60s countdown)
-    LaunchedEffect(stage, resendSecondsRemaining) {
-        if (stage == ModernAuthScreenStage.VERIFY_OTP && resendSecondsRemaining > 0) {
+    // 30-second countdown timer on Code screen
+    LaunchedEffect(step, resendSecondsRemaining) {
+        if (step == AuthStep.CODE && resendSecondsRemaining > 0) {
             delay(1000L)
             resendSecondsRemaining -= 1
         }
     }
 
-    // Back handler: from Verify OTP back to phone screen
-    BackHandler(enabled = stage == ModernAuthScreenStage.VERIFY_OTP && !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
+    BackHandler(enabled = step == AuthStep.PHONE && !isPhoneLoading) {
         errorMessage = null
-        otpCode = ""
-        otpAnimationController.reset()
-        currentStage = ModernAuthScreenStage.SIGN_IN.name
+        currentStepName = AuthStep.HERO.name
     }
 
-    // Request OTP function
-    fun requestOtp(isResend: Boolean = false) {
-        if (!isResend && !selectedCountry.isValidNationalNumber(phoneInput)) {
-            val expectedLen = if (selectedCountry.minDigits == selectedCountry.maxDigits) {
-                "${selectedCountry.minDigits}-digit"
-            } else {
-                "${selectedCountry.minDigits}–${selectedCountry.maxDigits} digit"
-            }
-            errorMessage = "Enter a valid $expectedLen phone number for ${selectedCountry.name}."
-            return
-        }
+    BackHandler(
+        enabled = step == AuthStep.CODE &&
+            !isPhoneLoading &&
+            otpAnimationController.state == OtpVerificationState.Entering
+    ) {
+        errorMessage = null
+        otpCode = ""
+        lastSubmittedOtp = ""
+        otpAnimationController.reset()
+        currentStepName = AuthStep.PHONE.name
+    }
 
-        val formattedE164 = if (isResend && submittedPhoneE164.isNotBlank()) {
+    fun requestOtp(isResend: Boolean = false) {
+        if (isPhoneLoading) return
+
+        val targetE164 = if (isResend && submittedPhoneE164.isNotBlank()) {
             submittedPhoneE164
         } else {
-            selectedCountry.formatE164(phoneInput)
+            if (!PhoneNumberHelper.isValidPhoneNumber(selectedCountry.iso, phoneInput)) {
+                errorMessage = "Check the number and try again"
+                return
+            }
+            PhoneNumberHelper.toE164(selectedCountry.iso, selectedCountry.dialCode, phoneInput)
         }
 
-        if (!isValidE164PhoneNumber(formattedE164)) {
-            errorMessage = "Please enter a valid phone number."
+        if (!isValidE164PhoneNumber(targetE164)) {
+            errorMessage = "Check the number and try again"
             return
         }
 
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (!isNetworkOnline(context)) {
+            errorMessage = "No internet connection"
+            return
+        }
+
+        haptics.medium()
         errorMessage = null
         lastSubmittedOtp = ""
         isPhoneLoading = true
-        submittedPhoneE164 = formattedE164
+        submittedPhoneE164 = targetE164
 
         coroutineScope.launch {
             val result = WhatsAppOtpClient.requestOtp(
-                phoneNumberE164 = formattedE164,
-                displayName = if (stage == ModernAuthScreenStage.SIGN_UP) nameInput else null
+                phoneNumberE164 = targetE164,
+                displayName = null
             )
             isPhoneLoading = false
             result.onSuccess {
-                resendSecondsRemaining = 60
+                resendSecondsRemaining = 30
                 if (!isResend) {
                     otpCode = ""
-                    currentStage = ModernAuthScreenStage.VERIFY_OTP.name
+                    otpAnimationController.reset()
+                    currentStepName = AuthStep.CODE.name
                 }
             }.onFailure { err ->
                 val raw = err.message.orEmpty()
                 errorMessage = when {
+                    !isNetworkOnline(context) ||
+                        err is java.io.IOException ||
+                        err is java.net.SocketTimeoutException ||
+                        err is java.net.UnknownHostException ->
+                        "No internet connection"
                     raw.contains("too many", ignoreCase = true) ||
                         raw.contains("rate", ignoreCase = true) ->
-                        "Too many attempts. Please wait a minute and try again."
-                    err is java.io.IOException ||
-                        err is java.net.SocketTimeoutException ->
-                        "Can't reach the verification server. Check your connection and try again."
+                        "Too many attempts. Wait a minute and try again"
                     else ->
-                        "Could not send verification code. Please check your number and try again."
+                        "Check the number and try again"
                 }
             }
         }
     }
 
-    // Submit OTP verification function
     fun submitOtp(code: String = otpCode) {
         if (isPhoneLoading || otpAnimationController.state != OtpVerificationState.Entering) {
             return
         }
         val cleaned = code.filter { it.isDigit() }.take(6)
-        if (cleaned.length != 6) {
-            errorMessage = "Please enter the full 6-digit code."
-            return
-        }
+        if (cleaned.length != 6) return
+
         val effectivePhone = submittedPhoneE164.ifBlank {
-            formatE164PhoneNumber(selectedCountry.dialCode, phoneInput)
+            PhoneNumberHelper.toE164(selectedCountry.iso, selectedCountry.dialCode, phoneInput)
         }
         if (!isValidE164PhoneNumber(effectivePhone)) {
-            errorMessage = "Please re-enter your phone number."
+            errorMessage = "Check the number and try again"
             return
         }
 
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (!isNetworkOnline(context)) {
+            errorMessage = "No internet connection"
+            return
+        }
+
+        haptics.light()
         errorMessage = null
         lastSubmittedOtp = cleaned
         isPhoneLoading = true
@@ -247,7 +264,7 @@ fun AuthScreen(
                 context = context,
                 phoneNumberE164 = effectivePhone,
                 otpCode = cleaned,
-                fallbackDisplayName = nameInput
+                fallbackDisplayName = null
             )
             isPhoneLoading = false
             result.onSuccess {
@@ -256,26 +273,22 @@ fun AuthScreen(
                 }
             }.onFailure { err ->
                 val msg = err.message.orEmpty()
-                val friendly = when {
-                    msg.contains("Incorrect code", ignoreCase = true) ||
-                    msg.contains("wrong code", ignoreCase = true) ||
-                    msg.contains("doesn't match", ignoreCase = true) ||
-                    msg.contains("not match", ignoreCase = true) ->
-                        "Incorrect code. Try again."
-
+                val isNetworkIssue = !isNetworkOnline(context) ||
                     msg.contains("reach the server", ignoreCase = true) ||
                     err is java.io.IOException ||
-                    err is java.net.SocketTimeoutException ->
-                        "Can't reach the server."
+                    err is java.net.SocketTimeoutException ||
+                    err is java.net.UnknownHostException
 
-                    msg.equals("Sign-in failed, please retry.", ignoreCase = true) ||
-                    err is com.google.firebase.auth.FirebaseAuthException ||
-                    err.cause is com.google.firebase.auth.FirebaseAuthException -> {
-                        android.util.Log.e("AuthScreen", "Firebase failure during verification: ${err.message}", err)
-                        "Sign-in failed, please retry."
-                    }
-
-                    else -> msg.ifBlank { "Sign-in failed, please retry." }
+                val friendly = when {
+                    isNetworkIssue -> "No internet connection"
+                    msg.contains("Incorrect code", ignoreCase = true) ||
+                        msg.contains("wrong code", ignoreCase = true) ||
+                        msg.contains("doesn't match", ignoreCase = true) ||
+                        msg.contains("not match", ignoreCase = true) ||
+                        msg.contains("invalid", ignoreCase = true) ||
+                        msg.contains("expired", ignoreCase = true) ->
+                        "Incorrect code. Try again."
+                    else -> "Could not verify code. Try again."
                 }
                 errorMessage = friendly
                 lastSubmittedOtp = ""
@@ -286,85 +299,73 @@ fun AuthScreen(
         }
     }
 
-    // Demo login removed per security guidelines.
+    val isPhoneValid = remember(selectedCountry.iso, phoneInput) {
+        PhoneNumberHelper.isValidPhoneNumber(selectedCountry.iso, phoneInput)
+    }
+    val slideOffsetPx = remember(density) { with(density) { 30.dp.roundToPx() } }
 
-    val formattedCandidate = selectedCountry.formatE164(phoneInput)
-    val isPhoneValid = selectedCountry.isValidNationalNumber(phoneInput) &&
-        isValidE164PhoneNumber(formattedCandidate)
-    val isSignUpValid = nameInput.trim().length in 1..60 && isPhoneValid
-
-    LiquidGlassScreenHost(
-        modifier = modifier.fillMaxSize()
-    ) {
-        val reduceMotion = LocalReduceMotion.current
+    SharedTransitionLayout(modifier = modifier.fillMaxSize()) {
         AnimatedContent(
-            targetState = stage,
+            targetState = step,
             transitionSpec = {
                 if (reduceMotion) {
                     fadeIn(Motion.fastTween()) togetherWith fadeOut(Motion.fastTween())
                 } else {
                     val forward = targetState.ordinal > initialState.ordinal
                     (slideInHorizontally(
-                        animationSpec = tween(280, easing = FastOutSlowInEasing),
-                        initialOffsetX = { if (forward) (it * 0.22f).toInt() else -(it * 0.22f).toInt() }
-                    ) + fadeIn(tween(220))) togetherWith (slideOutHorizontally(
-                        animationSpec = tween(240, easing = FastOutSlowInEasing),
-                        targetOffsetX = { if (forward) -(it * 0.18f).toInt() else (it * 0.18f).toInt() }
-                    ) + fadeOut(tween(180)))
+                        animationSpec = tween(250, easing = FastOutSlowInEasing),
+                        initialOffsetX = { if (forward) slideOffsetPx else -slideOffsetPx }
+                    ) + fadeIn(tween(250, easing = FastOutSlowInEasing))) togetherWith (slideOutHorizontally(
+                        animationSpec = tween(250, easing = FastOutSlowInEasing),
+                        targetOffsetX = { if (forward) -slideOffsetPx else slideOffsetPx }
+                    ) + fadeOut(tween(250, easing = FastOutSlowInEasing)))
                 }
             },
-            label = "auth_screen_stage_transition"
-        ) { activeStage ->
-            when (activeStage) {
-                ModernAuthScreenStage.SIGN_IN -> {
-                    ModernSignInScreen(
+            label = "auth_flow_transition"
+        ) { activeStep ->
+            when (activeStep) {
+                AuthStep.HERO -> {
+                    AuthHeroScreen(
+                        onStartMessaging = {
+                            errorMessage = null
+                            currentStepName = AuthStep.PHONE.name
+                        },
+                        onOpenTerms = { legalSheetDoc = LegalDocumentType.TERMS },
+                        onOpenPrivacy = { legalSheetDoc = LegalDocumentType.PRIVACY },
+                        sharedTransitionScope = this@SharedTransitionLayout,
+                        animatedVisibilityScope = this@AnimatedContent
+                    )
+                }
+
+                AuthStep.PHONE -> {
+                    AuthPhoneScreen(
                         phoneInput = phoneInput,
                         onPhoneInputChange = {
                             phoneInput = it
                             errorMessage = null
                         },
                         selectedCountry = selectedCountry,
+                        onInternationalCountryDetected = { detectedCountry, nationalDigits ->
+                            selectedCountryIso = detectedCountry.iso
+                            phoneInput = nationalDigits
+                            errorMessage = null
+                        },
                         onCountryClick = { showCountryPicker = true },
                         isPhoneValid = isPhoneValid,
-                        isPhoneLoading = isPhoneLoading,
-                        isServerWakingUp = isServerWakingUp,
+                        isLoading = isPhoneLoading,
                         errorMessage = errorMessage,
                         onContinue = { requestOtp(isResend = false) },
-                        onNavigateSignUp = {
+                        onBack = {
                             errorMessage = null
-                            currentStage = ModernAuthScreenStage.SIGN_UP.name
-                        }
+                            currentStepName = AuthStep.HERO.name
+                        },
+                        sharedTransitionScope = this@SharedTransitionLayout,
+                        animatedVisibilityScope = this@AnimatedContent
                     )
                 }
 
-                ModernAuthScreenStage.SIGN_UP -> {
-                    ModernSignUpScreen(
-                        nameInput = nameInput,
-                        onNameInputChange = {
-                            nameInput = it
-                            errorMessage = null
-                        },
-                        phoneInput = phoneInput,
-                        onPhoneInputChange = {
-                            phoneInput = it
-                            errorMessage = null
-                        },
-                        selectedCountry = selectedCountry,
-                        onCountryClick = { showCountryPicker = true },
-                        isSignUpValid = isSignUpValid,
-                        isPhoneLoading = isPhoneLoading,
-                        isServerWakingUp = isServerWakingUp,
-                        errorMessage = errorMessage,
-                        onContinue = { requestOtp(isResend = false) },
-                        onNavigateSignIn = {
-                            errorMessage = null
-                            currentStage = ModernAuthScreenStage.SIGN_IN.name
-                        }
-                    )
-                }
-
-                ModernAuthScreenStage.VERIFY_OTP -> {
-                    ModernVerifyOtpScreen(
+                AuthStep.CODE -> {
+                    AuthCodeScreen(
                         submittedPhoneE164 = submittedPhoneE164,
                         otpCode = otpCode,
                         onOtpCodeChange = { updated ->
@@ -383,729 +384,718 @@ fun AuthScreen(
                         },
                         otpAnimationController = otpAnimationController,
                         resendSecondsRemaining = resendSecondsRemaining,
-                        isPhoneLoading = isPhoneLoading,
-                        isServerWakingUp = isServerWakingUp,
+                        isLoading = isPhoneLoading,
                         errorMessage = errorMessage,
-                        onChangeNumber = {
+                        onBack = {
                             errorMessage = null
                             otpCode = ""
                             lastSubmittedOtp = ""
                             otpAnimationController.reset()
-                            currentStage = ModernAuthScreenStage.SIGN_IN.name
+                            currentStepName = AuthStep.PHONE.name
                         },
-                        onResend = { requestOtp(isResend = true) }
+                        onWrongNumber = {
+                            errorMessage = null
+                            otpCode = ""
+                            lastSubmittedOtp = ""
+                            otpAnimationController.reset()
+                            currentStepName = AuthStep.PHONE.name
+                        },
+                        onResend = { requestOtp(isResend = true) },
+                        sharedTransitionScope = this@SharedTransitionLayout,
+                        animatedVisibilityScope = this@AnimatedContent
                     )
                 }
             }
         }
+    }
 
-        if (showCountryPicker) {
-            ModernCountryPickerDialog(
-                selectedCountry = selectedCountry,
-                onSelect = { country ->
-                    selectedCountryIso = country.iso
-                    showCountryPicker = false
-                },
-                onDismiss = { showCountryPicker = false }
-            )
-        }
+    if (showCountryPicker) {
+        AuthCountryPickerSheet(
+            selectedCountry = selectedCountry,
+            onSelect = { country ->
+                selectedCountryIso = country.iso
+                errorMessage = null
+                showCountryPicker = false
+            },
+            onDismiss = { showCountryPicker = false }
+        )
+    }
+
+    legalSheetDoc?.let { doc ->
+        AuthLegalSheet(
+            documentType = doc,
+            onDismiss = { legalSheetDoc = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun Modifier.sharedAuthBrandMark(
+    sharedTransitionScope: SharedTransitionScope?,
+    animatedVisibilityScope: AnimatedVisibilityScope?,
+    reduceMotion: Boolean
+): Modifier {
+    if (reduceMotion || sharedTransitionScope == null || animatedVisibilityScope == null) {
+        return this
+    }
+    return with(sharedTransitionScope) {
+        this@sharedAuthBrandMark.sharedElement(
+            state = rememberSharedContentState(key = "auth_brand_mark"),
+            animatedVisibilityScope = animatedVisibilityScope,
+            boundsTransform = { _, _ -> tween(durationMillis = 300, easing = FastOutSlowInEasing) }
+        )
     }
 }
 
 /**
- * 1. Sign In Screen — Centered floating Liquid Glass card over animated mesh gradient.
+ * 1. Hero Screen — Full-bleed dark background, no card, no border, no glow.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun ModernSignInScreen(
-    phoneInput: String,
-    onPhoneInputChange: (String) -> Unit,
-    selectedCountry: CountryDialCode,
-    onCountryClick: () -> Unit,
-    isPhoneValid: Boolean,
-    isPhoneLoading: Boolean,
-    isServerWakingUp: Boolean,
-    errorMessage: String?,
-    onContinue: () -> Unit,
-    onNavigateSignUp: () -> Unit,
-    modifier: Modifier = Modifier
+fun AuthHeroScreen(
+    onStartMessaging: () -> Unit,
+    onOpenTerms: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    modifier: Modifier = Modifier,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val tokens = LocalGlassTokens.current
-    val haptics = rememberMotionHaptics()
-    val reducedMotion = LocalReduceMotion.current
+    val reduceMotion = LocalReduceMotion.current
+    val isPreview = LocalInspectionMode.current
+    val view = LocalView.current
 
-    val animProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (!reducedMotion) {
-            animProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-            )
+    // Keep system bar icons light while full-bleed dark Hero is shown
+    if (!view.isInEditMode) {
+        val originalIsDark = tokens.isDark
+        DisposableEffect(view, originalIsDark) {
+            val window = (view.context as? Activity)?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+            onDispose {
+                controller?.isAppearanceLightStatusBars = !originalIsDark
+                controller?.isAppearanceLightNavigationBars = !originalIsDark
+            }
         }
     }
 
-    Box(
+    val runIntro = !reduceMotion && !isPreview && !AuthLaunchState.heroIntroCompleted
+    val markDrawProgress = remember(runIntro) { Animatable(if (runIntro) 0f else 1f) }
+    val nameAlphaProgress = remember(runIntro) { Animatable(if (runIntro) 0f else 1f) }
+    val buttonSlideProgress = remember(runIntro) { Animatable(if (runIntro) 0f else 1f) }
+
+    LaunchedEffect(runIntro) {
+        if (runIntro) {
+            markDrawProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
+            )
+            nameAlphaProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+            )
+            buttonSlideProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+            )
+            AuthLaunchState.heroIntroCompleted = true
+        }
+    }
+
+    val legalText = remember(tokens.accentBlue, onOpenTerms, onOpenPrivacy) {
+        val linkStyle = TextLinkStyles(
+            style = SpanStyle(
+                color = tokens.accentBlue,
+                fontWeight = FontWeight.Medium,
+                textDecoration = TextDecoration.Underline
+            )
+        )
+        buildAnnotatedString {
+            append("By continuing you accept our ")
+            withLink(
+                LinkAnnotation.Clickable(
+                    tag = "terms",
+                    styles = linkStyle,
+                    linkInteractionListener = { onOpenTerms() }
+                )
+            ) {
+                append("Terms")
+            }
+            append(" and ")
+            withLink(
+                LinkAnnotation.Clickable(
+                    tag = "privacy",
+                    styles = linkStyle,
+                    linkInteractionListener = { onOpenPrivacy() }
+                )
+            ) {
+                append("Privacy Policy")
+            }
+        }
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .background(HeroBackground)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
-        contentAlignment = Alignment.Center
     ) {
-        GlassSurface(
+        val minHeight = maxHeight
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 440.dp)
-                .graphicsLayer {
-                    val p = animProgress.value
-                    alpha = p
-                    translationY = (1f - p) * 12.dp.toPx()
-                },
-            shape = RoundedCornerShape(24.dp),
-            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 26.dp)
+                .heightIn(min = minHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Spacer(modifier = Modifier.weight(0.95f))
+
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.widthIn(max = 420.dp)
             ) {
-                UniversLogoHeader(
-                    title = "Welcome back",
-                    subtitle = "Enter your phone number to sign in to your account."
+                BrandMark(
+                    size = 140.dp,
+                    animateDrawIntro = false,
+                    enableIdleFloat = markDrawProgress.value >= 0.99f,
+                    drawProgressOverride = markDrawProgress.value,
+                    contentDescription = stringResource(R.string.app_name),
+                    modifier = Modifier.sharedAuthBrandMark(
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        reduceMotion = reduceMotion
+                    )
                 )
 
-                Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(28.dp))
 
-                UniversPhoneField(
-                    phoneInput = phoneInput,
-                    onPhoneInputChange = onPhoneInputChange,
-                    selectedCountry = selectedCountry,
-                    onCountryClick = onCountryClick,
-                    enabled = !isPhoneLoading
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.graphicsLayer {
+                        val p = nameAlphaProgress.value
+                        alpha = p
+                        translationY = (1f - p) * 12.dp.toPx()
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HeroPrimaryText,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        text = "Simple, private messaging.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = HeroSecondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1.25f))
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 440.dp)
+                    .graphicsLayer {
+                        val p = buttonSlideProgress.value
+                        alpha = p
+                        translationY = (1f - p) * 24.dp.toPx()
+                    }
+            ) {
+                AuthContinueButton(
+                    text = "Start messaging",
+                    onClick = onStartMessaging,
+                    enabled = true,
+                    isLoading = false,
+                    forceDarkSurfaceContrast = true,
+                    testTag = "hero_start_messaging_button"
                 )
 
-                // Reserved space for inline error so layout does not shift
-                Box(
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = legalText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = HeroSecondaryText,
+                        textAlign = TextAlign.Center
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 24.dp)
-                        .padding(top = 6.dp, start = 4.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (errorMessage != null) {
-                        Text(
-                            text = errorMessage,
-                            color = tokens.errorRed,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-
-                if (isServerWakingUp) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp, start = 4.dp)
-                    ) {
-                        GlassLoadingRing(size = 15.dp, ringColor = tokens.accentCyan, strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Waking up the server, this can take up to a minute...",
-                            color = tokens.textSecondary,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                UniversPrimaryButton(
-                    text = "Continue",
-                    onClick = onContinue,
-                    enabled = isPhoneValid && !isPhoneLoading,
-                    isLoading = isPhoneLoading,
-                    testTag = "sign_in_continue_button"
+                        .padding(horizontal = 8.dp)
+                        .testTag("hero_legal_caption")
                 )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "New here? ",
-                        color = tokens.textSecondary,
-                        fontSize = 14.sp
-                    )
-                    Text(
-                        text = "Create account",
-                        color = tokens.accentCyan,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                haptics.light()
-                                onNavigateSignUp()
-                            }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .testTag("nav_to_sign_up_button")
-                    )
-                }
             }
         }
     }
 }
 
 /**
- * 2. Sign Up Screen — Clean card with name & phone fields.
+ * 2. Phone Screen — Country selector + auto-formatted phone input + Continue above keyboard.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun ModernSignUpScreen(
-    nameInput: String,
-    onNameInputChange: (String) -> Unit,
+fun AuthPhoneScreen(
     phoneInput: String,
     onPhoneInputChange: (String) -> Unit,
     selectedCountry: CountryDialCode,
+    onInternationalCountryDetected: (CountryDialCode, String) -> Unit,
     onCountryClick: () -> Unit,
-    isSignUpValid: Boolean,
-    isPhoneLoading: Boolean,
-    isServerWakingUp: Boolean,
+    isPhoneValid: Boolean,
+    isLoading: Boolean,
     errorMessage: String?,
     onContinue: () -> Unit,
-    onNavigateSignIn: () -> Unit,
-    modifier: Modifier = Modifier
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val tokens = LocalGlassTokens.current
-    val haptics = rememberMotionHaptics()
-    val reducedMotion = LocalReduceMotion.current
+    val reduceMotion = LocalReduceMotion.current
+    val isPreview = LocalInspectionMode.current
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
 
-    val animProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
     LaunchedEffect(Unit) {
-        if (!reducedMotion) {
-            animProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-            )
+        if (!isPreview) {
+            delay(260L)
+            runCatching {
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            }
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
+            .background(tokens.canvasBase)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
-        contentAlignment = Alignment.Center
     ) {
-        GlassSurface(
+        AuthStepTopBar(
+            onBack = onBack,
+            backEnabled = !isLoading,
+            backContentDescription = "Back",
+            brandMarkModifier = Modifier.sharedAuthBrandMark(
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                reduceMotion = reduceMotion
+            )
+        )
+
+        Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .widthIn(max = 440.dp)
-                .graphicsLayer {
-                    val p = animProgress.value
-                    alpha = p
-                    translationY = (1f - p) * 12.dp.toPx()
-                },
-            shape = RoundedCornerShape(24.dp),
-            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 26.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 440.dp)
             ) {
-                UniversLogoHeader(
-                    title = "Create your account",
-                    subtitle = "Enter your name and phone number to get started."
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "Your phone number",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                UniversInputField(
-                    value = nameInput,
-                    onValueChange = onNameInputChange,
-                    placeholder = "Full name",
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = tokens.textSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Next
-                    ),
-                    enabled = !isPhoneLoading,
-                    testTag = "sign_up_name_input"
+                Text(
+                    text = "We will send a 6-digit code to your WhatsApp",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tokens.textSecondary
+                )
+
+                Spacer(modifier = Modifier.height(28.dp))
+
+                AuthCountryRow(
+                    selectedCountry = selectedCountry,
+                    onClick = onCountryClick,
+                    enabled = !isLoading
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                UniversPhoneField(
+                AuthPhoneNumberField(
                     phoneInput = phoneInput,
                     onPhoneInputChange = onPhoneInputChange,
                     selectedCountry = selectedCountry,
-                    onCountryClick = onCountryClick,
-                    enabled = !isPhoneLoading,
-                    testTag = "sign_up_phone_input"
+                    onInternationalCountryDetected = onInternationalCountryDetected,
+                    onSubmit = {
+                        if (isPhoneValid && !isLoading) onContinue()
+                    },
+                    focusRequester = focusRequester,
+                    enabled = !isLoading,
+                    isError = errorMessage != null
                 )
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 24.dp)
-                        .padding(top = 6.dp, start = 4.dp),
+                        .heightIn(min = 28.dp)
+                        .padding(top = 10.dp, start = 4.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (errorMessage != null) {
                         Text(
                             text = errorMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
                             color = tokens.errorRed,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium
+                            modifier = Modifier.testTag("phone_error_text")
                         )
                     }
-                }
-
-                if (isServerWakingUp) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp, start = 4.dp)
-                    ) {
-                        GlassLoadingRing(size = 15.dp, ringColor = tokens.accentCyan, strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Waking up the server, this can take up to a minute...",
-                            color = tokens.textSecondary,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                UniversPrimaryButton(
-                    text = "Continue",
-                    onClick = onContinue,
-                    enabled = isSignUpValid && !isPhoneLoading,
-                    isLoading = isPhoneLoading,
-                    testTag = "sign_up_continue_button"
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Already have an account? ",
-                        color = tokens.textSecondary,
-                        fontSize = 14.sp
-                    )
-                    Text(
-                        text = "Sign in",
-                        color = tokens.accentCyan,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                haptics.light()
-                                onNavigateSignIn()
-                            }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .testTag("nav_to_sign_in_button")
-                    )
                 }
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AuthContinueButton(
+                text = "Continue",
+                onClick = onContinue,
+                enabled = isPhoneValid && !isLoading,
+                isLoading = isLoading,
+                modifier = Modifier.widthIn(max = 440.dp),
+                testTag = "phone_continue_button"
+            )
         }
     }
 }
 
 /**
- * 3. Verify OTP Screen — Crisp card, 6 symmetric OTP cells, clean states.
+ * 3. Code Screen — 6 boxes (48x56dp), 0:30 resend countdown, "Wrong number?",
+ * "Did not get the code?" bottom sheet, 250ms 3-shake on wrong code, 30ms green wave on success.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun ModernVerifyOtpScreen(
+fun AuthCodeScreen(
     submittedPhoneE164: String,
     otpCode: String,
     onOtpCodeChange: (String) -> Unit,
     otpAnimationController: TossOtpAnimationController,
     resendSecondsRemaining: Int,
-    isPhoneLoading: Boolean,
-    isServerWakingUp: Boolean,
+    isLoading: Boolean,
     errorMessage: String?,
-    onChangeNumber: () -> Unit,
+    onBack: () -> Unit,
+    onWrongNumber: () -> Unit,
     onResend: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val tokens = LocalGlassTokens.current
+    val reduceMotion = LocalReduceMotion.current
+    val isPreview = LocalInspectionMode.current
     val haptics = rememberMotionHaptics()
-    val reducedMotion = LocalReduceMotion.current
-    var showEncryptedHelpDialog by remember { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var showHelpSheet by rememberSaveable { mutableStateOf(false) }
 
-    val animProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val formattedPhone = remember(submittedPhoneE164) {
+        PhoneNumberHelper.formatInternationalDisplay(submittedPhoneE164)
+    }
+
     LaunchedEffect(Unit) {
-        if (!reducedMotion) {
-            animProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-            )
+        if (!isPreview) {
+            delay(260L)
+            runCatching {
+                otpAnimationController.focusRequester.requestFocus()
+                keyboardController?.show()
+            }
         }
     }
 
-    Box(
+    val isEntering = otpAnimationController.state == OtpVerificationState.Entering && !isLoading
+
+    Column(
         modifier = modifier
             .fillMaxSize()
+            .background(tokens.canvasBase)
             .graphicsLayer {
                 alpha = otpAnimationController.crossFadeOutAlpha.value
             }
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
-        contentAlignment = Alignment.Center
     ) {
-        GlassSurface(
+        AuthStepTopBar(
+            onBack = onBack,
+            backEnabled = isEntering,
+            backContentDescription = "Back",
+            brandMarkModifier = Modifier.sharedAuthBrandMark(
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                reduceMotion = reduceMotion
+            )
+        )
+
+        Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .widthIn(max = 440.dp)
-                .graphicsLayer {
-                    val p = animProgress.value
-                    alpha = p
-                    translationY = (1f - p) * 12.dp.toPx()
-                },
-            shape = RoundedCornerShape(24.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 440.dp)
             ) {
-                UniversLogoHeader(
-                    title = "Enter the code",
-                    subtitle = "We sent a 6-digit code to WhatsApp $submittedPhoneE164",
-                    onBack = onChangeNumber
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Change number",
-                    color = tokens.accentCyan,
-                    fontSize = 14.sp,
+                    text = "Enter the code",
+                    style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
-                            haptics.light()
-                            onChangeNumber()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                        .testTag("change_number_button")
+                    color = tokens.textPrimary
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // Six glass boxes with active pulse, spring digit pop, ripple wave, red shake & sequential green success
+                Text(
+                    text = "We sent it to WhatsApp $formattedPhone",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tokens.textSecondary
+                )
+
+                TextButton(
+                    onClick = {
+                        haptics.light()
+                        onWrongNumber()
+                    },
+                    enabled = isEntering,
+                    modifier = Modifier.testTag("wrong_number_button")
+                ) {
+                    Text(
+                        text = "Wrong number?",
+                        color = tokens.accentBlue,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
                 UniversOtpBoxes(
                     code = otpCode,
                     onCodeChange = onOtpCodeChange,
                     controller = otpAnimationController,
-                    isPhoneLoading = isPhoneLoading,
+                    isPhoneLoading = isLoading,
                     errorMessage = errorMessage
                 )
 
-                // Reserved space for inline error
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 28.dp)
-                        .padding(top = 8.dp),
+                        .padding(top = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (errorMessage != null) {
                         Text(
                             text = errorMessage,
-                            color = tokens.errorRed,
-                            fontSize = 14.sp,
+                            style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center
+                            color = tokens.errorRed,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("otp_error_text")
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                // Small glass loading ring during verification OR verified pill OR resend countdown
-                Box(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    when {
-                        otpAnimationController.state == OtpVerificationState.Done ||
-                            otpAnimationController.state == OtpVerificationState.Checkmark -> {
-                            GlassSurface(
-                                shape = CircleShape,
-                                tintColor = tokens.successGreen,
-                                tintAlpha = 0.22f,
-                                highlighted = true,
-                                highlightColor = tokens.successGreen,
-                                enableBlur = false,
-                                shadowElevation = 6.dp,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = otpAnimationController.successLabelAlpha.value.coerceAtLeast(0.4f)
-                                }
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = "Verified",
-                                        tint = tokens.successGreen,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Verified",
-                                        color = tokens.textPrimary,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-
-                        isPhoneLoading || otpAnimationController.state == OtpVerificationState.Verifying -> {
-                            GlassSurface(
-                                shape = CircleShape,
-                                enableBlur = false,
-                                shadowElevation = 4.dp,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    GlassLoadingRing(
-                                        size = 18.dp,
-                                        ringColor = tokens.accentCyan,
-                                        strokeWidth = 2.2.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "Verifying code...",
-                                        color = tokens.textPrimary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-                        }
-
-                        resendSecondsRemaining > 0 -> {
-                            Text(
-                                text = "Resend code in ${formatCountdown(resendSecondsRemaining)}",
-                                color = tokens.textSecondary,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-
-                        else -> {
+                    if (resendSecondsRemaining > 0) {
+                        Text(
+                            text = "Resend code in ${formatCountdown(resendSecondsRemaining)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.textSecondary,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    } else {
+                        TextButton(
+                            onClick = {
+                                haptics.light()
+                                onResend()
+                            },
+                            enabled = isEntering,
+                            modifier = Modifier.testTag("resend_otp_button")
+                        ) {
                             Text(
                                 text = "Resend code",
-                                color = tokens.accentCyan,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
-                                        haptics.light()
-                                        onResend()
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    .testTag("resend_otp_button")
+                                color = tokens.accentBlue,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
-                }
 
-                if (isServerWakingUp) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        GlassLoadingRing(size = 14.dp, ringColor = tokens.accentCyan, strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Waking up the server, this can take up to a minute...",
-                            color = tokens.textSecondary,
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "WhatsApp message delayed or encrypted?",
-                    color = tokens.textSecondary.copy(alpha = 0.82f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(enabled = !isPhoneLoading && otpAnimationController.state == OtpVerificationState.Entering) {
+                    TextButton(
+                        onClick = {
                             haptics.light()
-                            showEncryptedHelpDialog = true
-                        }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-
-
-            }
-        }
-
-        if (showEncryptedHelpDialog) {
-            androidx.compose.ui.window.Dialog(
-                onDismissRequest = { showEncryptedHelpDialog = false }
-            ) {
-                GlassSurface(
-                    shape = RoundedCornerShape(26.dp),
-                    blurRadius = 24.dp,
-                    shadowElevation = 24.dp,
-                    contentPadding = PaddingValues(22.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 380.dp)
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth()
+                            showHelpSheet = true
+                        },
+                        enabled = isEntering,
+                        modifier = Modifier.testTag("otp_help_button")
                     ) {
                         Text(
-                            text = "WhatsApp Message Waiting?",
-                            color = tokens.textPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "If WhatsApp shows 'Waiting for this message. This may take a while', WhatsApp encryption keys are syncing with the bot.\n\n• Tap 'Resend code' once the timer finishes to request a fresh code.",
+                            text = "Did not get the code?",
                             color = tokens.textSecondary,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            textAlign = TextAlign.Start
+                            fontWeight = FontWeight.Medium
                         )
-                        Spacer(modifier = Modifier.height(20.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(
-                                onClick = { showEncryptedHelpDialog = false }
-                            ) {
-                                Text("Close", color = tokens.accentCyan, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
                     }
                 }
             }
         }
     }
+
+    if (showHelpSheet) {
+        AuthOtpHelpSheet(
+            formattedPhone = formattedPhone.ifBlank { submittedPhoneE164 },
+            onDismiss = { showHelpSheet = false }
+        )
+    }
 }
 
 // ==========================================
-// PREVIEWS FOR SIGN IN, SIGN UP & VERIFY OTP
+// PREVIEWS FOR EVERY STEP IN DARK AND LIGHT
 // ==========================================
 
-@Preview(name = "Sign In - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Preview(name = "Hero - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
 @Composable
-fun PreviewSignInDark() {
-    com.example.ui.theme.PulseChatTheme(darkTheme = true) {
-        ModernSignInScreen(
-            phoneInput = "97601 50227",
+fun PreviewAuthHeroDark() {
+    PulseChatTheme(darkTheme = true) {
+        AuthHeroScreen(
+            onStartMessaging = {},
+            onOpenTerms = {},
+            onOpenPrivacy = {}
+        )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Preview(name = "Hero - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
+@Composable
+fun PreviewAuthHeroLight() {
+    PulseChatTheme(darkTheme = false) {
+        AuthHeroScreen(
+            onStartMessaging = {},
+            onOpenTerms = {},
+            onOpenPrivacy = {}
+        )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Preview(name = "Phone - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Composable
+fun PreviewAuthPhoneDark() {
+    PulseChatTheme(darkTheme = true) {
+        AuthPhoneScreen(
+            phoneInput = "9876543210",
             onPhoneInputChange = {},
             selectedCountry = CountryDialCode("IN", "India", "+91", 10, 10, "98765 43210", "^[6-9]"),
+            onInternationalCountryDetected = { _, _ -> },
             onCountryClick = {},
             isPhoneValid = true,
-            isPhoneLoading = false,
-            isServerWakingUp = false,
+            isLoading = false,
             errorMessage = null,
             onContinue = {},
-            onNavigateSignUp = {}
+            onBack = {}
         )
     }
 }
 
-@Preview(name = "Sign In - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Preview(name = "Phone - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
 @Composable
-fun PreviewSignInLight() {
-    com.example.ui.theme.PulseChatTheme(darkTheme = false) {
-        ModernSignInScreen(
-            phoneInput = "97601 50227",
+fun PreviewAuthPhoneLight() {
+    PulseChatTheme(darkTheme = false) {
+        AuthPhoneScreen(
+            phoneInput = "9876543210",
             onPhoneInputChange = {},
             selectedCountry = CountryDialCode("IN", "India", "+91", 10, 10, "98765 43210", "^[6-9]"),
+            onInternationalCountryDetected = { _, _ -> },
             onCountryClick = {},
             isPhoneValid = true,
-            isPhoneLoading = false,
-            isServerWakingUp = false,
+            isLoading = false,
             errorMessage = null,
             onContinue = {},
-            onNavigateSignUp = {}
+            onBack = {}
         )
     }
 }
 
-@Preview(name = "Sign Up - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Preview(name = "Code - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
 @Composable
-fun PreviewSignUpDark() {
-    com.example.ui.theme.PulseChatTheme(darkTheme = true) {
-        ModernSignUpScreen(
-            nameInput = "Alex Vance",
-            onNameInputChange = {},
-            phoneInput = "97601 50227",
-            onPhoneInputChange = {},
-            selectedCountry = CountryDialCode("IN", "India", "+91", 10, 10, "98765 43210", "^[6-9]"),
-            onCountryClick = {},
-            isSignUpValid = true,
-            isPhoneLoading = false,
-            isServerWakingUp = false,
-            errorMessage = null,
-            onContinue = {},
-            onNavigateSignIn = {}
-        )
-    }
-}
-
-@Preview(name = "Verify OTP - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
-@Composable
-fun PreviewVerifyOtpLight() {
-    com.example.ui.theme.PulseChatTheme(darkTheme = false) {
+fun PreviewAuthCodeDark() {
+    PulseChatTheme(darkTheme = true) {
         val controller = rememberTossOtpAnimationController()
-        ModernVerifyOtpScreen(
-            submittedPhoneE164 = "+91 97601 50227",
-            otpCode = "942",
+        AuthCodeScreen(
+            submittedPhoneE164 = "+919876543210",
+            otpCode = "482",
             onOtpCodeChange = {},
             otpAnimationController = controller,
-            resendSecondsRemaining = 39,
-            isPhoneLoading = false,
-            isServerWakingUp = false,
+            resendSecondsRemaining = 30,
+            isLoading = false,
             errorMessage = null,
-            onChangeNumber = {},
+            onBack = {},
+            onWrongNumber = {},
+            onResend = {}
+        )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Preview(name = "Code - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
+@Composable
+fun PreviewAuthCodeLight() {
+    PulseChatTheme(darkTheme = false) {
+        val controller = rememberTossOtpAnimationController()
+        AuthCodeScreen(
+            submittedPhoneE164 = "+919876543210",
+            otpCode = "482",
+            onOtpCodeChange = {},
+            otpAnimationController = controller,
+            resendSecondsRemaining = 30,
+            isLoading = false,
+            errorMessage = null,
+            onBack = {},
+            onWrongNumber = {},
             onResend = {}
         )
     }

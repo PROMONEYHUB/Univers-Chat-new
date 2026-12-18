@@ -46,6 +46,9 @@ haze = "1.6.10"
 profileinstaller = "1.4.1"
 metricsPerformance = "1.0.0-beta01"
 browser = "1.8.0"
+mlkitBarcodeScanning = "17.3.0"
+zxingCore = "3.5.4"
+libphonenumber = "8.13.55"
 
 
 [libraries]
@@ -109,6 +112,9 @@ stream-webrtc-android = { group = "io.getstream", name = "stream-webrtc-android"
 lottie-compose = { group = "com.airbnb.android", name = "lottie-compose", version.ref = "lottieCompose" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 androidx-metrics-performance = { group = "androidx.metrics", name = "metrics-performance", version.ref = "metricsPerformance" }
+mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcodeScanning" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
+libphonenumber = { group = "com.googlecode.libphonenumber", name = "libphonenumber", version.ref = "libphonenumber" }
 
 
 [plugins]

@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,13 +15,13 @@ import com.example.data.model.Conversation
 import com.example.data.model.PrivateUser
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.ui.auth.AuthCodeScreen
+import com.example.ui.auth.AuthHeroScreen
+import com.example.ui.auth.AuthPhoneScreen
 import com.example.ui.auth.CountryDialCode
-import com.example.ui.auth.ModernCountryPickerDialog
-import com.example.ui.auth.ModernSignInScreen
-import com.example.ui.auth.ModernSignUpScreen
-import com.example.ui.auth.ModernVerifyOtpScreen
 import com.example.ui.auth.rememberTossOtpAnimationController
 import com.example.ui.components.LocalReduceMotion
+import com.example.ui.screens.ProfileSetupScreen
 import com.example.ui.screens.CallHostOverlay
 import com.example.ui.screens.ChatsScreen
 import com.example.ui.screens.NotificationHealthCheckScreen
@@ -86,50 +87,49 @@ class MainActivityStartupTest {
         assertNotNull(controller.get())
     }
 
+    @OptIn(ExperimentalSharedTransitionApi::class)
     @Test
     fun authScreens_renderCleanlyAtXxxhdpi() {
         composeRule.setContent {
             AppTheme(darkTheme = true) {
                 CompositionLocalProvider(LocalReduceMotion provides false) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        ModernSignInScreen(
+                        AuthHeroScreen(
+                            onStartMessaging = {},
+                            onOpenTerms = {},
+                            onOpenPrivacy = {}
+                        )
+                        AuthPhoneScreen(
                             phoneInput = "9876543210",
                             onPhoneInputChange = {},
                             selectedCountry = CountryDialCode("IN", "India", "+91"),
+                            onInternationalCountryDetected = { _, _ -> },
                             onCountryClick = {},
                             isPhoneValid = true,
-                            isPhoneLoading = false,
-                            isServerWakingUp = false,
+                            isLoading = false,
                             errorMessage = null,
                             onContinue = {},
-                            onNavigateSignUp = {}
-                        )
-                        ModernSignUpScreen(
-                            nameInput = "Alice",
-                            onNameInputChange = {},
-                            phoneInput = "9876543210",
-                            onPhoneInputChange = {},
-                            selectedCountry = CountryDialCode("IN", "India", "+91"),
-                            onCountryClick = {},
-                            isSignUpValid = true,
-                            isPhoneLoading = false,
-                            isServerWakingUp = false,
-                            errorMessage = null,
-                            onContinue = {},
-                            onNavigateSignIn = {}
+                            onBack = {}
                         )
                         val ctrl = rememberTossOtpAnimationController()
-                        ModernVerifyOtpScreen(
+                        AuthCodeScreen(
                             submittedPhoneE164 = "+919876543210",
                             otpCode = "123456",
                             onOtpCodeChange = {},
                             otpAnimationController = ctrl,
-                            resendSecondsRemaining = 45,
-                            isPhoneLoading = false,
-                            isServerWakingUp = false,
+                            resendSecondsRemaining = 30,
+                            isLoading = false,
                             errorMessage = null,
-                            onChangeNumber = {},
+                            onBack = {},
+                            onWrongNumber = {},
                             onResend = {}
+                        )
+                        ProfileSetupScreen(
+                            isBusy = false,
+                            initialDisplayName = "Alice",
+                            initialHandle = "alice",
+                            onSubmitProfile = { _, _ -> },
+                            onSignOut = {}
                         )
                     }
                 }

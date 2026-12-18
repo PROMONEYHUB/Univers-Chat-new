@@ -54,5 +54,17 @@ class PhoneAuthValidationTest {
         assertEquals("+82", defaultCountryDialCode(Locale("ko", "KR")).dialCode)
         assertEquals("+91", defaultCountryDialCode(Locale("en", "ZZ")).dialCode)
     }
+
+    @Test
+    fun libPhoneNumberHelper_formatsAndValidates() {
+        assertEquals("98765 43210", PhoneNumberHelper.formatAsYouType("IN", "9876543210"))
+        assertTrue(PhoneNumberHelper.isValidPhoneNumber("IN", "9876543210"))
+        assertFalse(PhoneNumberHelper.isValidPhoneNumber("IN", "12345"))
+        assertEquals("+919876543210", PhoneNumberHelper.toE164("IN", "+91", "98765 43210"))
+        assertEquals("+91 98765 43210", PhoneNumberHelper.formatInternationalDisplay("+919876543210"))
+        assertTrue(PhoneNumberHelper.examplePhoneHint("US", "201 555 0123").isNotBlank())
+        assertEquals("IN", PhoneNumberHelper.resolveDefaultCountryDialCode(null, Locale("en", "ZZ")).iso)
+        assertEquals("US", PhoneNumberHelper.resolveDefaultCountryDialCode(null, Locale("en", "US")).iso)
+    }
 }
 

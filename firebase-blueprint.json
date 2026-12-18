@@ -33,6 +33,38 @@
           "type": "array",
           "description": "Bounded list (max 20) of Firebase Cloud Messaging device tokens for push notifications."
         },
+        "bioVisible": {
+          "type": "boolean",
+          "description": "Whether bio is visible to everyone (true) or nobody (false)."
+        },
+        "statusVisible": {
+          "type": "boolean",
+          "description": "Whether status is visible to everyone (true) or nobody (false)."
+        },
+        "birthdayVisible": {
+          "type": "boolean",
+          "description": "Whether birthday is visible to everyone (true) or nobody (false)."
+        },
+        "linksVisible": {
+          "type": "boolean",
+          "description": "Whether profile links are visible to everyone (true) or nobody (false)."
+        },
+        "hiddenBio": {
+          "type": "string",
+          "description": "Owner-only copy of bio when bioVisible is false."
+        },
+        "hiddenStatus": {
+          "type": "object",
+          "description": "Owner-only copy of status {emoji, text, expiresAt} when statusVisible is false."
+        },
+        "hiddenBirthday": {
+          "type": "object",
+          "description": "Owner-only copy of birthday {day, month, year?} when birthdayVisible is false."
+        },
+        "hiddenLinks": {
+          "type": "array",
+          "description": "Owner-only copy of up to 3 links [{label, url}] when linksVisible is false."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -48,7 +80,7 @@
     },
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Public social directory profile with no PII, discoverable by signed-in users when isDiscoverable is true.",
+      "description": "Public social directory profile with no PII, containing only fields visible to others.",
       "type": "object",
       "properties": {
         "userId": {
@@ -57,23 +89,48 @@
         },
         "displayName": {
           "type": "string",
-          "description": "Public display name shown in chats and people directory."
+          "description": "Public display name shown in chats and people directory (1-60 chars)."
         },
         "handle": {
           "type": "string",
-          "description": "Social handle (without PII) for quick discovery."
+          "description": "Unique lowercase handle (3-20 chars)."
         },
         "bio": {
           "type": "string",
-          "description": "Short personal bio."
+          "description": "Short personal bio (max 140 chars), removed when visibility is Nobody."
         },
         "photoUrl": {
           "type": "string",
-          "description": "Public avatar image URL or compressed base64 JPEG data URI (max 60,000 chars)."
+          "description": "Primary public avatar URL or compressed base64 JPEG data URI."
         },
         "statusVibe": {
           "type": "string",
-          "description": "Short current status note or vibe."
+          "description": "Legacy/fallback status string (max 60 chars)."
+        },
+        "statusEmoji": {
+          "type": "string",
+          "description": "Optional status emoji (removed when status visibility is Nobody)."
+        },
+        "statusText": {
+          "type": "string",
+          "description": "Optional status text up to 60 chars (removed when status visibility is Nobody)."
+        },
+        "statusExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional expiration timestamp for status; hidden everywhere once expired."
+        },
+        "birthday": {
+          "type": "object",
+          "description": "Optional birthday {day, month, year?} (removed when birthday visibility is Nobody)."
+        },
+        "links": {
+          "type": "array",
+          "description": "Up to 3 https-only profile links {label <= 24, url} (removed when links visibility is Nobody)."
+        },
+        "profileColor": {
+          "type": "string",
+          "description": "One of 12 fixed profile accent color IDs."
         },
         "isOnline": {
           "type": "boolean",
@@ -104,6 +161,34 @@
         }
       },
       "required": ["userId", "displayName", "handle", "isOnline", "isDiscoverable", "createdAt", "updatedAt"]
+    },
+    "UserAvatar": {
+      "title": "UserAvatar",
+      "description": "Up to 3 circular-cropped 256x256 JPEG quality-75 avatars (max 40KB) in users/{userId}/avatars/{avatarId}.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "dataUri": {
+          "type": "string",
+          "description": "Base64 JPEG data URI (max 40,000 chars)."
+        },
+        "orderIndex": {
+          "type": "integer",
+          "description": "Zero-based display order (0 is main photo)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "dataUri", "orderIndex", "createdAt", "updatedAt"]
     },
     "Conversation": {
       "title": "Conversation",
@@ -485,9 +570,13 @@
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Public user profile documents; get-only by signed-in users (no collection listing) and writable only by the owner."
     },
+    "/users/{userId}/avatars/{avatarId}": {
+      "schema": { "$ref": "#/entities/UserAvatar" },
+      "description": "Up to 3 user profile avatar documents (slot_0..slot_2, max 40KB JPEG dataUri each), readable by signed-in users and writable only by the owner."
+    },
     "/users/{userId}/private/settings": {
       "schema": { "$ref": "#/entities/PrivateUser" },
-      "description": "Owner-only private settings document containing email, contactHashes, fcmTokens, blockedUserIds, readReceiptsEnabled, and notificationsEnabled."
+      "description": "Owner-only private settings document containing email, contactHashes, fcmTokens, blockedUserIds, readReceiptsEnabled, notificationsEnabled, and hidden profile fields/visibility preferences."
     },
     "/chats/{chatId}": {
       "schema": { "$ref": "#/entities/Conversation" },

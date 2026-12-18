@@ -1,18 +1,8 @@
 package com.example.ui.screens
 
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,18 +35,13 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -68,12 +53,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,22 +69,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.EditProfileDraft
 import com.example.data.model.PrivateUser
+import com.example.data.model.UserAvatarDoc
 import com.example.data.model.UserProfile
-import com.example.data.model.UsernameAvailabilityState
 import com.example.data.model.UsernameCheckUiState
-import com.example.data.model.UsernameValidationResult
-import com.example.data.model.UsernameValidator
 import com.example.ui.components.GlassSurface
-import com.example.ui.components.ImageUtils
-import com.example.ui.components.Motion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.profile.EditProfileScreen
+import com.example.ui.profile.ProfilePreviewScreen
+import com.example.ui.profile.ProfileQrScannerScreen
+import com.example.ui.profile.ProfileQrScreen
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+
+private enum class SettingsSubscreen {
+    MAIN,
+    EDIT_PROFILE,
+    PROFILE_PREVIEW,
+    MY_QR,
+    SCAN_QR
+}
 
 @Composable
 fun ProfileScreen(
@@ -141,70 +130,128 @@ fun ProfileScreen(
     onToggleLinkPreviews: (Boolean) -> Unit = {},
     usernameCheckState: UsernameCheckUiState = UsernameCheckUiState(),
     onUsernameChange: (String) -> Unit = {},
+    currentUserAvatars: List<UserAvatarDoc> = emptyList(),
+    usernameCooldownDays: Int = 0,
+    onRefreshUsernameCooldown: () -> Unit = {},
+    onSaveEditedProfile: (
+        EditProfileDraft,
+        (success: Boolean, errorMessage: String?, queuedOffline: Boolean) -> Unit
+    ) -> Unit = { _, cb -> cb(true, null, false) },
+    onFetchPublicSnapshot: (
+        String,
+        (UserProfile?, List<UserAvatarDoc>, String?) -> Unit
+    ) -> Unit = { _, cb -> cb(userProfile, currentUserAvatars, null) },
+    onResolveHandleToUid: (String, (String?, String?) -> Unit) -> Unit = { _, cb -> cb(null, null) },
+    onOpenUserProfileById: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var activeSubscreen by rememberSaveable { mutableStateOf(SettingsSubscreen.MAIN) }
+
+    when (activeSubscreen) {
+        SettingsSubscreen.EDIT_PROFILE -> {
+            EditProfileScreen(
+                userProfile = userProfile,
+                privateUser = privateUser,
+                userAvatars = currentUserAvatars,
+                isBusy = isBusy,
+                usernameCheckState = usernameCheckState,
+                usernameCooldownDays = usernameCooldownDays,
+                onRefreshCooldown = onRefreshUsernameCooldown,
+                onUsernameChange = onUsernameChange,
+                onSaveProfile = onSaveEditedProfile,
+                onOpenPreview = { activeSubscreen = SettingsSubscreen.PROFILE_PREVIEW },
+                onOpenQr = { activeSubscreen = SettingsSubscreen.MY_QR },
+                onBack = { activeSubscreen = SettingsSubscreen.MAIN },
+                modifier = modifier
+            )
+            return
+        }
+
+        SettingsSubscreen.PROFILE_PREVIEW -> {
+            ProfilePreviewScreen(
+                currentUserId = userProfile?.userId.orEmpty(),
+                fallbackPublicProfile = userProfile,
+                fallbackPublicAvatars = currentUserAvatars,
+                onFetchPublicSnapshot = onFetchPublicSnapshot,
+                onBack = { activeSubscreen = SettingsSubscreen.EDIT_PROFILE },
+                modifier = modifier
+            )
+            return
+        }
+
+        SettingsSubscreen.MY_QR -> {
+            ProfileQrScreen(
+                userProfile = userProfile,
+                onOpenScanner = { activeSubscreen = SettingsSubscreen.SCAN_QR },
+                onBack = { activeSubscreen = SettingsSubscreen.EDIT_PROFILE },
+                modifier = modifier
+            )
+            return
+        }
+
+        SettingsSubscreen.SCAN_QR -> {
+            ProfileQrScannerScreen(
+                onResolveHandleToUid = onResolveHandleToUid,
+                onUserResolved = { resolvedUid ->
+                    if (resolvedUid == userProfile?.userId) {
+                        activeSubscreen = SettingsSubscreen.PROFILE_PREVIEW
+                    } else {
+                        activeSubscreen = SettingsSubscreen.MAIN
+                        onOpenUserProfileById(resolvedUid)
+                    }
+                },
+                onBack = { activeSubscreen = SettingsSubscreen.MY_QR },
+                modifier = modifier
+            )
+            return
+        }
+
+        SettingsSubscreen.MAIN -> Unit
+    }
+
     var displayName by remember(userProfile?.userId) { mutableStateOf(userProfile?.displayName.orEmpty()) }
     var handle by remember(userProfile?.userId) { mutableStateOf(userProfile?.handle.orEmpty()) }
-    var bio by remember(userProfile?.userId) { mutableStateOf(userProfile?.bio.orEmpty()) }
-    var statusText by remember(userProfile?.userId) { mutableStateOf(userProfile?.statusVibe.orEmpty()) }
     var isOnline by remember(userProfile?.userId) { mutableStateOf(userProfile?.isOnline ?: true) }
     var isDiscoverable by remember(userProfile?.userId) { mutableStateOf(userProfile?.isDiscoverable ?: true) }
-    var isEditProfileExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(userProfile) {
-        if (userProfile != null && !isEditProfileExpanded) {
+        if (userProfile != null) {
             displayName = userProfile.displayName.orEmpty()
             handle = userProfile.handle.orEmpty()
-            bio = userProfile.bio.orEmpty()
-            statusText = userProfile.statusVibe.orEmpty()
             isOnline = userProfile.isOnline ?: true
             isDiscoverable = userProfile.isDiscoverable ?: true
         }
     }
 
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val haptics = rememberIosHaptics()
     val clipboardManager = LocalClipboardManager.current
-
     var showBlockedDialog by remember { mutableStateOf(false) }
-    var showPhotoPreview by remember { mutableStateOf(false) }
-    var isEncodingPhoto by remember { mutableStateOf(false) }
 
-    val photoBusy = isUploadingPhoto || isEncodingPhoto
-    val currentPhotoUrl = userProfile?.photoUrl.orEmpty()
+    val mainAvatarUri = remember(currentUserAvatars, userProfile?.photoUrl) {
+        currentUserAvatars.minByOrNull { it.orderIndex ?: Int.MAX_VALUE }?.dataUri
+            ?.takeIf { it.isNotBlank() }
+            ?: userProfile?.photoUrl.orEmpty()
+    }
     val readReceipts = privateUser?.readReceiptsEnabled ?: true
     val notifications = privateUser?.notificationsEnabled ?: true
 
-    val avatarPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                isEncodingPhoto = true
-                val dataUri = withContext(Dispatchers.IO) {
-                    ImageUtils.encodeAvatarToDataUri(context, uri)
-                }
-                isEncodingPhoto = false
-                if (dataUri == null) {
-                    Toast.makeText(
-                        context,
-                        "Could not process the selected photo. Please try another image.",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    haptics.success()
-                    onUploadProfilePhoto(dataUri)
-                }
-            }
+    val summaryBio = remember(userProfile?.bio, privateUser?.bioVisible, privateUser?.hiddenBio) {
+        if (privateUser?.bioVisible == false) {
+            privateUser.hiddenBio.orEmpty().trim()
+        } else {
+            userProfile?.bio.orEmpty().trim()
         }
     }
-
-    val launchAvatarPicker = {
-        haptics.lightTap()
-        avatarPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
+    val summaryStatus = remember(userProfile, privateUser) {
+        if (privateUser?.statusVisible == false) {
+            val hs = privateUser.hiddenStatus
+            val emoji = hs?.emoji?.trim().orEmpty()
+            val text = hs?.text?.trim().orEmpty()
+            listOf(emoji, text).filter { it.isNotEmpty() }.joinToString(" ").ifBlank { null }
+        } else {
+            userProfile?.activeStatusDisplay()
+        }
     }
 
     val tokens = LocalGlassTokens.current
@@ -253,15 +300,30 @@ fun ProfileScreen(
                         color = tokens.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
+                    IconButton(
+                        onClick = {
+                            haptics.lightTap()
+                            activeSubscreen = SettingsSubscreen.MY_QR
+                        },
+                        modifier = Modifier.testTag("settings_qr_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCode2,
+                            contentDescription = "My QR code",
+                            tint = tokens.accentCyan
+                        )
+                    }
                     TextButton(
                         onClick = {
                             haptics.lightTap()
-                            isEditProfileExpanded = !isEditProfileExpanded
+                            activeSubscreen = SettingsSubscreen.EDIT_PROFILE
                         },
-                        modifier = Modifier.testTag("toggle_edit_profile_button")
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("toggle_edit_profile_button")
                     ) {
                         Text(
-                            text = if (isEditProfileExpanded) "Done" else "Edit",
+                            text = "Edit",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = tokens.accentCyan
@@ -290,321 +352,81 @@ fun ProfileScreen(
                 pressScale = 0.98f,
                 onClick = {
                     haptics.lightTap()
-                    isEditProfileExpanded = !isEditProfileExpanded
+                    activeSubscreen = SettingsSubscreen.EDIT_PROFILE
                 },
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
+                    .testTag("settings_profile_card")
             ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(72.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(66.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = !photoBusy) {
-                                if (currentPhotoUrl.isNotBlank()) {
-                                    haptics.lightTap()
-                                    showPhotoPreview = true
-                                } else {
-                                    launchAvatarPicker()
-                                }
-                            }
-                            .testTag("profile_avatar_preview")
                     ) {
                         UserAvatar(
                             name = displayName.ifBlank { userProfile?.displayName ?: "You" },
-                            photoUrl = currentPhotoUrl,
+                            photoUrl = mainAvatarUri,
                             size = 66.dp,
                             showPresence = false,
                             isOnline = isOnline,
                             showGlassRing = true
                         )
-                        if (photoBusy) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.48f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    color = Color.White,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = !photoBusy) { launchAvatarPicker() }
-                            .testTag("upload_profile_photo_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(tokens.accentBlue)
-                                .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CameraAlt,
-                                contentDescription = stringResource(R.string.upload_profile_photo),
-                                tint = Color.White,
-                                modifier = Modifier.size(13.dp)
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayName.ifBlank { "Member" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (handle.isNotBlank()) {
+                            Text(
+                                text = "@$handle",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.accentCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (!summaryStatus.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = summaryStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textPrimary.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else if (summaryBio.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = summaryBio,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayName.ifBlank { "Member" },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Edit profile",
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
-                    if (handle.isNotBlank()) {
-                        Text(
-                            text = "@$handle",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.accentCyan,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (bio.trim().isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = bio.trim(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = tokens.textSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            }
-
-            // Collapsible Edit Profile Form inside a GlassSurface card
-            AnimatedVisibility(
-                visible = isEditProfileExpanded,
-                enter = fadeIn(Motion.fastTween()) + expandVertically(animationSpec = Motion.defaultSpring()),
-                exit = fadeOut(Motion.fastTween()) + shrinkVertically(animationSpec = Motion.fastTween())
-            ) {
-                val cleanHandle = UsernameValidator.normalizeInput(handle)
-                val currentSavedHandle = userProfile?.handle?.trim()?.lowercase().orEmpty()
-                val handleValidation = UsernameValidator.validate(cleanHandle)
-                val isUnchangedHandle = cleanHandle.isNotBlank() && cleanHandle == currentSavedHandle
-                val matchedAvailability = if (isUnchangedHandle) {
-                    UsernameAvailabilityState.CURRENT_OWNED
-                } else if (handleValidation is UsernameValidationResult.Invalid) {
-                    UsernameAvailabilityState.INVALID
-                } else if (usernameCheckState.normalizedHandle == cleanHandle) {
-                    usernameCheckState.state
-                } else {
-                    UsernameAvailabilityState.CHECKING
-                }
-                val isHandleReady = handleValidation is UsernameValidationResult.Valid &&
-                    (isUnchangedHandle ||
-                        matchedAvailability == UsernameAvailabilityState.AVAILABLE ||
-                        matchedAvailability == UsernameAvailabilityState.CURRENT_OWNED)
-                val canSave = !isBusy && displayName.trim().length in 1..60 && isHandleReady
-                val fieldColors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = tokens.accentBlue,
-                    unfocusedBorderColor = tokens.borderMid.copy(alpha = 0.55f),
-                    errorBorderColor = tokens.errorRed,
-                    focusedLabelColor = tokens.accentCyan,
-                    unfocusedLabelColor = tokens.textSecondary,
-                    focusedTextColor = tokens.textPrimary,
-                    unfocusedTextColor = tokens.textPrimary,
-                    cursorColor = tokens.accentBlue
-                )
-                GlassSurface(
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(
-                                onClick = { if (!photoBusy) launchAvatarPicker() },
-                                modifier = Modifier.testTag("profile_set_photo_button")
-                            ) {
-                                Text(
-                                    text = if (currentPhotoUrl.isBlank()) "Add photo" else "Change photo",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = tokens.accentCyan,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            if (currentPhotoUrl.isNotBlank()) {
-                                TextButton(
-                                    onClick = {
-                                        if (!photoBusy) {
-                                            haptics.impactMedium()
-                                            onRemoveProfilePhoto()
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("remove_profile_photo_button")
-                                ) {
-                                    Text(
-                                        text = "Remove photo",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = tokens.errorRed
-                                    )
-                                }
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = displayName,
-                            onValueChange = { displayName = it.take(60) },
-                            label = { Text("Name") },
-                            placeholder = { Text("Your name") },
-                            isError = displayName.trim().isEmpty(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = fieldColors,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("profile_display_name_input")
-                        )
-
-                        OutlinedTextField(
-                            value = handle,
-                            onValueChange = { next ->
-                                val lowered = next.lowercase().removePrefix("@").take(24)
-                                handle = lowered
-                                onUsernameChange(lowered)
-                            },
-                            label = { Text("Username") },
-                            prefix = { Text("@", color = tokens.textSecondary) },
-                            supportingText = {
-                                val statusMsg = when {
-                                    isUnchangedHandle -> "Can be changed once every 30 days"
-                                    handleValidation is UsernameValidationResult.Invalid -> handleValidation.reason
-                                    matchedAvailability == UsernameAvailabilityState.CHECKING -> "Checking availability…"
-                                    matchedAvailability == UsernameAvailabilityState.AVAILABLE ->
-                                        usernameCheckState.message ?: "@$cleanHandle is available"
-                                    matchedAvailability == UsernameAvailabilityState.TAKEN ->
-                                        usernameCheckState.message ?: "@$cleanHandle is already taken"
-                                    else -> "3–20 chars: a–z, 0–9, _ (changeable once every 30 days)"
-                                }
-                                val statusColor = when {
-                                    matchedAvailability == UsernameAvailabilityState.INVALID ||
-                                        matchedAvailability == UsernameAvailabilityState.TAKEN -> tokens.errorRed
-                                    matchedAvailability == UsernameAvailabilityState.AVAILABLE && !isUnchangedHandle ->
-                                        MaterialTheme.colorScheme.tertiary
-                                    else -> tokens.textSecondary
-                                }
-                                Text(text = statusMsg, color = statusColor)
-                            },
-                            isError = matchedAvailability == UsernameAvailabilityState.INVALID ||
-                                matchedAvailability == UsernameAvailabilityState.TAKEN,
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = fieldColors,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("profile_handle_input")
-                        )
-
-                        OutlinedTextField(
-                            value = bio,
-                            onValueChange = { bio = it.take(160) },
-                            label = { Text("Bio") },
-                            placeholder = { Text(stringResource(R.string.profile_bio_placeholder)) },
-                            minLines = 2,
-                            maxLines = 4,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = fieldColors,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("profile_bio_input")
-                        )
-
-                        GlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            tintColor = tokens.accentBlue,
-                            tintAlpha = if (canSave) 1f else 0.35f,
-                            highlighted = false,
-                            borderWidth = 0.dp,
-                            enableBlur = false,
-                            shadowElevation = 0.dp,
-                            pressScale = if (canSave) 0.97f else null,
-                            enabled = canSave,
-                            onClick = {
-                                haptics.success()
-                                onSaveProfile(displayName, cleanHandle, bio, statusText, isOnline, isDiscoverable)
-                                isEditProfileExpanded = false
-                            },
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .alpha(if (canSave) 1f else 0.55f)
-                                .testTag("save_profile_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                if (isBusy) {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "Saving…",
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
-                                    )
-                                } else {
-                                    Text(
-                                        text = "Save",
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
@@ -619,73 +441,72 @@ fun ProfileScreen(
                     .padding(horizontal = 14.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-
-            SettingsSwitchRow(
-                icon = Icons.Outlined.DarkMode,
-                title = "Dark mode",
-                subtitle = if (isNightMode) "On" else "Off",
-                checked = isNightMode,
-                onCheckedChange = { onToggleNightMode() },
-                modifier = Modifier.testTag("settings_night_mode_switch")
-            )
-
-            SettingsRowDivider()
-
-            if (onOpenNotifications != null) {
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.Notifications,
-                    title = "Notifications",
-                    subtitle = if (notifications && hasPhoneNotificationPermission) {
-                        "Alerts, previews and muted chats"
-                    } else {
-                        "Paused"
-                    },
-                    trailingBadge = when {
-                        unreadNotificationsCount > 0L -> if (unreadNotificationsCount > 99L) "99+" else "$unreadNotificationsCount"
-                        !hasPhoneNotificationPermission -> "Off"
-                        else -> null
-                    },
-                    onClick = {
-                        haptics.lightTap()
-                        onOpenNotifications()
-                    },
-                    modifier = Modifier.testTag("settings_open_notifications_row")
-                )
-            } else {
-                SettingsSwitchRow(
-                    icon = Icons.Outlined.Notifications,
-                    title = "Notifications",
-                    subtitle = "Receive message and call alerts",
-                    checked = notifications,
-                    onCheckedChange = { enabled ->
-                        if (enabled && !hasPhoneNotificationPermission) {
-                            onRequestNotificationPermission()
-                        }
-                        onUpdatePrivacy(readReceipts, enabled)
-                    }
-                )
-            }
-
-            if (notifications && !hasPhoneNotificationPermission) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onRequestNotificationPermission)
-                        .testTag("enable_notifications_banner")
-                ) {
-                    Text(
-                        text = "Notification permission is off. Tap to enable.",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.DarkMode,
+                        title = "Dark mode",
+                        subtitle = if (isNightMode) "On" else "Off",
+                        checked = isNightMode,
+                        onCheckedChange = { onToggleNightMode() },
+                        modifier = Modifier.testTag("settings_night_mode_switch")
                     )
-                }
-            }
+
+                    SettingsRowDivider()
+
+                    if (onOpenNotifications != null) {
+                        SettingsNavigationRow(
+                            icon = Icons.Outlined.Notifications,
+                            title = "Notifications",
+                            subtitle = if (notifications && hasPhoneNotificationPermission) {
+                                "Alerts, previews and muted chats"
+                            } else {
+                                "Paused"
+                            },
+                            trailingBadge = when {
+                                unreadNotificationsCount > 0L -> if (unreadNotificationsCount > 99L) "99+" else "$unreadNotificationsCount"
+                                !hasPhoneNotificationPermission -> "Off"
+                                else -> null
+                            },
+                            onClick = {
+                                haptics.lightTap()
+                                onOpenNotifications()
+                            },
+                            modifier = Modifier.testTag("settings_open_notifications_row")
+                        )
+                    } else {
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.Notifications,
+                            title = "Notifications",
+                            subtitle = "Receive message and call alerts",
+                            checked = notifications,
+                            onCheckedChange = { enabled ->
+                                if (enabled && !hasPhoneNotificationPermission) {
+                                    onRequestNotificationPermission()
+                                }
+                                onUpdatePrivacy(readReceipts, enabled)
+                            }
+                        )
+                    }
+
+                    if (notifications && !hasPhoneNotificationPermission) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(onClick = onRequestNotificationPermission)
+                                .testTag("enable_notifications_banner")
+                        ) {
+                            Text(
+                                text = "Notification permission is off. Tap to enable.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -700,88 +521,101 @@ fun ProfileScreen(
                     .padding(horizontal = 14.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.DoneAll,
+                        title = "Read receipts",
+                        subtitle = "Let others see when you read messages",
+                        checked = readReceipts,
+                        onCheckedChange = { onUpdatePrivacy(it, notifications) }
+                    )
 
-            SettingsSwitchRow(
-                icon = Icons.Outlined.DoneAll,
-                title = "Read receipts",
-                subtitle = "Let others see when you read messages",
-                checked = readReceipts,
-                onCheckedChange = { onUpdatePrivacy(it, notifications) }
-            )
+                    SettingsRowDivider()
 
-            SettingsRowDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Visibility,
+                        title = "Online status",
+                        subtitle = "Show when you are active on Univers Chat",
+                        checked = isOnline,
+                        onCheckedChange = { newVal ->
+                            isOnline = newVal
+                            onSaveProfile(
+                                displayName,
+                                handle,
+                                userProfile?.bio.orEmpty(),
+                                userProfile?.statusVibe.orEmpty(),
+                                newVal,
+                                isDiscoverable
+                            )
+                        }
+                    )
 
-            SettingsSwitchRow(
-                icon = Icons.Outlined.Visibility,
-                title = "Online status",
-                subtitle = "Show when you are active on Univers Chat",
-                checked = isOnline,
-                onCheckedChange = { newVal ->
-                    isOnline = newVal
-                    onSaveProfile(displayName, handle, bio, statusText, newVal, isDiscoverable)
-                }
-            )
+                    SettingsRowDivider()
 
-            SettingsRowDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Public,
+                        title = "Discoverable in search",
+                        subtitle = "Allow people to find your profile by username or phone number",
+                        checked = isDiscoverable,
+                        onCheckedChange = { newVal ->
+                            isDiscoverable = newVal
+                            onSaveProfile(
+                                displayName,
+                                handle,
+                                userProfile?.bio.orEmpty(),
+                                userProfile?.statusVibe.orEmpty(),
+                                isOnline,
+                                newVal
+                            )
+                        }
+                    )
 
-            SettingsSwitchRow(
-                icon = Icons.Outlined.Public,
-                title = "Discoverable in search",
-                subtitle = "Allow people to find your profile by username or phone number",
-                checked = isDiscoverable,
-                onCheckedChange = { newVal ->
-                    isDiscoverable = newVal
-                    onSaveProfile(displayName, handle, bio, statusText, isOnline, newVal)
-                }
-            )
+                    SettingsRowDivider()
 
-            SettingsRowDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Contacts,
+                        title = "Strict Contact Privacy",
+                        subtitle = "Only show and search saved contacts; hide strangers across the app",
+                        checked = strictContactPrivacy,
+                        onCheckedChange = onToggleStrictContactPrivacy
+                    )
 
-            SettingsSwitchRow(
-                icon = Icons.Outlined.Contacts,
-                title = "Strict Contact Privacy",
-                subtitle = "Only show and search saved contacts; hide strangers across the app",
-                checked = strictContactPrivacy,
-                onCheckedChange = onToggleStrictContactPrivacy
-            )
+                    SettingsRowDivider()
 
-            SettingsRowDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Call,
+                        title = "Calls from strangers",
+                        subtitle = if (allowStrangerCalls) "Anyone can start a voice or video call with you" else "Only saved contacts can call you",
+                        checked = allowStrangerCalls,
+                        onCheckedChange = onToggleAllowStrangerCalls
+                    )
 
-            SettingsSwitchRow(
-                icon = Icons.Outlined.Call,
-                title = "Calls from strangers",
-                subtitle = if (allowStrangerCalls) "Anyone can start a voice or video call with you" else "Only saved contacts can call you",
-                checked = allowStrangerCalls,
-                onCheckedChange = onToggleAllowStrangerCalls
-            )
+                    SettingsRowDivider()
 
-            SettingsRowDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Link,
+                        title = "Link previews",
+                        subtitle = if (linkPreviewsEnabled) {
+                            "Generate preview cards when you send links"
+                        } else {
+                            "Off — never fetch or display link preview cards"
+                        },
+                        checked = linkPreviewsEnabled,
+                        onCheckedChange = onToggleLinkPreviews,
+                        modifier = Modifier.testTag("settings_link_previews_switch")
+                    )
 
-            SettingsSwitchRow(
-                icon = Icons.Outlined.Link,
-                title = "Link previews",
-                subtitle = if (linkPreviewsEnabled) {
-                    "Generate preview cards when you send links"
-                } else {
-                    "Off — never fetch or display link preview cards"
-                },
-                checked = linkPreviewsEnabled,
-                onCheckedChange = onToggleLinkPreviews,
-                modifier = Modifier.testTag("settings_link_previews_switch")
-            )
+                    SettingsRowDivider()
 
-            SettingsRowDivider()
-
-            SettingsNavigationRow(
-                icon = Icons.Outlined.Block,
-                title = "Blocked users",
-                subtitle = if (blockedUserIds.isEmpty()) "None" else "${blockedUserIds.size} blocked",
-                onClick = {
-                    haptics.lightTap()
-                    showBlockedDialog = true
-                },
-                modifier = Modifier.testTag("manage_blocked_users_row")
-            )
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.Block,
+                        title = "Blocked users",
+                        subtitle = if (blockedUserIds.isEmpty()) "None" else "${blockedUserIds.size} blocked",
+                        onClick = {
+                            haptics.lightTap()
+                            showBlockedDialog = true
+                        },
+                        modifier = Modifier.testTag("manage_blocked_users_row")
+                    )
                 }
             }
 
@@ -822,74 +656,76 @@ fun ProfileScreen(
                     .padding(horizontal = 14.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.AlternateEmail,
+                        title = "@${handle.ifBlank { "member" }}",
+                        subtitle = "Tap to copy username",
+                        showChevron = false,
+                        onClick = {
+                            haptics.lightTap()
+                            val h = "@${handle.ifBlank { "member" }}"
+                            clipboardManager.setText(AnnotatedString(h))
+                            Toast.makeText(context, "Copied $h", Toast.LENGTH_SHORT).show()
+                        }
+                    )
 
-            SettingsNavigationRow(
-                icon = Icons.Outlined.AlternateEmail,
-                title = "@${handle.ifBlank { "member" }}",
-                subtitle = "Tap to copy username",
-                showChevron = false,
-                onClick = {
-                    haptics.lightTap()
-                    val h = "@${handle.ifBlank { "member" }}"
-                    clipboardManager.setText(AnnotatedString(h))
-                    Toast.makeText(context, "Copied $h", Toast.LENGTH_SHORT).show()
-                }
-            )
+                    SettingsRowDivider()
 
-            if (!privateUser?.email.isNullOrBlank()) {
-                SettingsRowDivider()
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.Info,
-                    title = privateUser?.email.orEmpty(),
-                    subtitle = "Account",
-                    showChevron = false,
-                    onClick = {}
-                )
-            }
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.QrCode2,
+                        title = "My QR and link",
+                        subtitle = "Share your profile link or scan someone else's code",
+                        onClick = {
+                            haptics.lightTap()
+                            activeSubscreen = SettingsSubscreen.MY_QR
+                        },
+                        modifier = Modifier.testTag("settings_my_qr_row")
+                    )
 
-            SettingsRowDivider()
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 56.dp)
-                    .clickable {
-                        haptics.impactMedium()
-                        onSignOut()
+                    if (!privateUser?.email.isNullOrBlank()) {
+                        SettingsRowDivider()
+                        SettingsNavigationRow(
+                            icon = Icons.Outlined.Info,
+                            title = privateUser?.email.orEmpty(),
+                            subtitle = "Account",
+                            showChevron = false,
+                            onClick = {}
+                        )
                     }
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .testTag("sign_out_button"),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Logout,
-                    contentDescription = null,
-                    tint = tokens.errorRed,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Text(
-                    text = "Log out",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = tokens.errorRed
-                )
-            }
+
+                    SettingsRowDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clickable {
+                                haptics.impactMedium()
+                                onSignOut()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("sign_out_button"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = null,
+                            tint = tokens.errorRed,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text(
+                            text = "Log out",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.errorRed
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
         }
-    }
-
-    if (showPhotoPreview && currentPhotoUrl.isNotBlank()) {
-        AvatarFullScreenDialog(
-            displayName = displayName.ifBlank { userProfile?.displayName ?: "Profile Photo" },
-            photoUrl = currentPhotoUrl,
-            onDismiss = { showPhotoPreview = false },
-            onChangePhoto = launchAvatarPicker,
-            onRemovePhoto = onRemoveProfilePhoto
-        )
     }
 
     if (showBlockedDialog) {

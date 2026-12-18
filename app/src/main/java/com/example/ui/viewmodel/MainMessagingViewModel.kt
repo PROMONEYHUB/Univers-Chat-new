@@ -7,9 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.contacts.DeviceContactsManager
 import com.example.data.model.CallSession
 import com.example.data.model.Conversation
+import com.example.data.model.EditProfileDraft
 import com.example.data.model.Message
 import com.example.data.model.PrivateUser
 import com.example.data.model.UiState
+import com.example.data.model.UserAvatarDoc
 import com.example.data.model.UserProfile
 import com.example.data.model.UsernameAvailabilityState
 import com.example.data.model.UsernameCheckUiState
@@ -142,6 +144,29 @@ class MainMessagingViewModel(
             initialValue = null
         )
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val currentUserAvatars: StateFlow<List<UserAvatarDoc>> = _isSessionActive
+        .flatMapLatest { active ->
+            if (!active) {
+                flowOf(emptyList())
+            } else {
+                repository.observeUserAvatars(currentUserId)
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        Log.w(TAG, "Error observing current user avatars", firestoreError ?: error)
+                        emit(emptyList())
+                    }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
     val blockedUserIds: StateFlow<Set<String>> = privateUser
         .map { it?.blockedUserIds?.toSet().orEmpty() }
         .stateIn(
@@ -264,6 +289,9 @@ class MainMessagingViewModel(
     private val _usernameCheckQuery = MutableStateFlow("")
     private val _usernameCheckState = MutableStateFlow(UsernameCheckUiState())
     val usernameCheckState: StateFlow<UsernameCheckUiState> = _usernameCheckState.asStateFlow()
+
+    private val _usernameCooldownDays = MutableStateFlow(0)
+    val usernameCooldownDays: StateFlow<Int> = _usernameCooldownDays.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -637,6 +665,97 @@ class MainMessagingViewModel(
                 }
                 onComplete?.invoke(false, errMsg)
             }
+        }
+    }
+
+    fun refreshUsernameCooldown(handle: String? = currentUserProfile.value?.handle) {
+        val clean = UsernameValidator.normalizeInput(handle.orEmpty())
+        if (clean.isEmpty()) {
+            _usernameCooldownDays.value = 0
+            return
+        }
+        viewModelScope.launch {
+            repository.fetchUsernameCooldownDaysRemaining(clean)
+                .onSuccess { days ->
+                    _usernameCooldownDays.value = days
+                }
+        }
+    }
+
+    fun saveEditedProfile(
+        draft: EditProfileDraft,
+        onComplete: (success: Boolean, errorMessage: String?, queuedOffline: Boolean) -> Unit
+    ) {
+        val originalHandle = currentUserProfile.value?.handle.orEmpty()
+        val originalAvatars = currentUserAvatars.value
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.saveEditedProfile(
+                draft = draft,
+                originalHandle = originalHandle,
+                originalAvatarDocs = originalAvatars
+            ).onSuccess { queuedOffline ->
+                _isBusy.value = false
+                _actionMessage.value = if (queuedOffline) {
+                    "Saved offline — will sync when connected"
+                } else {
+                    "Profile updated"
+                }
+                refreshUsernameCooldown(draft.handle)
+                onComplete(true, null, queuedOffline)
+            }.onFailure { err ->
+                _isBusy.value = false
+                val msg = err.localizedMessage ?: "Failed to update profile"
+                if (msg.contains("taken", ignoreCase = true)) {
+                    val clean = UsernameValidator.normalizeInput(draft.handle)
+                    _usernameCheckState.value = UsernameCheckUiState(
+                        normalizedHandle = clean,
+                        state = UsernameAvailabilityState.TAKEN,
+                        message = "@$clean is already taken"
+                    )
+                }
+                if (msg.contains("30 days", ignoreCase = true)) {
+                    refreshUsernameCooldown(originalHandle)
+                }
+                onComplete(false, msg, false)
+            }
+        }
+    }
+
+    fun loadPublicUserSnapshot(
+        userId: String,
+        onResult: (UserProfile?, List<UserAvatarDoc>, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.fetchPublicUserSnapshot(userId)
+                .onSuccess { (profile, avatars) ->
+                    if (profile != null && !profile.userId.isNullOrBlank() && profile.userId != currentUserId) {
+                        _knownProfilesMap.update { it + (profile.userId to profile) }
+                    }
+                    onResult(profile, avatars, null)
+                }
+                .onFailure { err ->
+                    onResult(null, emptyList(), err.localizedMessage ?: "Could not load profile")
+                }
+        }
+    }
+
+    fun resolveHandleToUid(
+        rawHandle: String,
+        onResult: (String?, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.resolveHandleToUid(rawHandle)
+                .onSuccess { uid ->
+                    if (uid.isNullOrBlank()) {
+                        onResult(null, "User not found")
+                    } else {
+                        onResult(uid, null)
+                    }
+                }
+                .onFailure { err ->
+                    onResult(null, err.localizedMessage ?: "Could not look up user")
+                }
         }
     }
 

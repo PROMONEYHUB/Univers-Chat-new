@@ -190,18 +190,18 @@ class TossOtpAnimationController(
             state = OtpVerificationState.Checkmark
             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
 
-            // Turn boxes green one after the other (left-to-right sequential wave)
+            // Turn boxes green one after the other (30ms apart)
             for (i in 0 until 6) {
                 launch {
                     boxSuccessProgress[i].animateTo(
                         targetValue = 1f,
                         animationSpec = spring(
-                            dampingRatio = 0.65f,
-                            stiffness = Spring.StiffnessMedium
+                            dampingRatio = 0.72f,
+                            stiffness = Spring.StiffnessHigh
                         )
                     )
                 }
-                delay(70L)
+                delay(30L)
             }
 
             // Show verified indicator cleanly
@@ -209,51 +209,51 @@ class TossOtpAnimationController(
             launch {
                 successLabelAlpha.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(260, easing = FastOutSlowInEasing)
+                    animationSpec = tween(180, easing = FastOutSlowInEasing)
                 )
             }
             launch {
                 successLabelOffsetY.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(260, easing = FastOutSlowInEasing)
+                    animationSpec = tween(180, easing = FastOutSlowInEasing)
                 )
             }
 
-            delay(360L)
+            delay(220L)
 
-            // Smooth cross-fade into the authenticated app
+            // Smooth cross-fade into the next step
             crossFadeOutAlpha.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(240, easing = FastOutSlowInEasing)
+                animationSpec = tween(180, easing = FastOutSlowInEasing)
             )
             onNavigateNext()
         }
     }
 
     /**
-     * Wrong code path: shake the boxes horizontally with haptic buzz and soft red glow, then clear & refocus.
+     * Wrong code path: 3-shake of boxes (250ms), red borders, light haptic, then clear & refocus.
      */
     fun onVerificationFailed(onClearCode: () -> Unit) {
         state = OtpVerificationState.Entering
         coroutineScope.launch {
-            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
-            // Soft red glow flash
+            // Red border flash
             launch {
                 errorFlash.snapTo(1f)
-                delay(260L)
-                errorFlash.animateTo(0f, tween(380, easing = LinearEasing))
+                delay(320L)
+                errorFlash.animateTo(0f, tween(300, easing = LinearEasing))
             }
 
-            // Horizontal shake (3 cycles)
+            // Horizontal 3-shake (~250ms total)
             if (!isReducedMotion()) {
-                shakeOffset.animateTo(16f, tween(38, easing = LinearEasing))
-                shakeOffset.animateTo(-16f, tween(46, easing = LinearEasing))
-                shakeOffset.animateTo(12f, tween(46, easing = LinearEasing))
-                shakeOffset.animateTo(-12f, tween(46, easing = LinearEasing))
-                shakeOffset.animateTo(7f, tween(40, easing = LinearEasing))
-                shakeOffset.animateTo(-7f, tween(40, easing = LinearEasing))
-                shakeOffset.animateTo(0f, tween(36, easing = LinearEasing))
+                shakeOffset.animateTo(12f, tween(35, easing = LinearEasing))
+                shakeOffset.animateTo(-12f, tween(38, easing = LinearEasing))
+                shakeOffset.animateTo(9f, tween(36, easing = LinearEasing))
+                shakeOffset.animateTo(-9f, tween(36, easing = LinearEasing))
+                shakeOffset.animateTo(5f, tween(36, easing = LinearEasing))
+                shakeOffset.animateTo(-5f, tween(35, easing = LinearEasing))
+                shakeOffset.animateTo(0f, tween(34, easing = LinearEasing))
             }
 
             onClearCode()

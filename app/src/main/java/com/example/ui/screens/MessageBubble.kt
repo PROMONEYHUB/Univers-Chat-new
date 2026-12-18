@@ -145,6 +145,7 @@ import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.formatMessageClock
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.profile.ProfileColorPalette
 import com.example.ui.theme.*
 
 val QuickReactionEmojis = Message.DEFAULT_TAPBACK_ORDER
@@ -172,6 +173,7 @@ fun MessageBubble(
     onToggleVoicePlayback: ((Message) -> Unit)? = null,
     showLinkPreviews: Boolean = true,
     animateEntrance: Boolean = false,
+    senderProfileColorId: String? = null,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsTelegramDark.current
@@ -453,10 +455,15 @@ fun MessageBubble(
                             )
                         ) {
                             if (!isOwnMessage && isGroup && isFirstInCluster) {
+                                val senderHeaderColor = if (senderProfileColorId != null) {
+                                    ProfileColorPalette.senderNameColor(senderProfileColorId, isDark)
+                                } else {
+                                    accentBarColor
+                                }
                                 Text(
                                     text = messageSenderName,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = accentBarColor,
+                                    color = senderHeaderColor,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(bottom = 3.dp)
                                 )

@@ -19,6 +19,115 @@ sealed interface UiState<out T> {
 @Keep
 @Immutable
 @IgnoreExtraProperties
+data class ProfileLink(
+    val label: String? = null,
+    val url: String? = null
+) {
+    fun isValid(): Boolean {
+        val cleanLabel = label?.trim().orEmpty()
+        val cleanUrl = url?.trim().orEmpty()
+        return cleanLabel.length in 1..24 &&
+            cleanUrl.startsWith("https://", ignoreCase = false) &&
+            cleanUrl.length >= 9 &&
+            cleanUrl.length <= 512 &&
+            !cleanUrl.any { it.isWhitespace() }
+    }
+}
+
+@Keep
+@Immutable
+@IgnoreExtraProperties
+data class ProfileBirthday(
+    val day: Int? = null,
+    val month: Int? = null,
+    val year: Int? = null
+) {
+    fun isValid(): Boolean {
+        val d = day ?: return false
+        val m = month ?: return false
+        if (m !in 1..12 || d < 1) return false
+        val maxDay = maxDayForMonth(m)
+        if (d > maxDay) return false
+        val y = year
+        return y == null || y in 1900..2100
+    }
+
+    fun formatDisplay(): String? {
+        val d = day ?: return null
+        val m = month ?: return null
+        if (!isValid()) return null
+        val monthName = MONTH_SHORT_NAMES.getOrNull(m - 1) ?: return null
+        return if (year != null) "$monthName $d, $year" else "$monthName $d"
+    }
+
+    companion object {
+        val MONTH_SHORT_NAMES = listOf(
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+        )
+        val MONTH_FULL_NAMES = listOf(
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+        )
+
+        fun maxDayForMonth(month: Int): Int = when (month) {
+            2 -> 29
+            4, 6, 9, 11 -> 30
+            else -> 31
+        }
+    }
+}
+
+@Keep
+@Immutable
+@IgnoreExtraProperties
+data class HiddenStatus(
+    val emoji: String? = null,
+    val text: String? = null,
+    val expiresAt: Timestamp? = null
+)
+
+@Keep
+@Immutable
+@IgnoreExtraProperties
+data class UserAvatarDoc(
+    @DocumentId val id: String? = null,
+    val userId: String? = null,
+    val dataUri: String? = null,
+    val orderIndex: Int? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+enum class StatusDurationPreset(val label: String) {
+    ONE_HOUR("1 hour"),
+    FOUR_HOURS("4 hours"),
+    TODAY("Today"),
+    NEVER("Never");
+
+    fun computeExpiresAt(nowMillis: Long = System.currentTimeMillis()): Timestamp? {
+        return when (this) {
+            ONE_HOUR -> Timestamp(java.util.Date(nowMillis + 3_600_000L))
+            FOUR_HOURS -> Timestamp(java.util.Date(nowMillis + 4L * 3_600_000L))
+            TODAY -> {
+                val cal = java.util.Calendar.getInstance().apply {
+                    timeInMillis = nowMillis
+                    set(java.util.Calendar.HOUR_OF_DAY, 23)
+                    set(java.util.Calendar.MINUTE, 59)
+                    set(java.util.Calendar.SECOND, 59)
+                    set(java.util.Calendar.MILLISECOND, 999)
+                }
+                val targetMillis = maxOf(cal.timeInMillis, nowMillis + 60_000L)
+                Timestamp(java.util.Date(targetMillis))
+            }
+            NEVER -> null
+        }
+    }
+}
+
+@Keep
+@Immutable
+@IgnoreExtraProperties
 data class PrivateUser(
     @DocumentId val id: String? = null,
     val userId: String? = null,
@@ -28,6 +137,14 @@ data class PrivateUser(
     val blockedUserIds: List<String>? = null,
     val contactHashes: List<String>? = null,
     val fcmTokens: List<String>? = null,
+    val bioVisible: Boolean? = null,
+    val statusVisible: Boolean? = null,
+    val birthdayVisible: Boolean? = null,
+    val linksVisible: Boolean? = null,
+    val hiddenBio: String? = null,
+    val hiddenStatus: HiddenStatus? = null,
+    val hiddenBirthday: ProfileBirthday? = null,
+    val hiddenLinks: List<ProfileLink>? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -43,6 +160,12 @@ data class UserProfile(
     val bio: String? = null,
     val photoUrl: String? = null,
     val statusVibe: String? = null,
+    val statusEmoji: String? = null,
+    val statusText: String? = null,
+    val statusExpiresAt: Timestamp? = null,
+    val birthday: ProfileBirthday? = null,
+    val links: List<ProfileLink>? = null,
+    val profileColor: String? = null,
     val e2eeIdentityKey: String? = null,
     @get:PropertyName("isOnline") @field:PropertyName("isOnline")
     val isOnline: Boolean? = null,
@@ -52,6 +175,24 @@ data class UserProfile(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun isStatusActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val hasContent = !statusEmoji.isNullOrBlank() || !statusText.isNullOrBlank()
+        if (!hasContent) return false
+        val expiryMillis = statusExpiresAt?.toMillisSafe()
+        return expiryMillis == null || expiryMillis > nowMillis
+    }
+
+    fun activeStatusDisplay(nowMillis: Long = System.currentTimeMillis()): String? {
+        if (!isStatusActive(nowMillis)) return null
+        val emoji = statusEmoji?.trim().orEmpty()
+        val text = statusText?.trim().orEmpty()
+        return listOf(emoji, text).filter { it.isNotEmpty() }.joinToString(" ").ifBlank { null }
+    }
+
+    fun validHttpsLinks(): List<ProfileLink> {
+        return links.orEmpty().filter { it.isValid() }.take(3)
+    }
+
     fun isCurrentlyOnline(
         nowMillis: Long = System.currentTimeMillis(),
         staleAfterMillis: Long = 65_000L
@@ -85,6 +226,35 @@ data class UserProfile(
         }
     }
 }
+
+@Immutable
+data class AvatarDraftItem(
+    val slotId: String? = null,
+    val dataUri: String,
+    val createdAt: Timestamp? = null
+)
+
+@Immutable
+data class EditProfileDraft(
+    val displayName: String = "",
+    val handle: String = "",
+    val bio: String = "",
+    val bioVisible: Boolean = true,
+    val statusEmoji: String = "",
+    val statusText: String = "",
+    val statusDuration: StatusDurationPreset = StatusDurationPreset.NEVER,
+    val existingStatusExpiresAt: Timestamp? = null,
+    val statusExpiresChanged: Boolean = false,
+    val statusVisible: Boolean = true,
+    val birthday: ProfileBirthday? = null,
+    val birthdayVisible: Boolean = true,
+    val links: List<ProfileLink> = emptyList(),
+    val linksVisible: Boolean = true,
+    val profileColor: String = "ocean",
+    val avatars: List<AvatarDraftItem> = emptyList(),
+    val photosModified: Boolean = false,
+    val isDiscoverable: Boolean = true
+)
 
 @Keep
 @Immutable

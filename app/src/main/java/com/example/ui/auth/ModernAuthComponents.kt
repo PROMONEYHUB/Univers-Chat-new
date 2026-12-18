@@ -1,7 +1,5 @@
 package com.example.ui.auth
 
-import android.content.Context
-import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -10,27 +8,26 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,15 +38,23 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,484 +66,335 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.Motion
-import com.example.ui.components.UniversLogoMark
 import com.example.ui.components.rememberMotionHaptics
 import com.example.ui.theme.LocalGlassTokens
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * Pure Liquid Glass Design Tokens alias for Auth components.
- */
-object ModernAuthTokens {
-    val Background = Color(0xFF000000)
-    val Surface = Color(0x1CFFFFFF)
-    val ElevatedSurface = Color(0x24FFFFFF)
-    val Border = Color(0x3DFFFFFF)
-    val BorderFocused = Color(0xFFE4E4E7)
-
-    val PrimaryBlue = Color(0xFF2563EB)
-    val PrimaryBlueEnd = Color(0xFF1D4ED8)
-
-    val TextPrimary = Color(0xFFFFFFFF)
-    val TextSecondary = Color(0xA6FFFFFF)
-
-    val Error = Color(0xFFFF453A)
-    val Success = Color(0xFF22C55E)
-
-    val PrimaryGradient = Brush.horizontalGradient(
-        listOf(PrimaryBlue, PrimaryBlueEnd)
-    )
-
-    val FieldCornerRadius = 28.dp
-    val FieldHeight = 56.dp
-    val HorizontalPadding = 20.dp
-}
-
-/**
- * Checks if system reduced animations setting is active.
- */
-fun isSystemReducedMotion(context: Context): Boolean {
-    return runCatching {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f
-        ) == 0f
-    }.getOrDefault(false)
-}
-
-/**
- * Clean circular loading indicator used across Auth & OTP verification.
+ * Full-width 56dp flat accent button.
+ * - Disabled state uses accent color at 38% opacity with a readable label.
+ * - Loading state smoothly shrinks the button into a centered spinner.
  */
 @Composable
-fun GlassLoadingRing(
-    modifier: Modifier = Modifier,
-    size: androidx.compose.ui.unit.Dp = 22.dp,
-    ringColor: Color = LocalGlassTokens.current.accentBlue,
-    strokeWidth: androidx.compose.ui.unit.Dp = 2.4.dp
-) {
-    val reduceMotion = LocalReduceMotion.current
-    val rotation = if (reduceMotion) {
-        45f
-    } else {
-        val infinite = rememberInfiniteTransition(label = "glass_loading_ring")
-        val angle by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 850, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "glass_ring_angle"
-        )
-        angle
-    }
-
-    Canvas(modifier = modifier.size(size)) {
-        val stroke = strokeWidth.toPx()
-        drawCircle(
-            color = ringColor.copy(alpha = 0.22f),
-            style = Stroke(width = stroke)
-        )
-        drawArc(
-            color = ringColor,
-            startAngle = rotation,
-            sweepAngle = 210f,
-            useCenter = false,
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-    }
-}
-
-/**
- * Crisp primary action button with solid brand fill, subtle press scale, and clean contrast.
- */
-@Composable
-fun UniversPrimaryButton(
+fun AuthContinueButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isLoading: Boolean = false,
-    testTag: String = "primary_button"
+    forceDarkSurfaceContrast: Boolean = false,
+    testTag: String = "auth_continue_button"
 ) {
-    val haptics = rememberMotionHaptics()
     val tokens = LocalGlassTokens.current
+    val haptics = rememberMotionHaptics()
     val reduceMotion = LocalReduceMotion.current
+    val isDark = forceDarkSurfaceContrast || tokens.isDark
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
 
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !isLoading && !reduceMotion) 0.98f else 1f,
-        animationSpec = Motion.SnappyFloat,
-        label = "glass_btn_scale"
-    )
-    val buttonAlpha by animateFloatAsState(
-        targetValue = if (!enabled) 0.42f else 1f,
-        animationSpec = Motion.fastTween(),
-        label = "glass_btn_alpha"
-    )
-
-    val bgColor = if (enabled || isLoading) {
-        tokens.accentBlue
-    } else if (tokens.isDark) {
-        Color(0xFF1E2636)
-    } else {
-        Color(0xFFCBD5E1)
+    val bgColor = when {
+        enabled || isLoading -> tokens.accentBlue
+        else -> tokens.accentBlue.copy(alpha = 0.38f)
     }
-    val labelColor = if (enabled || isLoading) Color.White else tokens.textSecondary
+    val contentColor = when {
+        enabled || isLoading -> Color.White
+        isDark -> Color.White.copy(alpha = 0.88f)
+        else -> Color(0xFF0F172A).copy(alpha = 0.88f)
+    }
 
-    Box(
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        val targetWidth = if (isLoading) 56.dp else maxWidth
+        val animatedWidth by animateDpAsState(
+            targetValue = targetWidth,
+            animationSpec = if (reduceMotion) tween(0) else tween(220, easing = FastOutSlowInEasing),
+            label = "auth_btn_width"
+        )
+        val cornerRadius by animateDpAsState(
+            targetValue = if (isLoading) 28.dp else 16.dp,
+            animationSpec = if (reduceMotion) tween(0) else tween(220, easing = FastOutSlowInEasing),
+            label = "auth_btn_radius"
+        )
+
+        Box(
+            modifier = Modifier
+                .width(animatedWidth)
+                .heightIn(min = 56.dp)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(bgColor)
+                .clickable(
+                    enabled = enabled && !isLoading,
+                    role = Role.Button,
+                    interactionSource = interactionSource,
+                    indication = ripple(color = Color.White.copy(alpha = 0.24f)),
+                    onClick = {
+                        haptics.light()
+                        onClick()
+                    }
+                )
+                .padding(horizontal = if (isLoading) 0.dp else 20.dp, vertical = 14.dp)
+                .semantics {
+                    contentDescription = if (isLoading) "Loading" else text
+                }
+                .testTag(testTag),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 2.4.dp,
+                    modifier = Modifier.size(22.dp)
+                )
+            } else {
+                Text(
+                    text = text,
+                    color = contentColor,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Flat country selector row: flag, full name, dial code, chevron.
+ */
+@Composable
+fun AuthCountryRow(
+    selectedCountry: CountryDialCode,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalGlassTokens.current
+    val haptics = rememberMotionHaptics()
+    val shape = RoundedCornerShape(14.dp)
+    val surfaceColor = if (tokens.isDark) Color(0xFF141A26) else Color.White
+    val borderColor = if (tokens.isDark) Color(0xFF263044) else Color(0xFFD5DCE6)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = buttonAlpha
-            }
-            .clip(RoundedCornerShape(16.dp))
-            .background(bgColor)
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(surfaceColor)
+            .border(1.dp, borderColor, shape)
             .clickable(
-                enabled = enabled && !isLoading,
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(color = Color.White.copy(alpha = 0.22f)),
+                enabled = enabled,
+                role = Role.Button,
                 onClick = {
                     haptics.light()
                     onClick()
                 }
             )
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        if (isLoading) {
-            GlassLoadingRing(size = 20.dp, ringColor = Color.White, strokeWidth = 2.2.dp)
-        } else {
-            Text(
-                text = text,
-                color = labelColor,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.1.sp
-            )
-        }
-    }
-}
-
-/**
- * Clean tonal text input field with crisp focus ring.
- */
-@Composable
-fun UniversInputField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-    leadingIcon: @Composable (() -> Unit)? = null,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-    singleLine: Boolean = true,
-    enabled: Boolean = true,
-    testTag: String = "input_field"
-) {
-    val tokens = LocalGlassTokens.current
-    var isFocused by remember { mutableStateOf(false) }
-
-    val fieldShape = RoundedCornerShape(16.dp)
-    val fieldBg = if (tokens.isDark) {
-        if (isFocused) Color(0xFF1A202D) else Color(0xFF151A24)
-    } else {
-        if (isFocused) Color.White else Color(0xFFF8FAFC)
-    }
-    val borderColor by animateColorAsState(
-        targetValue = if (isFocused) tokens.accentBlue else tokens.borderMid,
-        animationSpec = Motion.fastTween(),
-        label = "input_border_color"
-    )
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(fieldShape)
-            .background(fieldBg)
-            .border(
-                width = if (isFocused) 1.5.dp else 0.9.dp,
-                color = borderColor,
-                shape = fieldShape
-            )
-            .padding(horizontal = 16.dp)
-    ) {
-        if (leadingIcon != null) {
-            leadingIcon()
-            Spacer(modifier = Modifier.width(12.dp))
-        }
-
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            enabled = enabled,
-            singleLine = singleLine,
-            textStyle = TextStyle(
-                color = tokens.textPrimary,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.Medium
-            ),
-            cursorBrush = SolidColor(tokens.accentBlue),
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-            modifier = Modifier
-                .weight(1f)
-                .onFocusChanged { isFocused = it.isFocused }
-                .testTag(testTag),
-            decorationBox = { innerTextField ->
-                if (value.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        color = tokens.textSecondary.copy(alpha = 0.78f),
-                        fontSize = 15.5.sp
-                    )
-                }
-                innerTextField()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics {
+                contentDescription = "Country ${selectedCountry.name}, ${selectedCountry.dialCode}. Double tap to change."
             }
+            .testTag("country_picker_chip")
+    ) {
+        Text(
+            text = selectedCountry.flag,
+            fontSize = 22.sp
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = selectedCountry.name,
+            color = tokens.textPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = selectedCountry.dialCode,
+            color = tokens.textSecondary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.Rounded.KeyboardArrowDown,
+            contentDescription = null,
+            tint = tokens.textSecondary,
+            modifier = Modifier.size(20.dp)
         )
     }
 }
 
 /**
- * Clean Phone Input Field with Country Chip and crisp focus border.
+ * Flat phone input field with libphonenumber AsYouTypeFormatter and example hint.
  */
 @Composable
-fun UniversPhoneField(
+fun AuthPhoneNumberField(
     phoneInput: String,
     onPhoneInputChange: (String) -> Unit,
     selectedCountry: CountryDialCode,
-    onCountryClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    onInternationalCountryDetected: (CountryDialCode, String) -> Unit,
+    onSubmit: () -> Unit,
+    focusRequester: FocusRequester,
     enabled: Boolean = true,
+    isError: Boolean = false,
+    modifier: Modifier = Modifier,
     testTag: String = "phone_input"
 ) {
     val tokens = LocalGlassTokens.current
-    val haptics = rememberMotionHaptics()
     var isFocused by remember { mutableStateOf(false) }
 
-    val fieldShape = RoundedCornerShape(16.dp)
-    val fieldBg = if (tokens.isDark) {
-        if (isFocused) Color(0xFF1B2333) else Color(0xFF141A26)
-    } else {
-        Color.White
+    val formattedValue = remember(phoneInput, selectedCountry.iso) {
+        PhoneNumberHelper.formatAsYouType(selectedCountry.iso, phoneInput)
     }
+    val exampleHint = remember(selectedCountry.iso, selectedCountry.sampleNumber) {
+        PhoneNumberHelper.examplePhoneHint(selectedCountry.iso, selectedCountry.sampleNumber)
+    }
+
+    var textFieldValueState by remember {
+        mutableStateOf(TextFieldValue(formattedValue, TextRange(formattedValue.length)))
+    }
+    if (textFieldValueState.text != formattedValue) {
+        textFieldValueState = TextFieldValue(formattedValue, TextRange(formattedValue.length))
+    }
+
+    val shape = RoundedCornerShape(14.dp)
+    val surfaceColor = if (tokens.isDark) Color(0xFF141A26) else Color.White
     val borderColor by animateColorAsState(
-        targetValue = if (isFocused) tokens.accentBlue else tokens.borderMid,
+        targetValue = when {
+            isError -> tokens.errorRed
+            isFocused -> tokens.accentBlue
+            tokens.isDark -> Color(0xFF263044)
+            else -> Color(0xFFD5DCE6)
+        },
         animationSpec = Motion.fastTween(),
-        label = "phone_border_color"
+        label = "phone_field_border"
     )
-    val maxDigitsCap = (selectedCountry.maxDigits + 4).coerceAtLeast(10)
+    val borderWidth = if (isFocused || isError) 1.5.dp else 1.dp
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
-            .clip(fieldShape)
-            .background(fieldBg)
-            .border(
-                width = if (isFocused) 1.5.dp else 0.9.dp,
-                color = borderColor,
-                shape = fieldShape
-            )
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(surfaceColor)
+            .border(borderWidth, borderColor, shape)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
-                .clickable(enabled = enabled) {
-                    haptics.light()
-                    onCountryClick()
-                }
-                .padding(start = 14.dp, end = 10.dp)
-                .testTag("country_picker_chip")
-        ) {
-            Text(
-                text = selectedCountry.flag,
-                fontSize = 18.sp
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = selectedCountry.dialCode,
-                color = tokens.textPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.width(2.dp))
-            Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = "Select country",
-                tint = tokens.textSecondary,
-                modifier = Modifier.size(17.dp)
-            )
-        }
-
+        Text(
+            text = selectedCountry.dialCode,
+            color = tokens.textPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.width(12.dp))
         Box(
             modifier = Modifier
                 .width(1.dp)
-                .height(26.dp)
-                .background(tokens.borderMid)
+                .height(22.dp)
+                .background(if (tokens.isDark) Color(0xFF263044) else Color(0xFFD5DCE6))
         )
+        Spacer(modifier = Modifier.width(12.dp))
 
         BasicTextField(
-            value = phoneInput,
-            onValueChange = { raw ->
-                val filtered = raw.filter { it.isDigit() || it == ' ' }.take(maxDigitsCap)
-                onPhoneInputChange(filtered)
+            value = textFieldValueState,
+            onValueChange = { next ->
+                val rawText = next.text
+                if (rawText.trim().startsWith("+")) {
+                    val detected = PhoneNumberHelper.parseInternationalPaste(rawText)
+                    if (detected != null) {
+                        val (country, formattedNational) = detected
+                        val nationalDigits = formattedNational.filter(Char::isDigit).take(15)
+                        onInternationalCountryDetected(country, nationalDigits)
+                        val display = PhoneNumberHelper.formatAsYouType(country.iso, nationalDigits)
+                        textFieldValueState = TextFieldValue(display, TextRange(display.length))
+                        return@BasicTextField
+                    }
+                }
+
+                val prevText = textFieldValueState.text
+                var nextDigits = rawText.filter(Char::isDigit).take(15)
+                // If user backspaced a space/punctuation character added by the formatter, remove the last digit cleanly
+                if (rawText.length < prevText.length && nextDigits == phoneInput.filter(Char::isDigit) && nextDigits.isNotEmpty()) {
+                    nextDigits = nextDigits.dropLast(1)
+                }
+
+                val nextFormatted = PhoneNumberHelper.formatAsYouType(selectedCountry.iso, nextDigits)
+                textFieldValueState = TextFieldValue(nextFormatted, TextRange(nextFormatted.length))
+                onPhoneInputChange(nextDigits)
             },
             enabled = enabled,
             singleLine = true,
             textStyle = TextStyle(
                 color = tokens.textPrimary,
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = 0.3.sp
+                letterSpacing = 0.2.sp
             ),
             cursorBrush = SolidColor(tokens.accentBlue),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Phone,
                 imeAction = ImeAction.Done
             ),
+            keyboardActions = KeyboardActions(onDone = { onSubmit() }),
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 12.dp)
+                .focusRequester(focusRequester)
                 .onFocusChanged { isFocused = it.isFocused }
+                .semantics {
+                    contentDescription = "Phone number input"
+                }
                 .testTag(testTag),
             decorationBox = { innerTextField ->
-                if (phoneInput.isEmpty()) {
-                    Text(
-                        text = selectedCountry.sampleNumber,
-                        color = tokens.textSecondary.copy(alpha = 0.58f),
-                        fontSize = 16.sp,
-                        letterSpacing = 0.3.sp
-                    )
-                }
-                innerTextField()
-            }
-        )
-    }
-}
-
-/**
- * Clean centered brand header lockup with optional back button.
- */
-@Composable
-fun UniversLogoHeader(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    onBack: (() -> Unit)? = null
-) {
-    val tokens = LocalGlassTokens.current
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (onBack != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (tokens.isDark) Color(0xFF1A202C) else Color(0xFFEDF1F7)
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (formattedValue.isEmpty()) {
+                        Text(
+                            text = exampleHint,
+                            color = tokens.textSecondary.copy(alpha = 0.62f),
+                            fontSize = 17.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        .testTag("auth_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = tokens.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    }
+                    innerTextField()
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
-        }
-
-        Box(
-            modifier = Modifier
-                .size(62.dp)
-                .clip(CircleShape)
-                .background(tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.16f else 0.10f))
-                .border(
-                    width = 0.9.dp,
-                    color = tokens.accentBlue.copy(alpha = 0.28f),
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            UniversLogoMark(size = 48.dp)
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = title,
-            fontSize = 25.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.4).sp,
-            color = tokens.textPrimary,
-            lineHeight = 31.sp
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = subtitle,
-            fontSize = 14.sp,
-            color = tokens.textSecondary,
-            lineHeight = 20.sp,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
 }
 
 /**
- * Six symmetric OTP digit cells with crisp active focus border, digit pop,
- * clean verifying wave, error shake, and sequential green success reveal.
+ * Six symmetric OTP digit boxes (48x56dp on standard screens), with blinking accent cursor,
+ * paste filtering, light pop on digit entry, error flash, and sequential green wave on success.
  */
 @Composable
 fun UniversOtpBoxes(
@@ -565,7 +421,7 @@ fun UniversOtpBoxes(
     } else {
         val infinite = rememberInfiniteTransition(label = "otp_cursor_blink")
         val c by infinite.animateFloat(
-            initialValue = 0.15f,
+            initialValue = 0.1f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(520, easing = LinearEasing),
@@ -577,7 +433,6 @@ fun UniversOtpBoxes(
     }
 
     val boxScales = remember { List(6) { Animatable(1f) } }
-    val boxWaveY = remember { List(6) { Animatable(0f) } }
     val animationScope = rememberCoroutineScope()
 
     var lastCodeLength by remember { mutableIntStateOf(code.length) }
@@ -589,53 +444,22 @@ fun UniversOtpBoxes(
                 animationScope.launch {
                     boxScales[idx].stop()
                     boxScales[idx].animateTo(
-                        targetValue = 1.08f,
-                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
+                        targetValue = 1.06f,
+                        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
                     )
                     boxScales[idx].animateTo(
                         targetValue = 1f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
                     )
                 }
             }
         } else if (code.isEmpty()) {
             boxScales.forEach { it.snapTo(1f) }
-            boxWaveY.forEach { it.snapTo(0f) }
         }
         lastCodeLength = code.length
     }
 
-    LaunchedEffect(errorMessage) {
-        if (errorMessage != null) {
-            haptics.error()
-        }
-    }
-
-    val isVerifyingRipple = (controller.state == OtpVerificationState.Verifying || isPhoneLoading) && code.length == 6
-    LaunchedEffect(isVerifyingRipple, reduceMotion) {
-        if (isVerifyingRipple && !reduceMotion) {
-            try {
-                while (true) {
-                    for (i in 0 until 6) {
-                        launch {
-                            boxWaveY[i].animateTo(-4f, tween(150, easing = FastOutSlowInEasing))
-                            boxWaveY[i].animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow))
-                        }
-                        delay(70L)
-                    }
-                    delay(220L)
-                }
-            } finally {
-                withContext(NonCancellable) {
-                    boxWaveY.forEach { it.snapTo(0f) }
-                }
-            }
-        } else {
-            boxWaveY.forEach { it.snapTo(0f) }
-        }
-    }
-
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -643,6 +467,8 @@ fun UniversOtpBoxes(
             },
         contentAlignment = Alignment.Center
     ) {
+        val useExact48dp = maxWidth >= 328.dp
+
         BasicTextField(
             value = code,
             onValueChange = { raw ->
@@ -664,13 +490,24 @@ fun UniversOtpBoxes(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(controller.focusRequester)
+                .semantics {
+                    contentDescription = "6-digit verification code input, ${code.length} of 6 digits entered"
+                }
                 .testTag("otp_code_hidden_input"),
             decorationBox = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(
+                        space = if (useExact48dp) 8.dp else 6.dp,
+                        alignment = Alignment.CenterHorizontally
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val cellShape = RoundedCornerShape(14.dp)
+                    val cellShape = RoundedCornerShape(12.dp)
+                    val idleBg = if (tokens.isDark) Color(0xFF141A26) else Color.White
+                    val idleBorder = if (tokens.isDark) Color(0xFF283347) else Color(0xFFD5DCE6)
+                    val filledBorder = if (tokens.isDark) Color(0xFF475569) else Color(0xFF94A3B8)
+
                     repeat(6) { index ->
                         val char = code.getOrNull(index)?.toString().orEmpty()
                         val isCurrentActive = index == code.length.coerceAtMost(5) &&
@@ -682,45 +519,44 @@ fun UniversOtpBoxes(
 
                         val cellBg = when {
                             successProgress > 0.05f -> lerp(
-                                if (tokens.isDark) Color(0xFF151A24) else Color(0xFFF8FAFC),
-                                tokens.successGreen.copy(alpha = 0.22f),
+                                idleBg,
+                                tokens.successGreen.copy(alpha = 0.16f),
                                 successProgress
                             )
                             errorProgress > 0.05f -> lerp(
-                                if (tokens.isDark) Color(0xFF151A24) else Color(0xFFF8FAFC),
-                                tokens.errorRed.copy(alpha = 0.16f),
+                                idleBg,
+                                tokens.errorRed.copy(alpha = 0.14f),
                                 errorProgress
                             )
-                            isCurrentActive -> if (tokens.isDark) Color(0xFF1B2232) else Color.White
-                            isFilled -> if (tokens.isDark) Color(0xFF181F2C) else Color.White
-                            else -> if (tokens.isDark) Color(0xFF141822) else Color(0xFFF4F6FA)
+                            else -> idleBg
                         }
 
                         val cellBorderColor = when {
-                            successProgress > 0.05f -> tokens.successGreen
-                            errorProgress > 0.05f -> tokens.errorRed
+                            successProgress > 0.05f -> lerp(idleBorder, tokens.successGreen, successProgress)
+                            errorProgress > 0.05f -> lerp(idleBorder, tokens.errorRed, errorProgress)
                             isCurrentActive -> tokens.accentBlue
-                            isFilled -> if (tokens.isDark) Color.White.copy(alpha = 0.26f) else Color(0xFF94A3B8)
-                            else -> tokens.borderMid
+                            isFilled -> filledBorder
+                            else -> idleBorder
                         }
 
                         val cellBorderWidth = if (isCurrentActive || successProgress > 0.1f || errorProgress > 0.1f) {
                             1.75.dp
-                        } else if (isFilled) {
-                            1.15.dp
                         } else {
-                            0.9.dp
+                            1.dp
+                        }
+
+                        val sizeModifier = if (useExact48dp) {
+                            Modifier.width(48.dp).heightIn(min = 56.dp)
+                        } else {
+                            Modifier.weight(1f).heightIn(min = 56.dp)
                         }
 
                         Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
+                            modifier = sizeModifier
                                 .graphicsLayer {
                                     val s = boxScales[index].value
                                     scaleX = s
                                     scaleY = s
-                                    translationY = boxWaveY[index].value.dp.toPx()
                                 }
                                 .clip(cellShape)
                                 .background(cellBg)
@@ -728,21 +564,28 @@ fun UniversOtpBoxes(
                                     width = cellBorderWidth,
                                     color = cellBorderColor,
                                     shape = cellShape
-                                ),
+                                )
+                                .semantics {
+                                    contentDescription = if (char.isNotEmpty()) {
+                                        "Digit ${index + 1}: $char"
+                                    } else {
+                                        "Digit ${index + 1}: empty"
+                                    }
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             if (char.isNotEmpty()) {
                                 Text(
                                     text = char,
                                     fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = tokens.textPrimary
                                 )
                             } else if (isCurrentActive) {
                                 Box(
                                     modifier = Modifier
                                         .width(2.dp)
-                                        .height(22.dp)
+                                        .height(24.dp)
                                         .clip(CircleShape)
                                         .background(tokens.accentBlue.copy(alpha = cursorAlpha))
                                 )
@@ -756,25 +599,28 @@ fun UniversOtpBoxes(
 }
 
 /**
- * Formats seconds into mm:ss (e.g. 39 -> "0:39").
+ * Formats seconds into mm:ss (e.g. 30 -> "0:30").
  */
 fun formatCountdown(seconds: Int): String {
-    val m = seconds / 60
-    val s = seconds % 60
+    val safe = seconds.coerceAtLeast(0)
+    val m = safe / 60
+    val s = safe % 60
     return "%d:%02d".format(m, s)
 }
 
 /**
- * Floating Liquid Glass Country Picker Dialog with search, flag, and dial code.
+ * Searchable ModalBottomSheet Country Picker (flag, name, dial code).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ModernCountryPickerDialog(
+fun AuthCountryPickerSheet(
     selectedCountry: CountryDialCode,
     onSelect: (CountryDialCode) -> Unit,
     onDismiss: () -> Unit
 ) {
     val haptics = rememberMotionHaptics()
     val tokens = LocalGlassTokens.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
 
     val filteredCountries = remember(searchQuery, selectedCountry) {
@@ -797,64 +643,87 @@ fun ModernCountryPickerDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        GlassSurface(
-            shape = RoundedCornerShape(28.dp),
-            blurRadius = 22.dp,
-            tintAlpha = if (tokens.isDark) 0.14f else 0.72f,
-            shadowElevation = 20.dp,
-            enableBlur = false,
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = if (tokens.isDark) Color(0xFF141A26) else Color.White,
+        contentColor = tokens.textPrimary
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    if (tokens.isDark) Color(0xF00A0A0C) else Color(0xEBFFFFFF),
-                    RoundedCornerShape(28.dp)
-                ),
-            contentPadding = PaddingValues(20.dp)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            Text(
+                text = "Choose country",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it.take(48) },
+                placeholder = { Text("Search country or code") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = tokens.textSecondary
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = tokens.textSecondary
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = tokens.accentBlue,
+                    unfocusedBorderColor = if (tokens.isDark) Color(0xFF263044) else Color(0xFFD5DCE6),
+                    focusedTextColor = tokens.textPrimary,
+                    unfocusedTextColor = tokens.textPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("country_search_input")
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (filteredCountries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Select Country",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.textPrimary
+                        text = "No countries match \"$searchQuery\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.textSecondary
                     )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
-                            tint = tokens.textSecondary
-                        )
-                    }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                UniversInputField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it.take(48) },
-                    placeholder = "Search country or +code",
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = tokens.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
+            } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp)
+                        .heightIn(min = 240.dp, max = 420.dp)
                 ) {
                     items(
                         count = filteredCountries.size,
@@ -863,46 +732,112 @@ fun ModernCountryPickerDialog(
                     ) { index ->
                         val country = filteredCountries[index]
                         val isSelected = country.iso == selectedCountry.iso
-
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .defaultMinSize(minHeight = 52.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (isSelected) tokens.accentBlue.copy(alpha = 0.20f) else Color.Transparent
+                                    if (isSelected) tokens.accentBlue.copy(alpha = 0.12f) else Color.Transparent
                                 )
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     haptics.light()
                                     onSelect(country)
                                 }
-                                .padding(horizontal = 12.dp, vertical = 11.dp)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
                         ) {
                             Text(text = country.flag, fontSize = 22.sp)
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = country.name,
                                 color = tokens.textPrimary,
-                                fontSize = 15.sp,
+                                fontSize = 15.5.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = country.dialCode,
-                                color = if (isSelected) tokens.accentCyan else tokens.textSecondary,
-                                fontSize = 14.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                color = if (isSelected) tokens.accentBlue else tokens.textSecondary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
                             )
                             if (isSelected) {
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
                                     contentDescription = "Selected",
-                                    tint = tokens.accentCyan,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = tokens.accentBlue,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
+                        if (index < filteredCountries.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+                        }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Bottom sheet explaining WhatsApp code delivery tips when user taps "Did not get the code?".
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AuthOtpHelpSheet(
+    formattedPhone: String,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = if (tokens.isDark) Color(0xFF141A26) else Color.White,
+        contentColor = tokens.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Text(
+                text = "Did not get the code?",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "• WhatsApp can sometimes delay messages for up to a minute.\n" +
+                    "• Check that $formattedPhone is registered and active on WhatsApp.\n" +
+                    "• Make sure your phone has an active internet connection, then try again in a minute using Resend code.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.textSecondary,
+                lineHeight = 22.sp
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        text = "Got it",
+                        color = tokens.accentBlue,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

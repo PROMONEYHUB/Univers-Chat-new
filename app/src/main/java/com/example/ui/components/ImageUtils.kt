@@ -102,6 +102,68 @@ object ImageUtils {
         }
     }
 
+    fun decodeAvatarCropPreview(context: Context, uri: Uri): Bitmap? {
+        return try {
+            decodeUriToBitmap(context, uri, 1024)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Applies interactive pan/zoom crop inside a 1:1 square, resizes to exact 256x256,
+     * and encodes JPEG at quality 75 (guaranteeing total dataUri <= 40,000 chars).
+     */
+    fun encodeCircleAvatar256Jpeg75(
+        context: Context,
+        uri: Uri,
+        zoom: Float = 1f,
+        normalizedPanX: Float = 0f,
+        normalizedPanY: Float = 0f
+    ): String? {
+        return try {
+            val original = decodeUriToBitmap(context, uri, 1024) ?: return null
+            val minSide = min(original.width, original.height).coerceAtLeast(1)
+            val safeZoom = zoom.coerceIn(1f, 3f)
+            val cropSide = (minSide / safeZoom).roundToInt().coerceIn(1, minSide)
+
+            val maxOffsetX = ((original.width - cropSide) / 2f).coerceAtLeast(0f)
+            val maxOffsetY = ((original.height - cropSide) / 2f).coerceAtLeast(0f)
+            val centerX = original.width / 2f - normalizedPanX.coerceIn(-1f, 1f) * maxOffsetX
+            val centerY = original.height / 2f - normalizedPanY.coerceIn(-1f, 1f) * maxOffsetY
+
+            val cropLeft = (centerX - cropSide / 2f).roundToInt().coerceIn(0, original.width - cropSide)
+            val cropTop = (centerY - cropSide / 2f).roundToInt().coerceIn(0, original.height - cropSide)
+
+            val cropped = Bitmap.createBitmap(original, cropLeft, cropTop, cropSide, cropSide)
+            if (cropped != original) original.recycle()
+
+            val scaled = if (cropped.width != AVATAR_MAX_DIMENSION_PX || cropped.height != AVATAR_MAX_DIMENSION_PX) {
+                Bitmap.createScaledBitmap(cropped, AVATAR_MAX_DIMENSION_PX, AVATAR_MAX_DIMENSION_PX, true)
+            } else {
+                cropped
+            }
+            if (scaled != cropped) cropped.recycle()
+
+            var quality = 75
+            var dataUri: String? = null
+            while (quality >= 40) {
+                val baos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                val encoded = AVATAR_DATA_URI_PREFIX + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                if (encoded.length <= 39_500) {
+                    dataUri = encoded
+                    break
+                }
+                quality -= 10
+            }
+            if (!scaled.isRecycled) scaled.recycle()
+            dataUri
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     fun isDataUri(value: String?): Boolean {
         return !value.isNullOrBlank() && value.startsWith("data:image/")
     }

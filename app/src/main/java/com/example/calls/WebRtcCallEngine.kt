@@ -409,30 +409,91 @@ class WebRtcCallEngine(
         }
     }
 
+    private var lastTotalPacketsReceived = 0L
+    private var lastTotalPacketsLost = 0L
+    private var degradedSampleStreak = 0
+    private var healthySampleStreak = 0
+    @Volatile
+    private var currentPoorConnection = false
+
     fun sampleAudioLevel(onSample: (Float) -> Unit) {
+        sampleCallTelemetry(isMuted = false) { level, _ ->
+            onSample(level)
+        }
+    }
+
+    fun sampleCallTelemetry(
+        isMuted: Boolean,
+        onSample: (audioLevel: Float, isPoorConnection: Boolean) -> Unit
+    ) {
         if (isDisposed) {
-            onSample(0f)
+            onSample(0f, false)
             return
         }
         val pc = peerConnection ?: run {
-            onSample(0f)
+            onSample(0f, false)
             return
         }
         runCatching {
             pc.getStats { report ->
                 var maxLevel = 0f
+                var highRttOrJitter = false
+                var totalReceived = 0L
+                var totalLost = 0L
+
                 report?.statsMap?.values?.forEach { stats ->
                     val type = stats.type
-                    if (type == "media-source" || type == "inbound-rtp") {
+                    if (type == "inbound-rtp" || (!isMuted && type == "media-source")) {
                         val raw = stats.members["audioLevel"] as? Number
                         val level = raw?.toFloat()?.coerceIn(0f, 1f) ?: 0f
                         if (level > maxLevel) maxLevel = level
                     }
+                    if (type == "inbound-rtp") {
+                        val jitter = (stats.members["jitter"] as? Number)?.toDouble() ?: 0.0
+                        if (jitter > 0.06) {
+                            highRttOrJitter = true
+                        }
+                        val received = (stats.members["packetsReceived"] as? Number)?.toLong() ?: 0L
+                        val lost = (stats.members["packetsLost"] as? Number)?.toLong() ?: 0L
+                        totalReceived += received.coerceAtLeast(0L)
+                        totalLost += lost.coerceAtLeast(0L)
+                    } else if (type == "candidate-pair") {
+                        val nominated = stats.members["nominated"] as? Boolean ?: false
+                        val state = stats.members["state"] as? String
+                        if (nominated || state == "succeeded") {
+                            val rtt = (stats.members["currentRoundTripTime"] as? Number)?.toDouble() ?: 0.0
+                            if (rtt > 0.45) {
+                                highRttOrJitter = true
+                            }
+                        }
+                    }
                 }
-                onSample(maxLevel)
+
+                val deltaReceived = (totalReceived - lastTotalPacketsReceived).coerceAtLeast(0L)
+                val deltaLost = (totalLost - lastTotalPacketsLost).coerceAtLeast(0L)
+                lastTotalPacketsReceived = totalReceived
+                lastTotalPacketsLost = totalLost
+                val deltaTotal = deltaReceived + deltaLost
+                val highPacketLoss = deltaTotal >= 10L && (deltaLost.toDouble() / deltaTotal.toDouble()) > 0.08
+
+                if (highRttOrJitter || highPacketLoss) {
+                    degradedSampleStreak += 1
+                    healthySampleStreak = 0
+                    if (degradedSampleStreak >= 5) {
+                        currentPoorConnection = true
+                    }
+                } else {
+                    healthySampleStreak += 1
+                    degradedSampleStreak = 0
+                    if (healthySampleStreak >= 10) {
+                        currentPoorConnection = false
+                    }
+                }
+
+                onSample(maxLevel, currentPoorConnection)
             }
         }.onFailure {
-            onSample(0f)
+            onSample(0f, false)
         }
     }
 

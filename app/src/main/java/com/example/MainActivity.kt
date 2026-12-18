@@ -1,11 +1,14 @@
 package com.example
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -150,6 +153,7 @@ import com.example.ui.components.TelegramPreferencesState
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.components.rememberSystemReducedMotion
+import com.example.ui.profile.ProfileQrUtils
 import com.example.ui.screens.CallHostOverlay
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatsScreen
@@ -190,6 +194,8 @@ object Routes {
 
 class MainActivity : ComponentActivity() {
     private var jankMonitor: DebugJankMonitor? = null
+    private var isVideoCallPipEligible: Boolean = false
+    private var isInPipModeState by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Guard against corrupted or incompatible savedInstanceState across app updates
@@ -254,6 +260,7 @@ class MainActivity : ComponentActivity() {
                     PulseChatApp(
                         themePrefs = themePrefs,
                         isDark = resolvedDark,
+                        isInPipMode = isInPipModeState,
                         onFatalError = { fatalError = it }
                     )
                 }
@@ -283,6 +290,48 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         runCatching { handleNotificationDeepLink(intent) }
+    }
+
+    fun updateVideoCallPipEligibility(eligible: Boolean) {
+        isVideoCallPipEligible = eligible
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            runCatching {
+                setPictureInPictureParams(buildVideoCallPipParams(autoEnter = eligible))
+            }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            isVideoCallPipEligible &&
+            !isInPictureInPictureMode &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            runCatching {
+                enterPictureInPictureMode(buildVideoCallPipParams(autoEnter = true))
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipModeState = isInPictureInPictureMode
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    private fun buildVideoCallPipParams(autoEnter: Boolean): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(9, 16))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+        }
+        return builder.build()
     }
 
     private fun handleNotificationDeepLink(intent: Intent?) {
@@ -323,6 +372,13 @@ class MainActivity : ComponentActivity() {
         val action = intent.action
         if (action == NotificationHelper.ACTION_ACCEPT_CALL && !callId.isNullOrBlank()) {
             MessageNotificationCoordinator.emitPendingCallAccept(callId)
+        }
+
+        val uriHandle = runCatching {
+            ProfileQrUtils.parseHandleFromUriOrQr(intent.data?.toString())
+        }.getOrNull()
+        if (!uriHandle.isNullOrBlank()) {
+            MessageNotificationCoordinator.emitDeepLinkHandle(uriHandle)
         }
     }
 }
@@ -387,6 +443,7 @@ fun FatalCrashRecoveryScreen(
 fun PulseChatApp(
     themePrefs: TelegramPreferencesState? = null,
     isDark: Boolean = isSystemInDarkTheme(),
+    isInPipMode: Boolean = false,
     onFatalError: (Throwable) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -422,7 +479,8 @@ fun PulseChatApp(
                     AuthenticatedShell(
                         currentUserId = user.uid,
                         themePrefs = resolvedPrefs,
-                        isDark = isDark
+                        isDark = isDark,
+                        isInPipMode = isInPipMode
                     )
                 }
             }
@@ -434,7 +492,8 @@ fun PulseChatApp(
 private fun AuthenticatedShell(
     currentUserId: String,
     themePrefs: TelegramPreferencesState,
-    isDark: Boolean
+    isDark: Boolean,
+    isInPipMode: Boolean
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -474,6 +533,7 @@ private fun AuthenticatedShell(
     }
 
     val currentUserProfile by mainViewModel.currentUserProfile.collectAsStateWithLifecycle()
+    val currentUserAvatars by mainViewModel.currentUserAvatars.collectAsStateWithLifecycle()
     val hasLoadedProfile by mainViewModel.hasLoadedProfile.collectAsStateWithLifecycle()
     val privateUser by mainViewModel.privateUser.collectAsStateWithLifecycle()
     val blockedUserIds by mainViewModel.blockedUserIds.collectAsStateWithLifecycle()
@@ -490,6 +550,7 @@ private fun AuthenticatedShell(
     val localContactNamesByHash by mainViewModel.localContactNamesByHash.collectAsStateWithLifecycle()
     val isSyncingContacts by mainViewModel.isSyncingContacts.collectAsStateWithLifecycle()
     val usernameCheckState by mainViewModel.usernameCheckState.collectAsStateWithLifecycle()
+    val usernameCooldownDays by mainViewModel.usernameCooldownDays.collectAsStateWithLifecycle()
     val incomingCall by callViewModel.incomingCall.collectAsStateWithLifecycle()
     val callState by callViewModel.callState.collectAsStateWithLifecycle()
     val callNotice by callViewModel.callNotice.collectAsStateWithLifecycle()
@@ -769,6 +830,7 @@ private fun AuthenticatedShell(
     val readReceiptsEnabled = privateUser?.readReceiptsEnabled ?: true
     val pendingDeepLinkId by MessageNotificationCoordinator.pendingDeepLinkConversationId.collectAsStateWithLifecycle()
     val pendingDeepLinkUserId by MessageNotificationCoordinator.pendingDeepLinkUserId.collectAsStateWithLifecycle()
+    val pendingDeepLinkHandle by MessageNotificationCoordinator.pendingDeepLinkHandle.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -854,6 +916,25 @@ private fun AuthenticatedShell(
                         MessageNotificationCoordinator.consumeDeepLinkUser()
                     }
                 }
+                LaunchedEffect(pendingDeepLinkHandle) {
+                    val targetHandle = pendingDeepLinkHandle
+                    if (!targetHandle.isNullOrBlank()) {
+                        MessageNotificationCoordinator.consumeDeepLinkHandle()
+                        mainViewModel.resolveHandleToUid(targetHandle) { uid, err ->
+                            if (uid == currentUserId) {
+                                expandedViewingUserId = null
+                                activeTab = Routes.PROFILE
+                            } else if (!uid.isNullOrBlank()) {
+                                expandedViewingUserId = uid
+                                activeTab = Routes.PEOPLE
+                            } else {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(err ?: "User @$targetHandle not found")
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -885,6 +966,7 @@ private fun AuthenticatedShell(
                         }
                         UserProfileDetailScreen(
                             profile = viewedProfile,
+                            targetUserId = viewingUserId,
                             isBlocked = viewingUserId in blockedUserIds,
                             onBack = { expandedViewingUserId = null },
                             onStartChat = { person ->
@@ -932,6 +1014,7 @@ private fun AuthenticatedShell(
                                     mainViewModel.setUserBlocked(pid, pid !in blockedUserIds)
                                 }
                             },
+                            onFetchFreshSnapshot = mainViewModel::loadPublicUserSnapshot,
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                     } else if (expandedShowNotifications) {
@@ -1148,7 +1231,16 @@ private fun AuthenticatedShell(
                             linkPreviewsEnabled = themePrefs.linkPreviewsEnabled,
                             onToggleLinkPreviews = themePrefs::updateLinkPreviewsEnabled,
                             usernameCheckState = usernameCheckState,
-                            onUsernameChange = mainViewModel::onUsernameCheckChanged
+                            onUsernameChange = mainViewModel::onUsernameCheckChanged,
+                            currentUserAvatars = currentUserAvatars,
+                            usernameCooldownDays = usernameCooldownDays,
+                            onRefreshUsernameCooldown = { mainViewModel.refreshUsernameCooldown() },
+                            onSaveEditedProfile = mainViewModel::saveEditedProfile,
+                            onFetchPublicSnapshot = mainViewModel::loadPublicUserSnapshot,
+                            onResolveHandleToUid = mainViewModel::resolveHandleToUid,
+                            onOpenUserProfileById = { targetUid ->
+                                expandedViewingUserId = targetUid
+                            }
                         )
                     }
                 }
@@ -1170,6 +1262,27 @@ private fun AuthenticatedShell(
                         launchSingleTop = true
                     }
                     MessageNotificationCoordinator.consumeDeepLinkUser()
+                }
+            }
+            LaunchedEffect(pendingDeepLinkHandle) {
+                val targetHandle = pendingDeepLinkHandle
+                if (!targetHandle.isNullOrBlank()) {
+                    MessageNotificationCoordinator.consumeDeepLinkHandle()
+                    mainViewModel.resolveHandleToUid(targetHandle) { uid, err ->
+                        if (uid == currentUserId) {
+                            navController.navigate(Routes.PROFILE) {
+                                launchSingleTop = true
+                            }
+                        } else if (!uid.isNullOrBlank()) {
+                            navController.navigate(Routes.userProfile(uid)) {
+                                launchSingleTop = true
+                            }
+                        } else {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(err ?: "User @$targetHandle not found")
+                            }
+                        }
+                    }
                 }
             }
             val showTopLevelNav = currentRoute in setOf(Routes.CHATS, Routes.PEOPLE, Routes.PROFILE)
@@ -1473,7 +1586,18 @@ private fun AuthenticatedShell(
                                                     linkPreviewsEnabled = themePrefs.linkPreviewsEnabled,
                                                     onToggleLinkPreviews = themePrefs::updateLinkPreviewsEnabled,
                                                     usernameCheckState = usernameCheckState,
-                                                    onUsernameChange = mainViewModel::onUsernameCheckChanged
+                                                    onUsernameChange = mainViewModel::onUsernameCheckChanged,
+                                                    currentUserAvatars = currentUserAvatars,
+                                                    usernameCooldownDays = usernameCooldownDays,
+                                                    onRefreshUsernameCooldown = { mainViewModel.refreshUsernameCooldown() },
+                                                    onSaveEditedProfile = mainViewModel::saveEditedProfile,
+                                                    onFetchPublicSnapshot = mainViewModel::loadPublicUserSnapshot,
+                                                    onResolveHandleToUid = mainViewModel::resolveHandleToUid,
+                                                    onOpenUserProfileById = { targetUid ->
+                                                        navController.navigate(Routes.userProfile(targetUid)) {
+                                                            launchSingleTop = true
+                                                        }
+                                                    }
                                                 )
                                         }
 
@@ -1539,6 +1663,7 @@ private fun AuthenticatedShell(
                                                 }
                                                 UserProfileDetailScreen(
                                                     profile = targetProfile,
+                                                    targetUserId = targetUserId,
                                                     isBlocked = targetUserId in blockedUserIds,
                                                     onBack = { navController.popBackStack() },
                                                     onStartChat = { person ->
@@ -1585,7 +1710,8 @@ private fun AuthenticatedShell(
                                                         if (pid.isNotBlank()) {
                                                             mainViewModel.setUserBlocked(pid, pid !in blockedUserIds)
                                                         }
-                                                    }
+                                                    },
+                                                    onFetchFreshSnapshot = mainViewModel::loadPublicUserSnapshot
                                                 )
                                         }
 
@@ -1714,12 +1840,29 @@ private fun AuthenticatedShell(
             }
         }
 
+        val isPipEligibleForVideoCall = callState.session?.isVideoCall == true &&
+            !callState.isMinimized &&
+            callState.phase != CallConnectionPhase.IDLE &&
+            callState.phase != CallConnectionPhase.ENDED
+        val hostActivity = context as? MainActivity
+        LaunchedEffect(isPipEligibleForVideoCall, hostActivity) {
+            hostActivity?.updateVideoCallPipEligibility(isPipEligibleForVideoCall)
+        }
+        DisposableEffect(hostActivity) {
+            onDispose {
+                hostActivity?.updateVideoCallPipEligibility(false)
+            }
+        }
+
         CallHostOverlay(
             currentUserId = currentUserId,
             incomingCall = incomingCall,
             callState = callState,
             durationSecondsFlow = callViewModel.callDurationSeconds,
             audioLevelFlow = callViewModel.audioLevel,
+            currentUserName = currentUserProfile?.displayName?.takeIf { it.isNotBlank() } ?: "You",
+            currentUserPhotoUrl = currentUserProfile?.photoUrl,
+            isInPipMode = isInPipMode,
             onAcceptIncoming = { session ->
                 launchWithCallPermissions(PendingCallAction.Accept(session))
             },
@@ -1738,7 +1881,7 @@ private fun AuthenticatedShell(
         )
 
         IosInAppNotificationBanner(
-            banner = if (themePrefs.inAppBannersEnabled) activeBanner else null,
+            banner = if (!isInPipMode && themePrefs.inAppBannersEnabled) activeBanner else null,
             showMessagePreview = themePrefs.showMessagePreviews,
             onOpenConversation = { convId ->
                 activeBanner = null

@@ -20,6 +20,15 @@
     <string name="video_call">Video Call</string>
     <string name="incoming_voice_call">Incoming Voice Call</string>
     <string name="incoming_video_call">Incoming Video Call</string>
+    <string name="call_incoming_voice_subtitle">Univers Chat voice call</string>
+    <string name="call_incoming_video_subtitle">Univers Chat video call</string>
+    <string name="call_status_calling">Calling</string>
+    <string name="call_status_ringing">Ringing</string>
+    <string name="call_status_connecting">Connecting</string>
+    <string name="call_status_reconnecting">Reconnecting…</string>
+    <string name="call_poor_connection_banner">Poor connection</string>
+    <string name="call_reconnecting_banner">Reconnecting…</string>
+    <string name="call_camera_off">Camera off</string>
     <string name="accept_call">Accept</string>
     <string name="decline_call">Decline</string>
     <string name="end_call">End Call</string>
