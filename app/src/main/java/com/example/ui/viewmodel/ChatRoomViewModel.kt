@@ -662,6 +662,22 @@ class ChatRoomViewModel(
         }
     }
 
+    fun updateDisappearingDuration(
+        conversation: Conversation,
+        senderProfile: UserProfile,
+        durationMs: Long,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.updateDisappearingDuration(conversation, senderProfile, durationMs)
+                .onSuccess { onComplete(true) }
+                .onFailure { err ->
+                    _errorBanner.value = err.localizedMessage ?: "Failed to update disappearing messages timer"
+                    onComplete(false)
+                }
+        }
+    }
+
     fun forwardMessage(
         targetConversation: Conversation,
         senderProfile: UserProfile,

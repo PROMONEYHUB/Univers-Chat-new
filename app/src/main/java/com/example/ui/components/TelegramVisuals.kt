@@ -26,6 +26,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.privacy.AppLockTimeout
+import com.example.privacy.GravityVector
+import com.example.privacy.TiltApplyTo
+import com.example.privacy.TiltSensitivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -124,6 +128,56 @@ class UniversPreferencesState(context: Context) {
     var allowStrangerCalls by mutableStateOf(false)
         private set
 
+    // Tilt protection (stored locally only; never uploaded)
+    var tiltProtectionEnabled by mutableStateOf(false)
+        private set
+
+    var tiltProtectionSensitivity by mutableStateOf(TiltSensitivity.MEDIUM)
+        private set
+
+    var tiltProtectionApplyTo by mutableStateOf(TiltApplyTo.ALL_CHATS)
+        private set
+
+    var tiltBaselineVector by mutableStateOf<GravityVector?>(null)
+        private set
+
+    // Feel & accessibility preferences
+    var hapticsEnabled by mutableStateOf(true)
+        private set
+
+    var reduceMotionEnabled by mutableStateOf(false)
+        private set
+
+    var reduceEffectsEnabled by mutableStateOf(false)
+        private set
+
+    // Per-conversation message drafts persisted locally
+    var chatDrafts by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
+    // Conversations where the user explicitly turned OFF notification previews ("Encrypted message").
+    // Default is empty -> every chat shows normal message previews by default.
+    var chatPreviewHiddenIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    // Conversations hidden behind the biometric Locked Chats folder (stored locally only).
+    var hiddenConversationIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    // Preferred voice message playback speed: 1.0f, 1.5f, or 2.0f
+    var voicePlaybackSpeed by mutableStateOf(1.0f)
+        private set
+
+    // Biometric App Lock settings
+    var appLockEnabled by mutableStateOf(false)
+        private set
+    var appLockTimeout by mutableStateOf(AppLockTimeout.IMMEDIATE)
+        private set
+
+    // Per-conversation wallpaper overrides ("preset:<id>" or "file:<path>")
+    var chatWallpapers by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
     suspend fun loadFromDisk() {
         val loaded = withContext(Dispatchers.IO) {
             val night = when (prefs.getInt(KEY_NIGHT_MODE, 1)) {
@@ -155,7 +209,44 @@ class UniversPreferencesState(context: Context) {
                 notifyOnJoin = prefs.getBoolean(KEY_NOTIFY_ON_JOIN, true),
                 linkPreviews = prefs.getBoolean(KEY_LINK_PREVIEWS, true),
                 strictContacts = prefs.getBoolean(KEY_STRICT_CONTACTS, true),
-                strangerCalls = prefs.getBoolean(KEY_STRANGER_CALLS, false)
+                strangerCalls = prefs.getBoolean(KEY_STRANGER_CALLS, false),
+                tiltProtectionEnabled = prefs.getBoolean(KEY_TILT_ENABLED, false),
+                tiltProtectionSensitivity = TiltSensitivity.fromKey(prefs.getString(KEY_TILT_SENSITIVITY, TiltSensitivity.MEDIUM.key)),
+                tiltProtectionApplyTo = TiltApplyTo.fromKey(prefs.getString(KEY_TILT_APPLY_TO, TiltApplyTo.ALL_CHATS.key)),
+                tiltBaselineVector = if (prefs.getBoolean(KEY_TILT_CALIBRATED, false)) {
+                    GravityVector(
+                        x = prefs.getFloat(KEY_TILT_BASE_X, 0f),
+                        y = prefs.getFloat(KEY_TILT_BASE_Y, 0f),
+                        z = prefs.getFloat(KEY_TILT_BASE_Z, 0f)
+                    ).normalized()
+                } else {
+                    null
+                },
+                hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, true),
+                reduceMotionEnabled = prefs.getBoolean(KEY_REDUCE_MOTION_ENABLED, false),
+                reduceEffectsEnabled = prefs.getBoolean(KEY_REDUCE_EFFECTS_ENABLED, false),
+                drafts = prefs.all
+                    .filterKeys { it.startsWith(KEY_DRAFT_PREFIX) }
+                    .mapNotNull { (k, v) ->
+                        val text = (v as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        k.removePrefix(KEY_DRAFT_PREFIX) to text
+                    }.toMap(),
+                chatPreviewHiddenIds = prefs.all
+                    .filterKeys { it.startsWith(KEY_CHAT_PREVIEW_PREFIX) }
+                    .mapNotNull { (k, v) ->
+                        if (v == false) k.removePrefix(KEY_CHAT_PREVIEW_PREFIX) else null
+                    }.toSet(),
+                hiddenConversationIds = prefs.getStringSet(KEY_HIDDEN_CHAT_IDS, emptySet()).orEmpty().toSet(),
+                voicePlaybackSpeed = prefs.getFloat(KEY_VOICE_PLAYBACK_SPEED, 1.0f)
+                    .takeIf { it == 1.0f || it == 1.5f || it == 2.0f } ?: 1.0f,
+                appLockEnabled = prefs.getBoolean(KEY_APP_LOCK_ENABLED, false),
+                appLockTimeout = AppLockTimeout.fromKey(prefs.getString(KEY_APP_LOCK_TIMEOUT, AppLockTimeout.IMMEDIATE.key)),
+                chatWallpapers = prefs.all
+                    .filterKeys { it.startsWith(KEY_CHAT_WALLPAPER_PREFIX) }
+                    .mapNotNull { (k, v) ->
+                        val str = (v as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        k.removePrefix(KEY_CHAT_WALLPAPER_PREFIX) to str
+                    }.toMap()
             )
         }
         nightModeOverride = loaded.nightMode
@@ -181,6 +272,20 @@ class UniversPreferencesState(context: Context) {
         linkPreviewsEnabled = loaded.linkPreviews
         strictContactPrivacy = loaded.strictContacts
         allowStrangerCalls = loaded.strangerCalls
+        tiltProtectionEnabled = loaded.tiltProtectionEnabled
+        tiltProtectionSensitivity = loaded.tiltProtectionSensitivity
+        tiltProtectionApplyTo = loaded.tiltProtectionApplyTo
+        tiltBaselineVector = loaded.tiltBaselineVector
+        hapticsEnabled = loaded.hapticsEnabled
+        reduceMotionEnabled = loaded.reduceMotionEnabled
+        reduceEffectsEnabled = loaded.reduceEffectsEnabled
+        chatDrafts = loaded.drafts
+        chatPreviewHiddenIds = loaded.chatPreviewHiddenIds
+        hiddenConversationIds = loaded.hiddenConversationIds
+        voicePlaybackSpeed = loaded.voicePlaybackSpeed
+        appLockEnabled = loaded.appLockEnabled
+        appLockTimeout = loaded.appLockTimeout
+        chatWallpapers = loaded.chatWallpapers
     }
 
     fun toggleNightMode(currentlyDark: Boolean) {
@@ -380,6 +485,170 @@ class UniversPreferencesState(context: Context) {
         }
     }
 
+    fun updateTiltProtectionEnabled(enabled: Boolean) {
+        tiltProtectionEnabled = enabled
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_TILT_ENABLED, enabled).apply()
+        }
+    }
+
+    fun updateTiltProtectionSensitivity(sensitivity: TiltSensitivity) {
+        tiltProtectionSensitivity = sensitivity
+        ioScope.launch {
+            prefs.edit().putString(KEY_TILT_SENSITIVITY, sensitivity.key).apply()
+        }
+    }
+
+    fun updateTiltProtectionApplyTo(applyTo: TiltApplyTo) {
+        tiltProtectionApplyTo = applyTo
+        ioScope.launch {
+            prefs.edit().putString(KEY_TILT_APPLY_TO, applyTo.key).apply()
+        }
+    }
+
+    fun saveTiltBaselineVector(vector: GravityVector) {
+        val normalized = vector.normalized() ?: return
+        tiltBaselineVector = normalized
+        ioScope.launch {
+            prefs.edit()
+                .putBoolean(KEY_TILT_CALIBRATED, true)
+                .putFloat(KEY_TILT_BASE_X, normalized.x)
+                .putFloat(KEY_TILT_BASE_Y, normalized.y)
+                .putFloat(KEY_TILT_BASE_Z, normalized.z)
+                .apply()
+        }
+    }
+
+    fun updateHapticsEnabled(enabled: Boolean) {
+        hapticsEnabled = enabled
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, enabled).apply()
+        }
+    }
+
+    fun updateReduceMotionEnabled(enabled: Boolean) {
+        reduceMotionEnabled = enabled
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_REDUCE_MOTION_ENABLED, enabled).apply()
+        }
+    }
+
+    fun updateReduceEffectsEnabled(enabled: Boolean) {
+        reduceEffectsEnabled = enabled
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_REDUCE_EFFECTS_ENABLED, enabled).apply()
+        }
+    }
+
+    fun draftFor(conversationId: String): String = chatDrafts[conversationId].orEmpty()
+
+    fun updateDraft(conversationId: String, text: String) {
+        if (conversationId.isBlank()) return
+        val nextMap = chatDrafts.toMutableMap()
+        if (text.isBlank()) {
+            nextMap.remove(conversationId)
+        } else {
+            nextMap[conversationId] = text
+        }
+        chatDrafts = nextMap
+        ioScope.launch {
+            val editor = prefs.edit()
+            if (text.isBlank()) {
+                editor.remove("$KEY_DRAFT_PREFIX$conversationId")
+            } else {
+                editor.putString("$KEY_DRAFT_PREFIX$conversationId", text)
+            }
+            editor.apply()
+        }
+    }
+
+    fun isChatNotificationPreviewEnabled(conversationId: String): Boolean {
+        if (conversationId.isBlank()) return true
+        return conversationId !in chatPreviewHiddenIds
+    }
+
+    fun setChatNotificationPreviewEnabled(conversationId: String, showPreview: Boolean) {
+        if (conversationId.isBlank()) return
+        val next = chatPreviewHiddenIds.toMutableSet()
+        if (showPreview) {
+            next.remove(conversationId)
+        } else {
+            next.add(conversationId)
+        }
+        chatPreviewHiddenIds = next
+        ioScope.launch {
+            prefs.edit().putBoolean("$KEY_CHAT_PREVIEW_PREFIX$conversationId", showPreview).apply()
+        }
+    }
+
+    fun isConversationHidden(conversationId: String): Boolean {
+        if (conversationId.isBlank()) return false
+        return conversationId in hiddenConversationIds
+    }
+
+    fun setConversationHidden(conversationId: String, hidden: Boolean) {
+        if (conversationId.isBlank()) return
+        val next = hiddenConversationIds.toMutableSet()
+        if (hidden) {
+            next.add(conversationId)
+        } else {
+            next.remove(conversationId)
+        }
+        hiddenConversationIds = next.toSet()
+        ioScope.launch {
+            prefs.edit().putStringSet(KEY_HIDDEN_CHAT_IDS, next.toSet()).apply()
+        }
+    }
+
+    fun updateVoicePlaybackSpeed(speed: Float) {
+        val normalized = when {
+            speed >= 1.9f -> 2.0f
+            speed >= 1.4f -> 1.5f
+            else -> 1.0f
+        }
+        voicePlaybackSpeed = normalized
+        ioScope.launch {
+            prefs.edit().putFloat(KEY_VOICE_PLAYBACK_SPEED, normalized).apply()
+        }
+    }
+
+    fun updateAppLockEnabled(enabled: Boolean) {
+        appLockEnabled = enabled
+        ioScope.launch {
+            prefs.edit().putBoolean(KEY_APP_LOCK_ENABLED, enabled).apply()
+        }
+    }
+
+    fun updateAppLockTimeout(timeout: AppLockTimeout) {
+        appLockTimeout = timeout
+        ioScope.launch {
+            prefs.edit().putString(KEY_APP_LOCK_TIMEOUT, timeout.key).apply()
+        }
+    }
+
+    fun wallpaperFor(conversationId: String): String? {
+        if (conversationId.isBlank()) return null
+        return chatWallpapers[conversationId]
+    }
+
+    fun setChatWallpaper(conversationId: String, wallpaperValue: String?) {
+        if (conversationId.isBlank()) return
+        val next = chatWallpapers.toMutableMap()
+        if (wallpaperValue.isNullOrBlank()) {
+            next.remove(conversationId)
+            chatWallpapers = next.toMap()
+            ioScope.launch {
+                prefs.edit().remove("$KEY_CHAT_WALLPAPER_PREFIX$conversationId").apply()
+            }
+        } else {
+            next[conversationId] = wallpaperValue
+            chatWallpapers = next.toMap()
+            ioScope.launch {
+                prefs.edit().putString("$KEY_CHAT_WALLPAPER_PREFIX$conversationId", wallpaperValue).apply()
+            }
+        }
+    }
+
     fun clearAllLocal() {
         ioScope.launch {
             prefs.edit().clear().apply()
@@ -409,7 +678,21 @@ class UniversPreferencesState(context: Context) {
         val notifyOnJoin: Boolean,
         val linkPreviews: Boolean,
         val strictContacts: Boolean,
-        val strangerCalls: Boolean
+        val strangerCalls: Boolean,
+        val tiltProtectionEnabled: Boolean,
+        val tiltProtectionSensitivity: TiltSensitivity,
+        val tiltProtectionApplyTo: TiltApplyTo,
+        val tiltBaselineVector: GravityVector?,
+        val hapticsEnabled: Boolean,
+        val reduceMotionEnabled: Boolean,
+        val reduceEffectsEnabled: Boolean,
+        val drafts: Map<String, String>,
+        val chatPreviewHiddenIds: Set<String>,
+        val hiddenConversationIds: Set<String>,
+        val voicePlaybackSpeed: Float,
+        val appLockEnabled: Boolean,
+        val appLockTimeout: AppLockTimeout,
+        val chatWallpapers: Map<String, String>
     )
 
     companion object {
@@ -448,6 +731,23 @@ class UniversPreferencesState(context: Context) {
         private const val KEY_LINK_PREVIEWS = "link_previews_enabled"
         private const val KEY_STRICT_CONTACTS = "strict_contact_privacy"
         private const val KEY_STRANGER_CALLS = "allow_stranger_calls"
+        private const val KEY_TILT_ENABLED = "tilt_protection_enabled"
+        private const val KEY_TILT_SENSITIVITY = "tilt_protection_sensitivity"
+        private const val KEY_TILT_APPLY_TO = "tilt_protection_apply_to"
+        private const val KEY_TILT_CALIBRATED = "tilt_protection_calibrated"
+        private const val KEY_TILT_BASE_X = "tilt_protection_baseline_x"
+        private const val KEY_TILT_BASE_Y = "tilt_protection_baseline_y"
+        private const val KEY_TILT_BASE_Z = "tilt_protection_baseline_z"
+        private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+        private const val KEY_REDUCE_MOTION_ENABLED = "reduce_motion_enabled"
+        private const val KEY_REDUCE_EFFECTS_ENABLED = "reduce_effects_enabled"
+        private const val KEY_DRAFT_PREFIX = "chat_draft_"
+        private const val KEY_CHAT_PREVIEW_PREFIX = "show_preview_chat_"
+        private const val KEY_HIDDEN_CHAT_IDS = "hidden_chat_ids"
+        private const val KEY_VOICE_PLAYBACK_SPEED = "voice_playback_speed"
+        private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
+        private const val KEY_APP_LOCK_TIMEOUT = "app_lock_timeout"
+        private const val KEY_CHAT_WALLPAPER_PREFIX = "chat_wallpaper_"
     }
 }
 

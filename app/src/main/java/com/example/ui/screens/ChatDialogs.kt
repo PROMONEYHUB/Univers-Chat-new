@@ -46,10 +46,13 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -378,7 +381,11 @@ fun GroupInfoDialog(
     photoMessages: List<Message> = emptyList(),
     onOpenPhoto: (Bitmap, String, String) -> Unit = { _, _, _ -> },
     onTogglePin: () -> Unit = {},
-    onToggleMute: () -> Unit = {}
+    onToggleMute: () -> Unit = {},
+    onOpenGallery: (() -> Unit)? = null,
+    disappearingDurationMs: Long? = null,
+    onOpenDisappearing: (() -> Unit)? = null,
+    onOpenWallpaper: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -883,6 +890,73 @@ fun GroupInfoDialog(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(if (isMuted) "Unmute" else "Mute", maxLines = 1)
+                            }
+                        }
+
+                        if (onOpenGallery != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.lightTap()
+                                    onDismiss()
+                                    onOpenGallery()
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("group_info_open_gallery_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoLibrary,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Media, links & voice", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        if (onOpenDisappearing != null || onOpenWallpaper != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (onOpenDisappearing != null) {
+                                    val timerLabel = com.example.privacy.DisappearingOption
+                                        .fromDurationMs(disappearingDurationMs)
+                                        .let { if (it.shortBadge.isNotEmpty()) "Timer: ${it.shortBadge}" else "Timer: Off" }
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.lightTap()
+                                            onOpenDisappearing()
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("group_info_disappearing_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(timerLabel, maxLines = 1)
+                                    }
+                                }
+                                if (onOpenWallpaper != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.lightTap()
+                                            onOpenWallpaper()
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("group_info_wallpaper_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Wallpaper, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Wallpaper", maxLines = 1)
+                                    }
+                                }
                             }
                         }
 

@@ -291,39 +291,45 @@ fun IncomingPulsingAvatarStage(
     avatarSize: Dp = 132.dp,
     modifier: Modifier = Modifier
 ) {
-    val reduceMotion = LocalReduceMotion.current
-    val ringSize = avatarSize + 84.dp
+    val reduceMotion = com.example.ui.components.useReduceMotion()
+    val ringSize = avatarSize * 1.95f
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(ringSize)
     ) {
         if (!reduceMotion) {
-            val transition = rememberInfiniteTransition(label = "incoming_ring_transition")
-            val progress by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "incoming_ring_progress"
-            )
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val baseRadius = (avatarSize.toPx() / 2f) + 2.dp.toPx()
-                val maxExpand = 38.dp.toPx()
-                val currentRadius = baseRadius + maxExpand * progress
-                val ringAlpha = (1f - progress) * 0.42f
-                drawCircle(
-                    color = ringColor.copy(alpha = ringAlpha),
-                    radius = currentRadius,
-                    center = center,
-                    style = Stroke(width = 2.dp.toPx())
+            val transition = rememberInfiniteTransition(label = "incoming_rings_transition")
+            val cycleMs = 2400
+            val ringProgresses = listOf(0, 800, 1600).map { delayMs ->
+                transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = cycleMs, easing = LinearEasing),
+                        initialStartOffset = androidx.compose.animation.core.StartOffset(delayMs),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "incoming_ring_progress_$delayMs"
                 )
+            }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val baseRadius = avatarSize.toPx() / 2f
+                ringProgresses.forEach { state ->
+                    val progress = state.value
+                    val scale = 1f + 0.9f * progress // 1.0 -> 1.9
+                    val ringAlpha = (1f - progress) * 0.50f // 50% -> 0%
+                    drawCircle(
+                        color = ringColor.copy(alpha = ringAlpha),
+                        radius = baseRadius * scale,
+                        center = center,
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
             }
         } else {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val baseRadius = (avatarSize.toPx() / 2f) + 10.dp.toPx()
+                val baseRadius = (avatarSize.toPx() / 2f) + 12.dp.toPx()
                 drawCircle(
                     color = ringColor.copy(alpha = 0.22f),
                     radius = baseRadius,
@@ -556,7 +562,8 @@ fun CallActionToggleButton(
     activeIconTint: Color = CallButtonActiveContent,
     modifier: Modifier = Modifier
 ) {
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = com.example.ui.components.useReduceMotion()
+    val haptics = com.example.ui.components.rememberMotionHaptics()
     var isPressed by remember { mutableStateOf(false) }
 
     val targetContainer = when {
@@ -584,7 +591,7 @@ fun CallActionToggleButton(
         targetValue = when {
             reduceMotion || !enabled -> 1f
             isPressed -> 0.90f
-            active -> 1.05f
+            active -> 1.04f
             else -> 1f
         },
         animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
@@ -598,7 +605,7 @@ fun CallActionToggleButton(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(56.dp)
+                .size(68.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -607,7 +614,7 @@ fun CallActionToggleButton(
                 .background(containerColor)
                 .border(
                     width = 1.dp,
-                    color = Color.White.copy(alpha = if (active && enabled) 0.45f else 0.14f),
+                    color = Color.White.copy(alpha = if (active && enabled) 0.55f else 0.16f),
                     shape = CircleShape
                 )
                 .pointerInput(enabled) {
@@ -622,7 +629,10 @@ fun CallActionToggleButton(
                 .clickable(
                     enabled = enabled,
                     role = Role.Button,
-                    onClick = onClick
+                    onClick = {
+                        haptics.tick()
+                        onClick()
+                    }
                 )
                 .testTag(testTag)
         ) {
@@ -630,7 +640,7 @@ fun CallActionToggleButton(
                 imageVector = icon,
                 contentDescription = label,
                 tint = iconTint,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(26.dp)
             )
         }
         Spacer(modifier = Modifier.height(6.dp))

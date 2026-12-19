@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -37,6 +39,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
@@ -54,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -70,6 +75,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,13 +83,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.FirebaseBootstrap
 import com.example.data.model.CallSession
 import com.example.data.model.CallTarget
 import com.example.data.model.Conversation
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.toMillisSafe
+import com.example.notifications.NotificationPreviewResolver
+import com.example.privacy.DeviceLockAuthResult
+import com.example.privacy.DeviceLockAuthenticator
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.Motion
 import com.example.ui.components.UniversChatsSkeletonLoading
@@ -124,12 +137,20 @@ fun ChatsScreen(
     externalNewChatTrigger: Int = 0,
     externalNewGroupTrigger: Int = 0,
     externalCallHistoryTrigger: Int = 0,
+    chatDrafts: Map<String, String> = emptyMap(),
     onLookupPhone: ((String, (UserProfile?, String?) -> Unit) -> Unit)? = null,
     onLookupUsername: ((String, (UserProfile?, String?) -> Unit) -> Unit)? = null,
     onRetry: () -> Unit = {},
     hasFloatingBottomBar: Boolean = false,
+    hiddenConversationIds: Set<String> = emptySet(),
+    chatPreviewHiddenIds: Set<String> = emptySet(),
+    globalShowMessagePreviews: Boolean = true,
+    onToggleHideConversation: (Conversation, Boolean) -> Unit = { _, _ -> },
+    onLockedFolderOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
     val accentPrimary = tokens.accentBlue
@@ -140,7 +161,32 @@ fun ChatsScreen(
     var optionsTargetConversation by remember { mutableStateOf<Conversation?>(null) }
     var leaveGroupPickAdminTarget by remember { mutableStateOf<Conversation?>(null) }
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
+    var isLockedFolderOpen by remember { mutableStateOf(false) }
+    var showNoLockScreenDialog by remember { mutableStateOf(false) }
+    var decryptedPreviews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var previewFetchTimestamps by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     val pendingDeleteIds = remember { mutableStateListOf<String>() }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                isLockedFolderOpen = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            onLockedFolderOpenChanged(false)
+        }
+    }
+
+    LaunchedEffect(isLockedFolderOpen) {
+        onLockedFolderOpenChanged(isLockedFolderOpen)
+    }
+
+    BackHandler(enabled = isLockedFolderOpen) {
+        isLockedFolderOpen = false
+    }
 
     LaunchedEffect(externalNewChatTrigger) {
         if (externalNewChatTrigger > 0) {
@@ -168,13 +214,104 @@ fun ChatsScreen(
         peopleList.mapNotNull { p -> p.userId?.takeIf(String::isNotBlank)?.let { it to p.displayName.orEmpty() } }.toMap()
     }
     val allConversations = (conversationsState as? UiState.Success)?.data.orEmpty()
+    val (normalConversations, hiddenConversations) = remember(allConversations, hiddenConversationIds, pendingDeleteIds.size) {
+        val normal = ArrayList<Conversation>(allConversations.size)
+        val hidden = ArrayList<Conversation>()
+        for (conv in allConversations) {
+            val cid = conv.id.orEmpty()
+            if (cid.isBlank() || cid in pendingDeleteIds) continue
+            if (cid in hiddenConversationIds) {
+                hidden.add(conv)
+            } else {
+                normal.add(conv)
+            }
+        }
+        hidden.sortWith(
+            compareByDescending<Conversation> { it.isPinnedBy(currentUserId) }
+                .thenByDescending {
+                    (it.lastMessageAt ?: it.updatedAt ?: it.createdAt)?.toMillisSafe() ?: 0L
+                }
+        )
+        normal.toList() to hidden.toList()
+    }
 
-    val (connectedUserIds, unreadConvCount, tabCounts) = remember(allConversations, currentUserId, blockedUserIds) {
-        val partners = HashSet<String>(allConversations.size)
+    LaunchedEffect(hiddenConversations.isEmpty()) {
+        if (hiddenConversations.isEmpty() && isLockedFolderOpen) {
+            isLockedFolderOpen = false
+        }
+    }
+
+    // Decrypt latest message previews on-device when global + per-chat preview are enabled.
+    LaunchedEffect(
+        allConversations,
+        currentUserId,
+        globalShowMessagePreviews,
+        chatPreviewHiddenIds,
+        hiddenConversationIds,
+        isLockedFolderOpen
+    ) {
+        if (!globalShowMessagePreviews || currentUserId.isBlank()) {
+            if (decryptedPreviews.isNotEmpty()) decryptedPreviews = emptyMap()
+            if (previewFetchTimestamps.isNotEmpty()) previewFetchTimestamps = emptyMap()
+            return@LaunchedEffect
+        }
+        val activeIds = allConversations.mapNotNull { it.id?.takeIf(String::isNotBlank) }.toSet()
+        val allowed = decryptedPreviews.filterKeys { cid ->
+            cid in activeIds &&
+                cid !in chatPreviewHiddenIds &&
+                (cid !in hiddenConversationIds || isLockedFolderOpen)
+        }
+        if (allowed.size != decryptedPreviews.size) {
+            decryptedPreviews = allowed
+        }
+        val validTimestamps = previewFetchTimestamps.filterKeys { cid ->
+            cid in activeIds &&
+                cid !in chatPreviewHiddenIds &&
+                (cid !in hiddenConversationIds || isLockedFolderOpen)
+        }
+        if (validTimestamps.size != previewFetchTimestamps.size) {
+            previewFetchTimestamps = validTimestamps
+        }
+
+        val candidates = allConversations.mapNotNull { conv ->
+            val cid = conv.id.orEmpty()
+            if (cid.isBlank()) return@mapNotNull null
+            if (cid in chatPreviewHiddenIds) return@mapNotNull null
+            if (cid in hiddenConversationIds && !isLockedFolderOpen) return@mapNotNull null
+            if (!NotificationPreviewResolver.isEncryptedPlaceholder(conv.lastMessageText)) return@mapNotNull null
+            val lastTs = (conv.lastMessageAt ?: conv.updatedAt ?: conv.createdAt)?.toMillisSafe() ?: 0L
+            if (previewFetchTimestamps[cid] == lastTs) return@mapNotNull null
+            cid to lastTs
+        }
+        if (candidates.isEmpty()) return@LaunchedEffect
+
+        val db = runCatching { FirebaseBootstrap.firestore(context) }.getOrNull() ?: return@LaunchedEffect
+        val updatedPreviews = decryptedPreviews.toMutableMap()
+        val updatedTimestamps = previewFetchTimestamps.toMutableMap()
+        for ((cid, lastTs) in candidates) {
+            val plaintext = NotificationPreviewResolver.decryptLatestMessagePreview(
+                context = context,
+                db = db,
+                currentUserId = currentUserId,
+                conversationId = cid
+            )
+            updatedTimestamps[cid] = lastTs
+            if (!plaintext.isNullOrBlank()) {
+                updatedPreviews[cid] = plaintext
+            } else {
+                updatedPreviews.remove(cid)
+            }
+        }
+        previewFetchTimestamps = updatedTimestamps.toMap()
+        decryptedPreviews = updatedPreviews.toMap()
+    }
+
+    val (connectedUserIds, unreadConvCount, tabCounts) = remember(normalConversations, currentUserId, blockedUserIds) {
+        val partners = HashSet<String>(normalConversations.size)
         var directCount = 0
         var groupCount = 0
         var unreadCount = 0
-        for (conv in allConversations) {
+        for (conv in normalConversations) {
             when (conv.type) {
                 Conversation.TYPE_DIRECT -> directCount++
                 Conversation.TYPE_GROUP -> groupCount++
@@ -187,12 +324,16 @@ fun ChatsScreen(
             }
         }
         val counts = mapOf(
-            ChatFilter.ALL to allConversations.size,
+            ChatFilter.ALL to normalConversations.size,
             ChatFilter.DIRECT to directCount,
             ChatFilter.GROUPS to groupCount,
             ChatFilter.UNREAD to unreadCount
         )
         Triple(partners.toSet(), unreadCount, counts)
+    }
+
+    val lockedUnreadCount = remember(hiddenConversations, currentUserId) {
+        hiddenConversations.count { it.unreadCountFor(currentUserId) > 0L }
     }
 
     val knownContactIds = remember(connectedUserIds, matchedContactUserIds) {
@@ -256,7 +397,49 @@ fun ChatsScreen(
                         .padding(start = 12.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (!isSearchExpanded) {
+                    if (isLockedFolderOpen) {
+                        IconButton(
+                            onClick = {
+                                haptics.lightTap()
+                                isLockedFolderOpen = false
+                            },
+                            modifier = Modifier.testTag("locked_chats_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back to chats",
+                                tint = tokens.textPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Locked chats",
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${hiddenConversations.size} hidden • Auto-locks when you leave",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                color = tokens.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        HeaderCircleIconButton(
+                            icon = Icons.Rounded.Lock,
+                            contentDescription = "Lock hidden chats now",
+                            iconTint = tokens.accentBlue,
+                            testTag = "locked_chats_lock_now_button",
+                            onClick = {
+                                haptics.lightTap()
+                                isLockedFolderOpen = false
+                            }
+                        )
+                    } else if (!isSearchExpanded) {
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically
@@ -469,12 +652,14 @@ fun ChatsScreen(
                     }
                 }
 
-                TelegramFolderTabsBar(
-                    selectedFilter = selectedFilter,
-                    unreadConvCount = unreadConvCount,
-                    onSelectFilter = onSelectFilter,
-                    tabCounts = tabCounts
-                )
+                if (!isLockedFolderOpen) {
+                    TelegramFolderTabsBar(
+                        selectedFilter = selectedFilter,
+                        unreadConvCount = unreadConvCount,
+                        onSelectFilter = onSelectFilter,
+                        tabCounts = tabCounts
+                    )
+                }
 
                 HorizontalDivider(
                     thickness = 0.6.dp,
@@ -483,29 +668,31 @@ fun ChatsScreen(
             }
         },
         floatingActionButton = {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = tokens.accentBlue,
-                contentColor = Color.White,
-                shadowElevation = 6.dp,
-                onClick = {
-                    haptics.lightTap()
-                    openDialogInGroupMode = false
-                    showNewChatDialog = true
-                },
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(bottom = if (hasFloatingBottomBar) 78.dp else 4.dp)
-                    .size(56.dp)
-                    .testTag("new_chat_fab")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = stringResource(R.string.new_chat),
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+            if (!isLockedFolderOpen) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = tokens.accentBlue,
+                    contentColor = Color.White,
+                    shadowElevation = 6.dp,
+                    onClick = {
+                        haptics.lightTap()
+                        openDialogInGroupMode = false
+                        showNewChatDialog = true
+                    },
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = if (hasFloatingBottomBar) 78.dp else 4.dp)
+                        .size(56.dp)
+                        .testTag("new_chat_fab")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = stringResource(R.string.new_chat),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -558,18 +745,18 @@ fun ChatsScreen(
                 }
                 is UiState.Success -> {
                     val filtered = remember(
-                        conversationsState.data,
+                        normalConversations,
                         searchQuery,
                         selectedFilter,
                         currentUserId,
-                        pendingDeleteIds.size
+                        decryptedPreviews
                     ) {
-                        val seenIds = HashSet<String>(conversationsState.data.size)
-                        val result = ArrayList<Conversation>(conversationsState.data.size)
+                        val seenIds = HashSet<String>(normalConversations.size)
+                        val result = ArrayList<Conversation>(normalConversations.size)
                         val hasSearch = searchQuery.isNotBlank()
-                        for (conv in conversationsState.data) {
+                        for (conv in normalConversations) {
                             val cid = conv.id.orEmpty()
-                            if (cid.isBlank() || cid in pendingDeleteIds) continue
+                            if (cid.isBlank()) continue
                             val matchesFilter = when (selectedFilter) {
                                 ChatFilter.ALL -> true
                                 ChatFilter.DIRECT -> conv.type == Conversation.TYPE_DIRECT
@@ -579,8 +766,9 @@ fun ChatsScreen(
                             if (!matchesFilter) continue
                             if (hasSearch) {
                                 val title = conv.displayTitleFor(currentUserId)
+                                val previewText = decryptedPreviews[cid] ?: conv.lastMessageText.orEmpty()
                                 val matchesSearch = title.contains(searchQuery, ignoreCase = true) ||
-                                    conv.lastMessageText.orEmpty().contains(searchQuery, ignoreCase = true) ||
+                                    previewText.contains(searchQuery, ignoreCase = true) ||
                                     conv.topic.orEmpty().contains(searchQuery, ignoreCase = true)
                                 if (!matchesSearch) continue
                             }
@@ -597,73 +785,78 @@ fun ChatsScreen(
                         result.toList()
                     }
 
-                    val chatsListState = rememberLazyListState()
-
-                    LazyColumn(
-                        state = chatsListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            top = 4.dp,
-                            bottom = if (hasFloatingBottomBar) 128.dp else 104.dp
-                        )
-                    ) {
-                        // "Active Now" contacts horizontal carousel when on ALL filter and not searching
-                        if (searchQuery.isBlank() && selectedFilter == ChatFilter.ALL && activeContacts.isNotEmpty()) {
-                            item(key = "active_contacts_rail", contentType = "active_contacts") {
-                                TelegramStoriesRow(
-                                    people = activeContacts,
-                                    onPersonClick = onStartDirectChat,
-                                    onNewChatClick = {
-                                        openDialogInGroupMode = false
-                                        showNewChatDialog = true
-                                    }
-                                )
-                            }
+                    val pinnedConversations = remember(normalConversations, currentUserId) {
+                        normalConversations.filter { conv ->
+                            val cid = conv.id.orEmpty()
+                            cid.isNotBlank() && conv.isPinnedBy(currentUserId)
                         }
+                    }
 
-                        if (filtered.isEmpty()) {
-                            item(key = "empty_chats_card", contentType = "empty_state") {
-                                EmptyChatsView(
-                                    isFiltered = searchQuery.isNotBlank() || selectedFilter != ChatFilter.ALL,
-                                    onStartDirect = {
-                                        openDialogInGroupMode = false
-                                        showNewChatDialog = true
-                                    },
-                                    onCreateGroup = {
-                                        openDialogInGroupMode = true
-                                        showNewChatDialog = true
+                    val chatsListState = rememberLazyListState()
+                    val lockedListState = rememberLazyListState()
+
+                    if (isLockedFolderOpen) {
+                        LazyColumn(
+                            state = lockedListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                top = 4.dp,
+                                bottom = if (hasFloatingBottomBar) 128.dp else 104.dp
+                            )
+                        ) {
+                            if (hiddenConversations.isEmpty()) {
+                                item(key = "empty_locked_chats", contentType = "empty_state") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 32.dp, vertical = 48.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LockOpen,
+                                            contentDescription = null,
+                                            tint = tokens.textSecondary,
+                                            modifier = Modifier.size(40.dp)
+                                        )
+                                        Text(
+                                            text = "No locked chats",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textPrimary
+                                        )
+                                        Text(
+                                            text = "Long-press a conversation or open chat info to move it here.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
-                                )
-                            }
-                        } else {
-                            itemsIndexed(
-                                items = filtered,
-                                key = { idx, conv -> conv.id?.takeIf(String::isNotBlank) ?: "conv_$idx" },
-                                contentType = { _, _ -> "conversation_row" }
-                            ) { idx, conversation ->
-                                val convId = conversation.id.orEmpty()
-                                val otherId = conversation.otherParticipantId(currentUserId)
-                                val otherProfile = otherId?.let { peopleMap[it] }
-                                val isPendingDelete = convId in pendingDeleteIds
-
-                                Box(
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = Motion.fastTween(),
-                                        fadeOutSpec = Motion.fastTween(),
-                                        placementSpec = Motion.defaultSpring()
-                                    )
-                                ) {
+                                }
+                            } else {
+                                itemsIndexed(
+                                    items = hiddenConversations,
+                                    key = { idx, conv -> "locked_${conv.id?.takeIf(String::isNotBlank) ?: idx}" },
+                                    contentType = { _, _ -> "locked_conversation_row" }
+                                ) { idx, conversation ->
+                                    val convId = conversation.id.orEmpty()
+                                    val otherId = conversation.otherParticipantId(currentUserId)
+                                    val otherProfile = otherId?.let { peopleMap[it] }
                                     SwipeToDeleteConversationItem(
                                         conversation = conversation,
                                         currentUserId = currentUserId,
                                         otherProfile = otherProfile,
                                         isSelected = convId == selectedConversationId,
-                                        isPendingDelete = isPendingDelete,
-                                        showBottomDivider = idx < filtered.lastIndex,
+                                        isPendingDelete = convId in pendingDeleteIds,
+                                        showBottomDivider = idx < hiddenConversations.lastIndex,
+                                        draftText = chatDrafts[convId].orEmpty(),
                                         blockedUserIds = blockedUserIds,
                                         peopleNames = peopleNameMap,
+                                        previewOverride = decryptedPreviews[convId],
                                         onOpen = { if (convId.isNotBlank()) onOpenConversation(convId) },
                                         onLongPress = { optionsTargetConversation = conversation },
+                                        onTogglePin = { onTogglePinConversation(conversation) },
+                                        onToggleMute = { onToggleMuteConversation(conversation) },
                                         onDeleteOrLeave = {
                                             val isLastAdmin = conversation.isGroupAdmin(currentUserId) &&
                                                 (conversation.admins.orEmpty().toSet() - currentUserId).isEmpty() &&
@@ -682,6 +875,146 @@ fun ChatsScreen(
                                             }
                                         }
                                     )
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = chatsListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                top = 4.dp,
+                                bottom = if (hasFloatingBottomBar) 128.dp else 104.dp
+                            )
+                        ) {
+                            // Locked chats entry row when at least one chat is hidden
+                            if (searchQuery.isBlank() && selectedFilter == ChatFilter.ALL && hiddenConversations.isNotEmpty()) {
+                                item(key = "locked_chats_entry_row", contentType = "locked_chats_entry") {
+                                    LockedChatsEntryRow(
+                                        hiddenCount = hiddenConversations.size,
+                                        unreadCount = lockedUnreadCount,
+                                        onClick = {
+                                            haptics.lightTap()
+                                            DeviceLockAuthenticator.authenticate(
+                                                context = context,
+                                                title = "Unlock locked chats",
+                                                subtitle = "Verify your identity to view hidden conversations"
+                                            ) { result ->
+                                                when (result) {
+                                                    DeviceLockAuthResult.Success -> {
+                                                        isLockedFolderOpen = true
+                                                    }
+                                                    DeviceLockAuthResult.UnavailableNoLockScreen -> {
+                                                        showNoLockScreenDialog = true
+                                                    }
+                                                    DeviceLockAuthResult.Cancelled -> Unit
+                                                    is DeviceLockAuthResult.Error -> {
+                                                        Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        thickness = 0.6.dp,
+                                        color = tokens.borderMid,
+                                        modifier = Modifier.padding(start = 76.dp)
+                                    )
+                                }
+                            }
+
+                            // Pinned conversations row of 56dp gradient-ring avatars
+                            if (searchQuery.isBlank() && selectedFilter == ChatFilter.ALL && pinnedConversations.isNotEmpty()) {
+                                item(key = "pinned_conversations_rail", contentType = "pinned_conversations") {
+                                    PinnedConversationsRow(
+                                        pinnedConversations = pinnedConversations,
+                                        currentUserId = currentUserId,
+                                        peopleMap = peopleMap,
+                                        onOpenConversation = onOpenConversation
+                                    )
+                                }
+                            }
+
+                            // "Active Now" contacts horizontal carousel when on ALL filter and not searching
+                            if (searchQuery.isBlank() && selectedFilter == ChatFilter.ALL && activeContacts.isNotEmpty()) {
+                                item(key = "active_contacts_rail", contentType = "active_contacts") {
+                                    TelegramStoriesRow(
+                                        people = activeContacts,
+                                        onPersonClick = onStartDirectChat,
+                                        onNewChatClick = {
+                                            openDialogInGroupMode = false
+                                            showNewChatDialog = true
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (filtered.isEmpty()) {
+                                item(key = "empty_chats_card", contentType = "empty_state") {
+                                    EmptyChatsView(
+                                        isFiltered = searchQuery.isNotBlank() || selectedFilter != ChatFilter.ALL,
+                                        onStartDirect = {
+                                            openDialogInGroupMode = false
+                                            showNewChatDialog = true
+                                        },
+                                        onCreateGroup = {
+                                            openDialogInGroupMode = true
+                                            showNewChatDialog = true
+                                        }
+                                    )
+                                }
+                            } else {
+                                itemsIndexed(
+                                    items = filtered,
+                                    key = { idx, conv -> conv.id?.takeIf(String::isNotBlank) ?: "conv_$idx" },
+                                    contentType = { _, _ -> "conversation_row" }
+                                ) { idx, conversation ->
+                                    val convId = conversation.id.orEmpty()
+                                    val otherId = conversation.otherParticipantId(currentUserId)
+                                    val otherProfile = otherId?.let { peopleMap[it] }
+                                    val isPendingDelete = convId in pendingDeleteIds
+
+                                    Box(
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = Motion.fadeTween(),
+                                            fadeOutSpec = Motion.fadeTween(),
+                                            placementSpec = Motion.cardSpring()
+                                        )
+                                    ) {
+                                        SwipeToDeleteConversationItem(
+                                            conversation = conversation,
+                                            currentUserId = currentUserId,
+                                            otherProfile = otherProfile,
+                                            isSelected = convId == selectedConversationId,
+                                            isPendingDelete = isPendingDelete,
+                                            showBottomDivider = idx < filtered.lastIndex,
+                                            draftText = chatDrafts[convId].orEmpty(),
+                                            blockedUserIds = blockedUserIds,
+                                            peopleNames = peopleNameMap,
+                                            previewOverride = decryptedPreviews[convId],
+                                            onOpen = { if (convId.isNotBlank()) onOpenConversation(convId) },
+                                            onLongPress = { optionsTargetConversation = conversation },
+                                            onTogglePin = { onTogglePinConversation(conversation) },
+                                            onToggleMute = { onToggleMuteConversation(conversation) },
+                                            onDeleteOrLeave = {
+                                                val isLastAdmin = conversation.isGroupAdmin(currentUserId) &&
+                                                    (conversation.admins.orEmpty().toSet() - currentUserId).isEmpty() &&
+                                                    conversation.members.orEmpty().any { it.isNotBlank() && it != currentUserId }
+                                                if (isLastAdmin) {
+                                                    leaveGroupPickAdminTarget = conversation
+                                                } else {
+                                                    if (convId.isNotBlank() && convId !in pendingDeleteIds) {
+                                                        pendingDeleteIds.add(convId)
+                                                    }
+                                                    onDeleteConversation(conversation, null) { success ->
+                                                        if (!success && convId.isNotBlank()) {
+                                                            pendingDeleteIds.remove(convId)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -729,6 +1062,10 @@ fun ChatsScreen(
         ConversationOptionsDialog(
             conversation = targetConv,
             currentUserId = currentUserId,
+            isHidden = targetId in hiddenConversationIds,
+            onToggleHidden = {
+                onToggleHideConversation(targetConv, targetId !in hiddenConversationIds)
+            },
             onDismiss = { optionsTargetConversation = null },
             onTogglePin = { onTogglePinConversation(targetConv) },
             onToggleMute = { onToggleMuteConversation(targetConv) },
@@ -748,6 +1085,31 @@ fun ChatsScreen(
                             pendingDeleteIds.remove(targetId)
                         }
                     }
+                }
+            }
+        )
+    }
+
+    if (showNoLockScreenDialog) {
+        AlertDialog(
+            onDismissRequest = { showNoLockScreenDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = tokens.accentBlue
+                )
+            },
+            title = { Text("Screen lock required", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Set up a fingerprint, face unlock, PIN, or pattern in your device Settings to open locked chats.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showNoLockScreenDialog = false }) {
+                    Text("OK")
                 }
             }
         )
@@ -870,6 +1232,76 @@ private fun HeaderCircleIconButton(
                     .clip(CircleShape)
                     .background(badgeColor)
             )
+        }
+    }
+}
+
+@Composable
+private fun LockedChatsEntryRow(
+    hiddenCount: Int,
+    unreadCount: Int,
+    onClick: () -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("locked_chats_row"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(tokens.accentBlue.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = tokens.accentBlue,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Locked chats",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (hiddenCount == 1) {
+                    "1 hidden chat • Tap to unlock"
+                } else {
+                    "$hiddenCount hidden chats • Tap to unlock"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (unreadCount > 0) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(tokens.accentBlue)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (unreadCount > 99) "99+" else unreadCount.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
         }
     }
 }

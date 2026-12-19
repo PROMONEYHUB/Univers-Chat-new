@@ -248,6 +248,24 @@ fun PeopleScreen(
                     }
 
                     val hasAnyContacts = matchedPhoneContacts.isNotEmpty() || connectedContacts.isNotEmpty()
+                    val groupedContacts = remember(matchedPhoneContacts, connectedContacts) {
+                        val combined = (matchedPhoneContacts + connectedContacts)
+                            .filter { !it.userId.isNullOrBlank() }
+                            .distinctBy { it.userId }
+                            .sortedBy { it.displayName.orEmpty().lowercase() }
+                        combined.groupBy { person ->
+                            val first = person.displayName.orEmpty().trim().firstOrNull()?.uppercaseChar()
+                            if (first != null && first in 'A'..'Z') first.toString() else "#"
+                        }
+                    }
+                    val groupedSearch = remember(connectedMatches) {
+                        connectedMatches
+                            .sortedBy { it.displayName.orEmpty().lowercase() }
+                            .groupBy { person ->
+                                val first = person.displayName.orEmpty().trim().firstOrNull()?.uppercaseChar()
+                                if (first != null && first in 'A'..'Z') first.toString() else "#"
+                            }
+                    }
                     val listState = rememberLazyListState()
                     LazyColumn(
                         state = listState,
@@ -289,19 +307,18 @@ fun PeopleScreen(
                                     )
                                 }
                             } else {
-                                if (matchedPhoneContacts.isNotEmpty()) {
-                                    item(key = "phone_contacts_header", contentType = "section_header") {
-                                        ContactsSectionLabel("On Univers Chat")
+                                groupedContacts.forEach { (letter, sectionPeople) ->
+                                    item(key = "alpha_hdr_$letter", contentType = "section_header") {
+                                        ContactsSectionLabel(letter)
                                     }
                                     itemsIndexed(
-                                        items = matchedPhoneContacts,
-                                        key = { idx, item -> "phone_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
+                                        items = sectionPeople,
+                                        key = { idx, item -> "alpha_${letter}_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
                                         contentType = { _, _ -> "contact_row" }
                                     ) { idx, person ->
                                         ContactListRow(
                                             profile = person,
-                                            phonebookLabel = null,
-                                            showDivider = idx < matchedPhoneContacts.lastIndex,
+                                            showDivider = idx < sectionPeople.lastIndex,
                                             onRowClick = {
                                                 if (onViewProfile != null) onViewProfile(person)
                                                 else onMessagePerson(person)
@@ -310,106 +327,42 @@ fun PeopleScreen(
                                             onVoiceCallClick = { onCallPerson(person, false) },
                                             onVideoCallClick = { onCallPerson(person, true) },
                                             modifier = Modifier.animateItem(
-                                                fadeInSpec = Motion.fastTween(),
-                                                fadeOutSpec = Motion.fastTween(),
-                                                placementSpec = Motion.defaultSpring()
+                                                fadeInSpec = Motion.fadeTween(),
+                                                fadeOutSpec = Motion.fadeTween(),
+                                                placementSpec = Motion.cardSpring()
                                             )
                                         )
                                     }
                                 }
-                                if (connectedContacts.isNotEmpty()) {
-                                    item(key = "your_contacts_header", contentType = "section_header") {
-                                        ContactsSectionLabel("Contacts")
-                                    }
-                                    itemsIndexed(
-                                        items = connectedContacts,
-                                        key = { idx, item -> "conn_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
-                                        contentType = { _, _ -> "contact_row" }
-                                    ) { idx, person ->
-                                        ContactListRow(
-                                            profile = person,
-                                            showDivider = idx < connectedContacts.lastIndex,
-                                            onRowClick = {
-                                                if (onViewProfile != null) onViewProfile(person)
-                                                else onMessagePerson(person)
-                                            },
-                                            onMessageClick = { onMessagePerson(person) },
-                                            onVoiceCallClick = { onCallPerson(person, false) },
-                                            onVideoCallClick = { onCallPerson(person, true) },
-                                            modifier = Modifier.animateItem(
-                                                fadeInSpec = Motion.fastTween(),
-                                                fadeOutSpec = Motion.fastTween(),
-                                                placementSpec = Motion.defaultSpring()
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        } else if (normalizedQuery.length < 2) {
-                            if (connectedMatches.isNotEmpty()) {
-                                item(key = "your_contacts_short_header", contentType = "section_header") {
-                                    ContactsSectionLabel("Contacts")
-                                }
-                                itemsIndexed(
-                                    items = connectedMatches,
-                                    key = { idx, item -> "short_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
-                                    contentType = { _, _ -> "contact_row" }
-                                ) { idx, person ->
-                                    ContactListRow(
-                                        profile = person,
-                                        showDivider = idx < connectedMatches.lastIndex,
-                                        onRowClick = {
-                                            if (onViewProfile != null) onViewProfile(person)
-                                            else onMessagePerson(person)
-                                        },
-                                        onMessageClick = { onMessagePerson(person) },
-                                        onVoiceCallClick = { onCallPerson(person, false) },
-                                        onVideoCallClick = { onCallPerson(person, true) },
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = Motion.fastTween(),
-                                            fadeOutSpec = Motion.fastTween(),
-                                            placementSpec = Motion.defaultSpring()
-                                        )
-                                    )
-                                }
-                            }
-                            item(key = "search_min_chars_hint", contentType = "hint") {
-                                Text(
-                                    text = "Enter at least 2 characters to filter contacts.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 24.dp, vertical = 18.dp)
-                                )
                             }
                         } else {
                             if (connectedMatches.isNotEmpty()) {
-                                item(key = "search_contacts_header", contentType = "section_header") {
-                                    ContactsSectionLabel("Contacts")
-                                }
-                                itemsIndexed(
-                                    items = connectedMatches,
-                                    key = { idx, item -> "c_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
-                                    contentType = { _, _ -> "contact_row" }
-                                ) { idx, person ->
-                                    ContactListRow(
-                                        profile = person,
-                                        showDivider = idx < connectedMatches.lastIndex,
-                                        onRowClick = {
-                                            if (onViewProfile != null) onViewProfile(person)
-                                            else onMessagePerson(person)
-                                        },
-                                        onMessageClick = { onMessagePerson(person) },
-                                        onVoiceCallClick = { onCallPerson(person, false) },
-                                        onVideoCallClick = { onCallPerson(person, true) },
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = Motion.fastTween(),
-                                            fadeOutSpec = Motion.fastTween(),
-                                            placementSpec = Motion.defaultSpring()
+                                groupedSearch.forEach { (letter, sectionPeople) ->
+                                    item(key = "search_hdr_$letter", contentType = "section_header") {
+                                        ContactsSectionLabel(letter)
+                                    }
+                                    itemsIndexed(
+                                        items = sectionPeople,
+                                        key = { idx, item -> "search_${letter}_${item.userId?.takeIf(String::isNotBlank) ?: idx}" },
+                                        contentType = { _, _ -> "contact_row" }
+                                    ) { idx, person ->
+                                        ContactListRow(
+                                            profile = person,
+                                            showDivider = idx < sectionPeople.lastIndex,
+                                            onRowClick = {
+                                                if (onViewProfile != null) onViewProfile(person)
+                                                else onMessagePerson(person)
+                                            },
+                                            onMessageClick = { onMessagePerson(person) },
+                                            onVoiceCallClick = { onCallPerson(person, false) },
+                                            onVideoCallClick = { onCallPerson(person, true) },
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = Motion.fadeTween(),
+                                                fadeOutSpec = Motion.fadeTween(),
+                                                placementSpec = Motion.cardSpring()
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             }
 
@@ -700,7 +653,11 @@ private fun ContactListRow(
                 Text(
                     text = subtitleLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isOnline) tokens.successGreen else tokens.textSecondary,
+                    color = if (isOnline) {
+                        if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
+                    } else {
+                        tokens.textSecondary
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

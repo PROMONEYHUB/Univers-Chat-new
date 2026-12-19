@@ -2,15 +2,26 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.abs
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +53,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Mic
@@ -78,6 +91,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -365,6 +386,7 @@ fun IosMessageComposerBar(
     onStartVoiceRecord: () -> Unit = {},
     onCancelVoiceRecord: () -> Unit = {},
     onSendVoiceRecord: () -> Unit = {},
+    enterKeySends: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsTelegramDark.current
@@ -596,25 +618,58 @@ fun IosMessageComposerBar(
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                                     color = inputTextColor
                                 ),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = if (enterKeySends) ImeAction.Send else ImeAction.Default
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        if (enterKeySends && canSendText) {
+                                            onSend()
+                                        }
+                                    }
+                                ),
                                 cursorBrush = SolidColor(plusColor),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onFocusChanged { isInputFocused = it.isFocused }
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (enterKeySends &&
+                                            keyEvent.type == KeyEventType.KeyDown &&
+                                            (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) &&
+                                            !keyEvent.isShiftPressed
+                                        ) {
+                                            if (canSendText) onSend()
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
                                     .testTag("message_composer_input")
                             )
                         }
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        // Morphing Mic / Send Action Button with expressive launch kick
+                        // Morphing Mic / Send Action Button with 150ms rotate-and-fade swap
                         AnimatedContent(
                             targetState = canSendText,
                             transitionSpec = {
-                                (fadeIn(tween(150)) + scaleIn(initialScale = 0.78f, animationSpec = UniversMotion.SnappyFloatSpring)) togetherWith
-                                    (fadeOut(tween(110)) + scaleOut(targetScale = 0.78f))
+                                if (reduceMotion) {
+                                    fadeIn(Motion.fadeTween()) togetherWith fadeOut(Motion.fadeTween())
+                                } else {
+                                    (fadeIn(tween(150)) + scaleIn(initialScale = 0.72f, animationSpec = tween(150))) togetherWith
+                                        (fadeOut(tween(150)) + scaleOut(targetScale = 0.72f, animationSpec = tween(150)))
+                                }
                             },
                             label = "send_mic_morph"
                         ) { showSend ->
+                            val swapAngle = if (showSend) 0f else -45f
+                            val animatedAngle by animateFloatAsState(
+                                targetValue = if (reduceMotion) 0f else swapAngle,
+                                animationSpec = tween(150),
+                                label = "send_mic_rotate"
+                            )
                             if (showSend) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -652,7 +707,7 @@ fun IosMessageComposerBar(
                                                 .graphicsLayer {
                                                     translationX = kick * 6.dp.toPx()
                                                     translationY = -kick * 4.dp.toPx()
-                                                    rotationZ = -kick * 18f
+                                                    rotationZ = animatedAngle - kick * 18f
                                                     scaleX = 1f + kick * 0.14f
                                                     scaleY = 1f + kick * 0.14f
                                                 }
@@ -677,7 +732,11 @@ fun IosMessageComposerBar(
                                         imageVector = Icons.Outlined.Mic,
                                         contentDescription = "Record voice message",
                                         tint = tokens.textPrimary.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(21.dp)
+                                        modifier = Modifier
+                                            .size(21.dp)
+                                            .graphicsLayer {
+                                                rotationZ = animatedAngle
+                                            }
                                     )
                                 }
                             }
@@ -820,39 +879,49 @@ fun DayDividerPill(label: String) {
 @Composable
 fun TypingWaveDots(
     dotColor: Color,
-    dotSize: Dp = 6.dp,
+    dotSize: Dp = 8.dp,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "typing_wave_dots")
-    val dotOffsets = listOf(0, 140, 280).map { delayMs ->
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = 420,
-                    delayMillis = delayMs,
-                    easing = LinearEasing
+    val reduceMotion = com.example.ui.components.useReduceMotion()
+    val cycleMs = 900 // 260ms up + 260ms down + 380ms rest
+    val transition = if (!reduceMotion) rememberInfiniteTransition(label = "typing_wave_dots") else null
+    val dotPhases = if (transition != null) {
+        listOf(0, 130, 260).map { delayMs ->
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 0f,
+                animationSpec = infiniteRepeatable(
+                    animation = keyframes {
+                        durationMillis = cycleMs
+                        0f at 0 using Motion.SoftInOutEasing
+                        1f at 260 using Motion.SoftInOutEasing
+                        0f at 520 using LinearEasing
+                        0f at cycleMs
+                    },
+                    initialStartOffset = androidx.compose.animation.core.StartOffset(delayMs),
+                    repeatMode = RepeatMode.Restart
                 ),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "typing_dot_$delayMs"
-        )
+                label = "typing_dot_$delayMs"
+            )
+        }
+    } else {
+        null
     }
 
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        dotOffsets.forEach { phase ->
+        repeat(3) { idx ->
+            val phaseState = dotPhases?.get(idx)
             Box(
                 modifier = Modifier
                     .size(dotSize)
                     .graphicsLayer {
-                        val factor = phase.value
-                        translationY = -factor * (dotSize.toPx() * 0.55f)
-                        alpha = 0.42f + (factor * 0.58f)
+                        val factor = phaseState?.value ?: 0f
+                        translationY = -factor * 5.dp.toPx()
+                        alpha = if (phaseState != null) 0.45f + (factor * 0.55f) else 0.72f
                     }
                     .clip(CircleShape)
                     .background(dotColor)
@@ -869,6 +938,20 @@ fun TypingIndicatorBubble(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
+    val reduceMotion = com.example.ui.components.useReduceMotion()
+    val enterScale = remember { Animatable(if (reduceMotion) 1f else 0.84f) }
+    val enterAlpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            enterAlpha.animateTo(1f, Motion.fadeTween())
+            enterScale.animateTo(1f, Motion.Press)
+        } else {
+            enterAlpha.animateTo(1f, Motion.fadeTween())
+            enterScale.snapTo(1f)
+        }
+    }
+
     val label = when {
         typerNames.isEmpty() -> "typing..."
         !isGroup -> "typing..."
@@ -882,6 +965,13 @@ fun TypingIndicatorBubble(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)
+            .graphicsLayer {
+                alpha = enterAlpha.value
+                val s = enterScale.value
+                scaleX = s
+                scaleY = s
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
+            }
             .semantics(mergeDescendants = true) {
                 contentDescription = label
             }
@@ -902,21 +992,149 @@ fun TypingIndicatorBubble(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 TypingWaveDots(
                     dotColor = tokens.accentCyan,
-                    dotSize = 5.5.dp
+                    dotSize = 8.dp
                 )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = tokens.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (isGroup && typerNames.isNotEmpty()) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = tokens.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
+        }
+    }
+}
+
+/**
+ * Horizontal left swipe-to-reply gesture wrapper:
+ * - Activates after 14dp horizontal left drag; cancels if vertical movement exceeds 14dp.
+ * - Threshold is 64dp; past threshold, drag rubber-bands with dimension = 220f.
+ * - Reply icon scales 0.4 -> 1.0 and fades in proportionally to progress.
+ * - Fires ONE haptics.tick() when crossing the threshold.
+ * - Bubble snaps back with Motion.Press spring on release.
+ */
+@Composable
+fun SwipeToReplyContainer(
+    onReply: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    val haptics = com.example.ui.components.rememberMotionHaptics()
+    val reduceMotion = com.example.ui.components.useReduceMotion()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    val activateSlopPx = with(density) { 14.dp.toPx() }
+    val thresholdPx = with(density) { 64.dp.toPx() }
+    val offsetX = remember { Animatable(0f) }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(onReply, reduceMotion, activateSlopPx, thresholdPx) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var active = false
+                    var crossedThreshold = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            break
+                        }
+                        val delta = change.positionChange()
+                        totalDx += delta.x
+                        totalDy += delta.y
+
+                        if (!active) {
+                            if (abs(totalDy) > activateSlopPx) {
+                                // Cancel so vertical LazyColumn scroll stays crisp
+                                break
+                            }
+                            if (totalDx < -activateSlopPx) {
+                                active = true
+                            }
+                        }
+
+                        if (active) {
+                            change.consume()
+                            val rawLeft = totalDx.coerceAtMost(0f)
+                            val mag = -rawLeft
+                            val visualOffset = if (mag <= thresholdPx) {
+                                rawLeft
+                            } else {
+                                val overshoot = mag - thresholdPx
+                                -(thresholdPx + Motion.rubberband(overshoot, dimension = 220f))
+                            }
+                            val nowCrossed = mag >= thresholdPx
+                            if (nowCrossed && !crossedThreshold) {
+                                haptics.tick()
+                            }
+                            crossedThreshold = nowCrossed
+                            scope.launch { offsetX.snapTo(visualOffset) }
+                        }
+                    }
+
+                    if (active) {
+                        if (crossedThreshold) {
+                            onReply()
+                        }
+                        scope.launch {
+                            if (reduceMotion) {
+                                offsetX.snapTo(0f)
+                            } else {
+                                offsetX.animateTo(0f, animationSpec = Motion.Press)
+                            }
+                        }
+                    }
+                }
+            }
+    ) {
+        // Reply icon anchored at end, revealed as bubble drags left
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 18.dp)
+                .size(34.dp)
+                .graphicsLayer {
+                    val progress = ((-offsetX.value) / thresholdPx).coerceIn(0f, 1f)
+                    alpha = progress
+                    val iconScale = 0.4f + (0.6f * progress)
+                    scaleX = iconScale
+                    scaleY = iconScale
+                }
+                .clip(CircleShape)
+                .background(tokens.accentBlue.copy(alpha = 0.16f))
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Reply,
+                contentDescription = "Reply",
+                tint = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = offsetX.value
+                }
+        ) {
+            content()
         }
     }
 }

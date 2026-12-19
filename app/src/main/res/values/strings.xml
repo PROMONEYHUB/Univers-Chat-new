@@ -79,4 +79,9 @@
     <string name="chat_voice_permission_required">Microphone permission is needed to record voice messages.</string>
     <string name="chat_voice_buffering">Loading audio…</string>
     <string name="chat_copy_audio_link">Copy audio link</string>
+    <string name="tilt_protection_title">Tilt protection</string>
+    <string name="tilt_protection_subtitle">Hide content when tilted away from your reading position</string>
+    <string name="tilt_back_to_view">Tilt back to view</string>
+    <string name="tilt_unavailable_message">This device does not have a gravity or accelerometer sensor, so Tilt protection is unavailable.</string>
+    <string name="tilt_privacy_disclaimer">Does not block photos or screenshots. Sensor readings stay on this device and are only used while the app is open on a protected screen.</string>
 </resources>

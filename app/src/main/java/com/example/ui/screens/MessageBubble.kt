@@ -67,6 +67,8 @@ import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -132,6 +134,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.audio.VoicePlaybackState
 import com.example.audio.formatDurationSec
+import com.example.audio.formatPlaybackSpeedLabel
+import androidx.compose.foundation.gestures.detectTapGestures
 import com.example.data.model.LinkPreview
 import com.example.data.model.Message
 import com.example.data.model.ReactionSummary
@@ -171,9 +175,12 @@ fun MessageBubble(
     voicePlaybackState: VoicePlaybackState = IdleVoicePlaybackState,
     voicePlaybackStateFlow: StateFlow<VoicePlaybackState>? = null,
     onToggleVoicePlayback: ((Message) -> Unit)? = null,
+    onCycleVoiceSpeed: (() -> Unit)? = null,
+    onSeekVoice: ((Message, Float) -> Unit)? = null,
     showLinkPreviews: Boolean = true,
     animateEntrance: Boolean = false,
     senderProfileColorId: String? = null,
+    isStarred: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsTelegramDark.current
@@ -222,47 +229,54 @@ fun MessageBubble(
     val isEdited = message.isEdited == true
     val isForwarded = message.isForwarded == true
 
+    val density = LocalDensity.current
+    val initialRisePx = with(density) { 22.dp.toPx() }
     val enterScale = remember(messageId) {
         Animatable(if (animateEntrance && !reduceMotion) 0.86f else 1f)
     }
     val enterAlpha = remember(messageId) {
-        Animatable(if (animateEntrance && !reduceMotion) 0f else 1f)
+        Animatable(if (animateEntrance) 0f else 1f)
     }
     val enterTranslationY = remember(messageId) {
-        Animatable(if (animateEntrance && !reduceMotion) 22f else 0f)
-    }
-    val enterTranslationX = remember(messageId) {
-        Animatable(if (animateEntrance && !reduceMotion) (if (isOwnMessage) 14f else -14f) else 0f)
+        Animatable(if (animateEntrance && !reduceMotion) initialRisePx else 0f)
     }
 
     LaunchedEffect(messageId) {
-        if (animateEntrance && !reduceMotion && enterAlpha.value < 0.99f) {
-            launch { enterAlpha.animateTo(1f, tween(160, easing = UniversMotion.FluidOutEasing)) }
-            launch { enterScale.animateTo(1f, Motion.bouncySpring()) }
-            launch { enterTranslationY.animateTo(0f, Motion.defaultSpring()) }
-            launch { enterTranslationX.animateTo(0f, Motion.defaultSpring()) }
+        if (animateEntrance && enterAlpha.value < 0.99f) {
+            launch { enterAlpha.animateTo(1f, Motion.fadeTween()) }
+            if (!reduceMotion) {
+                launch { enterScale.animateTo(1f, Motion.Card) }
+                launch { enterTranslationY.animateTo(0f, Motion.Card) }
+            } else {
+                enterScale.snapTo(1f)
+                enterTranslationY.snapTo(0f)
+            }
         }
     }
 
     var heartBurstTrigger by remember { mutableIntStateOf(0) }
     val heartScale = remember { Animatable(0f) }
     val heartAlpha = remember { Animatable(0f) }
-    val heartOffsetY = remember { Animatable(0f) }
 
     LaunchedEffect(heartBurstTrigger) {
-        if (heartBurstTrigger > 0 && !reduceMotion) {
-            heartScale.snapTo(0.25f)
-            heartAlpha.snapTo(1f)
-            heartOffsetY.snapTo(4f)
-            launch {
-                heartScale.animateTo(1.36f, Motion.bouncySpring())
-                heartScale.animateTo(1.0f, tween(180))
+        if (heartBurstTrigger > 0) {
+            if (reduceMotion) {
+                heartScale.snapTo(1.2f)
+                heartAlpha.animateTo(1f, Motion.fadeTween())
+                delay(260L)
+                heartAlpha.animateTo(0f, Motion.fadeTween())
+            } else {
+                heartScale.snapTo(0.3f)
+                heartAlpha.snapTo(1f)
+                launch {
+                    heartScale.animateTo(
+                        targetValue = 2.4f,
+                        animationSpec = spring(dampingRatio = 0.7f, stiffness = 420f)
+                    )
+                }
+                delay(260L)
+                heartAlpha.animateTo(0f, tween(220))
             }
-            launch {
-                heartOffsetY.animateTo(-28f, tween(580, easing = UniversMotion.FluidOutEasing))
-            }
-            delay(300L)
-            heartAlpha.animateTo(0f, tween(260))
         }
     }
 
@@ -352,7 +366,6 @@ fun MessageBubble(
                 alpha = enterAlpha.value
                 scaleX = enterScale.value
                 scaleY = enterScale.value
-                translationX = enterTranslationX.value
                 translationY = enterTranslationY.value
                 transformOrigin = TransformOrigin(if (isOwnMessage) 1f else 0f, 1f)
             }
@@ -633,6 +646,15 @@ fun MessageBubble(
                                         onTogglePlay = {
                                             haptics.lightTap()
                                             onToggleVoicePlayback?.invoke(message)
+                                        },
+                                        onCycleSpeed = onCycleVoiceSpeed?.let { cb ->
+                                            {
+                                                haptics.tick()
+                                                cb()
+                                            }
+                                        },
+                                        onSeek = onSeekVoice?.let { cb ->
+                                            { fraction -> cb(message, fraction) }
                                         }
                                     )
                                 }
@@ -729,6 +751,16 @@ fun MessageBubble(
                                     .align(Alignment.End)
                                     .padding(top = 2.dp)
                             ) {
+                                if (isStarred) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = "Starred message",
+                                        tint = Color(0xFFF5B700),
+                                        modifier = Modifier
+                                            .size(11.dp)
+                                            .padding(end = 2.dp)
+                                    )
+                                }
                                 if (isEdited) {
                                     Text(
                                         text = "edited ",
@@ -743,41 +775,36 @@ fun MessageBubble(
                                 )
                                 if (isOwnMessage) {
                                     Spacer(modifier = Modifier.width(3.dp))
-                                    val (tickIcon, tickTint, tickDesc) = when {
-                                        message.syncStatus == com.example.data.model.Message.SYNC_SENDING -> Triple(
-                                            Icons.Rounded.Schedule,
-                                            subtleColor.copy(alpha = 0.75f),
-                                            "Sending…"
-                                        )
-                                        message.syncStatus == com.example.data.model.Message.SYNC_FAILED -> Triple(
-                                            Icons.Rounded.ErrorOutline,
-                                            Color(0xFFFF453A),
-                                            "Failed to send"
-                                        )
-                                        isRead -> Triple(
-                                            Icons.Rounded.DoneAll,
-                                            if (isDark) Color.White else Color(0xFF2563EB),
-                                            "Read"
-                                        )
-                                        isDelivered -> Triple(
-                                            Icons.Rounded.DoneAll,
-                                            subtleColor,
-                                            "Delivered"
-                                        )
-                                        else -> Triple(
-                                            Icons.Rounded.Done,
-                                            subtleColor,
-                                            "Sent"
+                                    val tickState = when {
+                                        message.syncStatus == com.example.data.model.Message.SYNC_SENDING -> 0
+                                        message.syncStatus == com.example.data.model.Message.SYNC_FAILED -> 1
+                                        isRead -> 2
+                                        isDelivered -> 3
+                                        else -> 4
+                                    }
+                                    AnimatedContent(
+                                        targetState = tickState,
+                                        transitionSpec = {
+                                            fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                                        },
+                                        label = "delivery_tick_crossfade"
+                                    ) { state ->
+                                        val (tickIcon, tickTint, tickDesc) = when (state) {
+                                            0 -> Triple(Icons.Rounded.Schedule, subtleColor.copy(alpha = 0.75f), "Sending…")
+                                            1 -> Triple(Icons.Rounded.ErrorOutline, Color(0xFFFF453A), "Failed to send")
+                                            2 -> Triple(Icons.Rounded.DoneAll, if (isDark) Color.White else Color(0xFF2563EB), "Read")
+                                            3 -> Triple(Icons.Rounded.DoneAll, subtleColor, "Delivered")
+                                            else -> Triple(Icons.Rounded.Done, subtleColor, "Sent")
+                                        }
+                                        Icon(
+                                            imageVector = tickIcon,
+                                            contentDescription = tickDesc,
+                                            tint = tickTint,
+                                            modifier = Modifier
+                                                .size(13.dp)
+                                                .testTag("message_read_status")
                                         )
                                     }
-                                    Icon(
-                                        imageVector = tickIcon,
-                                        contentDescription = tickDesc,
-                                        tint = tickTint,
-                                        modifier = Modifier
-                                            .size(13.dp)
-                                            .testTag("message_read_status")
-                                    )
                                 }
                             }
                         }
@@ -787,14 +814,13 @@ fun MessageBubble(
                 if (heartAlpha.value > 0.01f) {
                     Text(
                         text = "❤️",
-                        fontSize = 34.sp,
+                        fontSize = 32.sp,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .graphicsLayer {
                                 alpha = heartAlpha.value
                                 scaleX = heartScale.value
                                 scaleY = heartScale.value
-                                translationY = heartOffsetY.value
                             }
                     )
                 }
@@ -1654,7 +1680,9 @@ private fun VoiceMessageBubbleContent(
     textColor: Color,
     playbackState: VoicePlaybackState,
     playbackStateFlow: StateFlow<VoicePlaybackState>? = null,
-    onTogglePlay: () -> Unit
+    onTogglePlay: () -> Unit,
+    onCycleSpeed: (() -> Unit)? = null,
+    onSeek: ((Float) -> Unit)? = null
 ) {
     val msgId = message.id.orEmpty()
     val resolvedPlaybackState by if (playbackStateFlow != null && msgId.isNotBlank()) {
@@ -1723,6 +1751,14 @@ private fun VoiceMessageBubbleContent(
             modifier = Modifier
                 .weight(1f)
                 .height(26.dp)
+                .pointerInput(isThisMessage, onSeek) {
+                    if (isThisMessage && onSeek != null) {
+                        detectTapGestures { offset ->
+                            val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            onSeek(fraction)
+                        }
+                    }
+                }
         ) {
             val count = barHeights.size
             val step = size.width / count
@@ -1758,14 +1794,34 @@ private fun VoiceMessageBubbleContent(
             }
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(8.dp))
 
-        Text(
-            text = if (isBuffering) "…" else formatDurationSec(displaySec),
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
-            fontWeight = FontWeight.Medium,
-            color = textColor.copy(alpha = 0.92f)
-        )
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = if (isBuffering) "…" else formatDurationSec(displaySec),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                fontWeight = FontWeight.Medium,
+                color = textColor.copy(alpha = 0.92f)
+            )
+            if (isThisMessage && onCycleSpeed != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .clickable(onClick = onCycleSpeed)
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .testTag("voice_speed_$msgId")
+                ) {
+                    Text(
+                        text = formatPlaybackSpeedLabel(resolvedPlaybackState.playbackSpeed),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = textColor
+                    )
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.width(6.dp))
 
@@ -1814,6 +1870,7 @@ fun MessageActionsDialog(
     currentUserId: String,
     isOwnMessage: Boolean,
     isPinnedInChat: Boolean = false,
+    isStarred: Boolean = false,
     onDismiss: () -> Unit,
     onReact: (String) -> Unit,
     onInspectReactions: (() -> Unit)? = null,
@@ -1822,9 +1879,12 @@ fun MessageActionsDialog(
     onDelete: () -> Unit,
     onCopy: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
-    onTogglePin: (() -> Unit)? = null
+    onTogglePin: (() -> Unit)? = null,
+    onToggleStar: (() -> Unit)? = null
 ) {
     val haptics = rememberIosHaptics()
+    val reduceMotion = com.example.ui.components.useReduceMotion()
+    val scope = rememberCoroutineScope()
     val audioLink = resolveVoiceAudioUrl(message)
     val hasCopyableText = (message.text.orEmpty().isNotBlank() && message.type != Message.TYPE_AUDIO) || audioLink != null
     val copyActionLabel = if (audioLink != null) "Copy audio link" else "Copy"
@@ -1832,18 +1892,43 @@ fun MessageActionsDialog(
     val myCurrentReaction = reactionsMap[currentUserId]
     val totalReactions = reactionsMap.size
 
-    Dialog(onDismissRequest = onDismiss) {
+    val dialogAlpha = remember { Animatable(0f) }
+    val barScale = remember { Animatable(if (reduceMotion) 1f else 0.78f) }
+
+    LaunchedEffect(Unit) {
+        launch { dialogAlpha.animateTo(1f, Motion.fadeTween()) }
+        if (!reduceMotion) {
+            launch { barScale.animateTo(1f, Motion.Pop) }
+        }
+    }
+
+    val animateDismiss: (() -> Unit) -> Unit = { after ->
+        scope.launch {
+            dialogAlpha.animateTo(0f, Motion.fadeTween())
+            after()
+            onDismiss()
+        }
+    }
+
+    Dialog(onDismissRequest = { animateDismiss {} }) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = dialogAlpha.value },
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Floating Tapback Pill Bar
+            // Floating Tapback Pill Bar scaling in with Pop spring
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        val s = barScale.value
+                        scaleX = s
+                        scaleY = s
+                    }
                     .border(
                         width = 0.9.dp,
                         color = MaterialTheme.colorScheme.outlineVariant,
@@ -1859,14 +1944,22 @@ fun MessageActionsDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    QuickReactionEmojis.forEach { emoji ->
+                    QuickReactionEmojis.forEachIndexed { index, emoji ->
                         val isSelected = myCurrentReaction == emoji
-                        val scale by animateFloatAsState(
+                        val appearScale = remember(emoji) { Animatable(if (reduceMotion) 1f else 0.35f) }
+                        val appearAlpha = remember(emoji) { Animatable(if (reduceMotion) 1f else 0f) }
+                        LaunchedEffect(emoji, reduceMotion) {
+                            if (!reduceMotion) {
+                                delay(40L + (index * 28L))
+                                launch { appearAlpha.animateTo(1f, Motion.fadeTween()) }
+                                launch { appearScale.animateTo(1f, Motion.Pop) }
+                            } else {
+                                appearAlpha.animateTo(1f, Motion.fadeTween())
+                            }
+                        }
+                        val selectScale = animateFloatAsState(
                             targetValue = if (isSelected) 1.12f else 1f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            ),
+                            animationSpec = Motion.Pop,
                             label = "tapback_option_scale_$emoji"
                         )
                         Surface(
@@ -1879,14 +1972,15 @@ fun MessageActionsDialog(
                             modifier = Modifier
                                 .size(48.dp)
                                 .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
+                                    alpha = appearAlpha.value
+                                    val s = appearScale.value * selectScale.value
+                                    scaleX = s
+                                    scaleY = s
                                 }
                                 .clip(CircleShape)
                                 .clickable {
-                                    haptics.selectionTick()
-                                    onReact(emoji)
-                                    onDismiss()
+                                    haptics.tick()
+                                    animateDismiss { onReact(emoji) }
                                 }
                                 .semantics {
                                     contentDescription = if (isSelected) {
@@ -1977,6 +2071,19 @@ fun MessageActionsDialog(
                             onClick = {
                                 haptics.selectionTick()
                                 onTogglePin()
+                                onDismiss()
+                            }
+                        )
+                    }
+
+                    if (onToggleStar != null) {
+                        ActionRow(
+                            icon = if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            label = if (isStarred) "Unstar" else "Star",
+                            tint = if (isStarred) Color(0xFFF5B700) else MaterialTheme.colorScheme.onSurface,
+                            onClick = {
+                                haptics.selectionTick()
+                                onToggleStar()
                                 onDismiss()
                             }
                         )

@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /**
  * Shared iOS-style motion physics and timing tokens.
@@ -78,15 +79,63 @@ object Motion {
     const val BOUNCY_STIFFNESS = 280f
 
     // Standardized duration tokens
+    const val DURATION_FADE = 120
     const val DURATION_FAST = 150
-    const val DURATION_STANDARD = 250
+    const val DURATION_STANDARD = 260
     const val DURATION_SLOW = 400
+
+    // Canonical spring tokens
+    val Press = spring<Float>(dampingRatio = 1.0f, stiffness = 685f)
+    val Card = spring<Float>(dampingRatio = 1.0f, stiffness = 247f)
+    val Screen = spring<Float>(dampingRatio = 1.0f, stiffness = 131f)
+    val Release = spring<Float>(dampingRatio = 0.6f, stiffness = 247f)
+    val Pill = spring<Float>(dampingRatio = 0.82f, stiffness = 247f)
+    val Pop = spring<Float>(dampingRatio = 0.8f, stiffness = 685f)
+
+    // Typed spring helpers matching canonical tokens
+    fun <T> pressSpring() = spring<T>(dampingRatio = 1.0f, stiffness = 685f)
+    fun <T> cardSpring() = spring<T>(dampingRatio = 1.0f, stiffness = 247f)
+    fun <T> screenSpring() = spring<T>(dampingRatio = 1.0f, stiffness = 131f)
+    fun <T> releaseSpring() = spring<T>(dampingRatio = 0.6f, stiffness = 247f)
+    fun <T> pillSpring() = spring<T>(dampingRatio = 0.82f, stiffness = 247f)
+    fun <T> popSpring() = spring<T>(dampingRatio = 0.8f, stiffness = 685f)
+
+    // Fast tweens
+    fun <T> fadeTween() = tween<T>(durationMillis = DURATION_FADE, easing = FastOutSlowInEasing)
+    fun <T> standardTween() = tween<T>(durationMillis = DURATION_STANDARD, easing = FluidOutEasing)
 
     // Curvature
     val FluidOutEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     val SoftInOutEasing = CubicBezierEasing(0.32f, 0.08f, 0.24f, 1f)
 
-    // Spring specs
+    /**
+     * Rubber-band resistance formula:
+     * sign(x) * (1 - 1 / ((|x| * c) / dimension + 1)) * dimension
+     */
+    fun rubberband(overshoot: Float, dimension: Float, c: Float = 0.55f): Float {
+        if (dimension <= 0f || overshoot == 0f) return 0f
+        val magnitude = abs(overshoot)
+        return sign(overshoot) * (1f - 1f / ((magnitude * c) / dimension + 1f)) * dimension
+    }
+
+    /**
+     * Projects deceleration resting position given velocity in px/sec.
+     * (velocity / 1000) * deceleration / (1 - deceleration)
+     */
+    fun project(velocity: Float, deceleration: Float = 0.998f): Float {
+        val clamped = deceleration.coerceIn(0.001f, 0.9999f)
+        return (velocity / 1000f) * clamped / (1f - clamped)
+    }
+
+    /**
+     * Returns the snap point in [points] closest to [value].
+     */
+    fun nearest(points: List<Float>, value: Float): Float {
+        if (points.isEmpty()) return value
+        return points.minByOrNull { abs(it - value) } ?: value
+    }
+
+    // Legacy spring specs preserved for compatibility
     fun <T> defaultSpring() = spring<T>(
         dampingRatio = DEFAULT_DAMPING,
         stiffness = DEFAULT_STIFFNESS
@@ -102,38 +151,27 @@ object Motion {
         stiffness = BOUNCY_STIFFNESS
     )
 
-    val DefaultFloat = spring<Float>(
-        dampingRatio = DEFAULT_DAMPING,
-        stiffness = DEFAULT_STIFFNESS
-    )
-
-    val SnappyFloat = spring<Float>(
-        dampingRatio = SNAPPY_DAMPING,
-        stiffness = SNAPPY_STIFFNESS
-    )
-
-    val BouncyFloat = spring<Float>(
-        dampingRatio = BOUNCY_DAMPING,
-        stiffness = BOUNCY_STIFFNESS
-    )
+    val DefaultFloat = Card
+    val SnappyFloat = Press
+    val BouncyFloat = Release
 
     val DefaultIntOffset = spring<IntOffset>(
-        dampingRatio = DEFAULT_DAMPING,
-        stiffness = DEFAULT_STIFFNESS
+        dampingRatio = 1.0f,
+        stiffness = 247f
     )
 
     val SnappyIntOffset = spring<IntOffset>(
-        dampingRatio = SNAPPY_DAMPING,
-        stiffness = SNAPPY_STIFFNESS
+        dampingRatio = 1.0f,
+        stiffness = 685f
     )
 
     val DefaultDp = spring<Dp>(
-        dampingRatio = DEFAULT_DAMPING,
-        stiffness = DEFAULT_STIFFNESS
+        dampingRatio = 0.82f,
+        stiffness = 247f
     )
 
     fun <T> fastTween(easing: Easing = FluidOutEasing) =
-        tween<T>(durationMillis = DURATION_FAST, easing = easing)
+        tween<T>(durationMillis = DURATION_FADE, easing = easing)
 
     fun <T> standardTween(easing: Easing = FluidOutEasing) =
         tween<T>(durationMillis = DURATION_STANDARD, easing = easing)
@@ -147,6 +185,12 @@ object Motion {
  * When true, spatial slides and springs fallback to simple zero-movement fades.
  */
 val LocalReduceMotion = compositionLocalOf { false }
+
+/**
+ * CompositionLocal for the user's in-app "Haptic feedback" preference.
+ * When false, all custom Taptic-style feedback calls become silent no-ops.
+ */
+val LocalHapticsEnabled = compositionLocalOf { true }
 
 private object SystemReducedMotionCache {
     @Volatile
@@ -176,6 +220,51 @@ private object SystemReducedMotionCache {
 fun rememberSystemReducedMotion(): Boolean {
     val context = LocalContext.current
     return remember { SystemReducedMotionCache.isReduced(context) }
+}
+
+/**
+ * Returns true when system ANIMATOR_DURATION_SCALE is 0 or the app's Reduce Motion preference is on.
+ * Every motion helper falls back to a plain 120ms fade when this is true.
+ */
+@Composable
+fun useReduceMotion(): Boolean {
+    val context = LocalContext.current
+    val systemReduced = remember(context) { SystemReducedMotionCache.isReduced(context) }
+    val localReduced = LocalReduceMotion.current
+    return systemReduced || localReduced
+}
+
+/**
+ * Scales down to [targetScale] on press with [Motion.Press] and springs back with [Motion.Release].
+ * Reads animated values exclusively inside graphicsLayer {} to avoid recomposition.
+ */
+fun Modifier.pressScale(
+    targetScale: Float = 0.96f,
+    enabled: Boolean = true
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val reduceMotion = useReduceMotion()
+    val scale = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+
+    this
+        .graphicsLayer {
+            val s = scale.value
+            scaleX = s
+            scaleY = s
+        }
+        .pointerInput(enabled, reduceMotion, targetScale) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                if (!reduceMotion) {
+                    scope.launch { scale.animateTo(targetScale, Motion.Press) }
+                }
+                waitForUpOrCancellation()
+                if (!reduceMotion) {
+                    scope.launch { scale.animateTo(1f, Motion.Release) }
+                }
+            }
+        }
 }
 
 /**
@@ -442,9 +531,13 @@ fun Modifier.sharedChatTitle(conversationId: String): Modifier = composed {
 /**
  * Universal Haptics interface respecting system accessibility preferences.
  */
-class MotionHaptics(private val view: View) {
+class MotionHaptics(
+    private val view: View,
+    private val enabled: Boolean = true
+) {
     /** Light haptic on tab switch, toggles, send, reactions. */
     fun light() {
+        if (!enabled) return
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             HapticFeedbackConstants.CONTEXT_CLICK
         } else {
@@ -453,8 +546,14 @@ class MotionHaptics(private val view: View) {
         view.performHapticFeedback(code)
     }
 
+    /** Subtle selection tick (TextHandleMove) for tabs, gestures, thresholds, and controls. */
+    fun tick() {
+        selection()
+    }
+
     /** Subtle selection tick for segmented controls and sliders. */
     fun selection() {
+        if (!enabled) return
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             HapticFeedbackConstants.TEXT_HANDLE_MOVE
         } else {
@@ -465,11 +564,13 @@ class MotionHaptics(private val view: View) {
 
     /** Medium tactile haptic for long-press and gestures. */
     fun medium() {
+        if (!enabled) return
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
     /** Success affirmative pulse upon verification or completion. */
     fun success() {
+        if (!enabled) return
         val code = when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> HapticFeedbackConstants.CONFIRM
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> HapticFeedbackConstants.CONTEXT_CLICK
@@ -480,6 +581,7 @@ class MotionHaptics(private val view: View) {
 
     /** Soft error haptic when input is invalid or action fails. */
     fun error() {
+        if (!enabled) return
         val code = when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> HapticFeedbackConstants.REJECT
             else -> HapticFeedbackConstants.LONG_PRESS
@@ -491,5 +593,6 @@ class MotionHaptics(private val view: View) {
 @Composable
 fun rememberMotionHaptics(): MotionHaptics {
     val view = LocalView.current
-    return remember(view) { MotionHaptics(view) }
+    val enabled = LocalHapticsEnabled.current
+    return remember(view, enabled) { MotionHaptics(view, enabled) }
 }

@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -26,48 +33,62 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.automirrored.outlined.KeyboardReturn
+import androidx.compose.material.icons.outlined.BlurOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.ScreenLockRotation
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Textsms
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.EditProfileDraft
 import com.example.data.model.PrivateUser
@@ -75,6 +96,9 @@ import com.example.data.model.UserAvatarDoc
 import com.example.data.model.UserProfile
 import com.example.data.model.UsernameCheckUiState
 import com.example.ui.components.GlassSurface
+import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.UniversMotion
+import com.example.ui.components.UniversPreferencesState
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.profile.EditProfileScreen
@@ -83,13 +107,24 @@ import com.example.ui.profile.ProfileQrScannerScreen
 import com.example.ui.profile.ProfileQrScreen
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
+import com.example.privacy.GravityVector
+import com.example.privacy.TiltApplyTo
+import com.example.privacy.TiltSensitivity
+import com.example.privacy.AppLockTimeout
+import com.example.privacy.DeviceLockAuthResult
+import com.example.privacy.DeviceLockAuthenticator
+import com.example.privacy.TiltSensorMonitor
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-private enum class SettingsSubscreen {
-    MAIN,
-    EDIT_PROFILE,
-    PROFILE_PREVIEW,
-    MY_QR,
-    SCAN_QR
+private enum class SettingsSubscreen(val depth: Int) {
+    MAIN(0),
+    EDIT_PROFILE(1),
+    TILT_PROTECTION(1),
+    STARRED_MESSAGES(1),
+    PROFILE_PREVIEW(2),
+    MY_QR(2),
+    SCAN_QR(3)
 }
 
 @Composable
@@ -119,6 +154,23 @@ fun ProfileScreen(
     onBack: () -> Unit = {},
     isNightMode: Boolean = LocalIsTelegramDark.current,
     onToggleNightMode: () -> Unit = {},
+    themeMode: String = if (isNightMode) "dark" else "light",
+    onSelectThemeMode: (String) -> Unit = { mode ->
+        val wantDark = mode == "dark"
+        if (wantDark != isNightMode) onToggleNightMode()
+    },
+    fontSizeMode: String = UniversPreferencesState.FONT_SIZE_DEFAULT,
+    onSelectFontSizeMode: (String) -> Unit = {},
+    hapticsEnabled: Boolean = true,
+    onToggleHaptics: (Boolean) -> Unit = {},
+    reduceMotionEnabled: Boolean = false,
+    onToggleReduceMotion: (Boolean) -> Unit = {},
+    reduceEffectsEnabled: Boolean = false,
+    onToggleReduceEffects: (Boolean) -> Unit = {},
+    enterKeySends: Boolean = false,
+    onToggleEnterKeySends: (Boolean) -> Unit = {},
+    typingIndicatorEnabled: Boolean = true,
+    onToggleTypingIndicator: (Boolean) -> Unit = {},
     onOpenNotifications: (() -> Unit)? = null,
     unreadNotificationsCount: Long = 0L,
     onOpenSavedMessages: (() -> Unit)? = null,
@@ -128,6 +180,15 @@ fun ProfileScreen(
     onToggleAllowStrangerCalls: (Boolean) -> Unit = {},
     linkPreviewsEnabled: Boolean = true,
     onToggleLinkPreviews: (Boolean) -> Unit = {},
+    tiltProtectionEnabled: Boolean = false,
+    onToggleTiltProtection: (Boolean) -> Unit = {},
+    tiltProtectionSensitivity: TiltSensitivity = TiltSensitivity.MEDIUM,
+    onSelectTiltSensitivity: (TiltSensitivity) -> Unit = {},
+    tiltProtectionApplyTo: TiltApplyTo = TiltApplyTo.ALL_CHATS,
+    onSelectTiltApplyTo: (TiltApplyTo) -> Unit = {},
+    tiltBaselineVector: GravityVector? = null,
+    onSaveTiltBaseline: (GravityVector) -> Unit = {},
+    onTiltSettingsVisibilityChanged: (Boolean) -> Unit = {},
     usernameCheckState: UsernameCheckUiState = UsernameCheckUiState(),
     onUsernameChange: (String) -> Unit = {},
     currentUserAvatars: List<UserAvatarDoc> = emptyList(),
@@ -143,72 +204,234 @@ fun ProfileScreen(
     ) -> Unit = { _, cb -> cb(userProfile, currentUserAvatars, null) },
     onResolveHandleToUid: (String, (String?, String?) -> Unit) -> Unit = { _, cb -> cb(null, null) },
     onOpenUserProfileById: (String) -> Unit = {},
+    onOpenConversationById: (String) -> Unit = {},
+    appLockEnabled: Boolean = false,
+    onToggleAppLock: (Boolean) -> Unit = {},
+    appLockTimeout: AppLockTimeout = AppLockTimeout.IMMEDIATE,
+    onSelectAppLockTimeout: (AppLockTimeout) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activeSubscreen by rememberSaveable { mutableStateOf(SettingsSubscreen.MAIN) }
+    val reduceMotion = LocalReduceMotion.current
+    val mainScrollState = rememberScrollState()
 
-    when (activeSubscreen) {
-        SettingsSubscreen.EDIT_PROFILE -> {
-            EditProfileScreen(
-                userProfile = userProfile,
-                privateUser = privateUser,
-                userAvatars = currentUserAvatars,
-                isBusy = isBusy,
-                usernameCheckState = usernameCheckState,
-                usernameCooldownDays = usernameCooldownDays,
-                onRefreshCooldown = onRefreshUsernameCooldown,
-                onUsernameChange = onUsernameChange,
-                onSaveProfile = onSaveEditedProfile,
-                onOpenPreview = { activeSubscreen = SettingsSubscreen.PROFILE_PREVIEW },
-                onOpenQr = { activeSubscreen = SettingsSubscreen.MY_QR },
-                onBack = { activeSubscreen = SettingsSubscreen.MAIN },
-                modifier = modifier
-            )
-            return
-        }
-
-        SettingsSubscreen.PROFILE_PREVIEW -> {
-            ProfilePreviewScreen(
-                currentUserId = userProfile?.userId.orEmpty(),
-                fallbackPublicProfile = userProfile,
-                fallbackPublicAvatars = currentUserAvatars,
-                onFetchPublicSnapshot = onFetchPublicSnapshot,
-                onBack = { activeSubscreen = SettingsSubscreen.EDIT_PROFILE },
-                modifier = modifier
-            )
-            return
-        }
-
-        SettingsSubscreen.MY_QR -> {
-            ProfileQrScreen(
-                userProfile = userProfile,
-                onOpenScanner = { activeSubscreen = SettingsSubscreen.SCAN_QR },
-                onBack = { activeSubscreen = SettingsSubscreen.EDIT_PROFILE },
-                modifier = modifier
-            )
-            return
-        }
-
-        SettingsSubscreen.SCAN_QR -> {
-            ProfileQrScannerScreen(
-                onResolveHandleToUid = onResolveHandleToUid,
-                onUserResolved = { resolvedUid ->
-                    if (resolvedUid == userProfile?.userId) {
-                        activeSubscreen = SettingsSubscreen.PROFILE_PREVIEW
-                    } else {
-                        activeSubscreen = SettingsSubscreen.MAIN
-                        onOpenUserProfileById(resolvedUid)
-                    }
-                },
-                onBack = { activeSubscreen = SettingsSubscreen.MY_QR },
-                modifier = modifier
-            )
-            return
-        }
-
-        SettingsSubscreen.MAIN -> Unit
+    val isTiltScreenOpen = activeSubscreen == SettingsSubscreen.TILT_PROTECTION
+    LaunchedEffect(isTiltScreenOpen) {
+        onTiltSettingsVisibilityChanged(isTiltScreenOpen)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onTiltSettingsVisibilityChanged(false) }
     }
 
+    AnimatedContent(
+        targetState = activeSubscreen,
+        transitionSpec = {
+            if (reduceMotion) {
+                fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+            } else {
+                val forward = targetState.depth >= initialState.depth
+                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                    durationMillis = if (forward) 290 else 260,
+                    easing = UniversMotion.FluidOutEasing
+                )
+                if (forward) {
+                    (slideInHorizontally(initialOffsetX = { it }, animationSpec = slideSpec) +
+                        fadeIn(tween(180, easing = UniversMotion.FluidOutEasing))) togetherWith
+                        (slideOutHorizontally(targetOffsetX = { -(it * 0.28f).toInt() }, animationSpec = slideSpec) +
+                            fadeOut(tween(220, easing = UniversMotion.FluidOutEasing)))
+                } else {
+                    (slideInHorizontally(initialOffsetX = { -(it * 0.28f).toInt() }, animationSpec = slideSpec) +
+                        fadeIn(tween(200, easing = UniversMotion.FluidOutEasing))) togetherWith
+                        (slideOutHorizontally(targetOffsetX = { it }, animationSpec = slideSpec) +
+                            fadeOut(tween(220, easing = UniversMotion.FluidOutEasing)))
+                }
+            }
+        },
+        label = "settings_subscreen_transition",
+        modifier = modifier.fillMaxSize()
+    ) { screen ->
+        when (screen) {
+            SettingsSubscreen.EDIT_PROFILE -> {
+                EditProfileScreen(
+                    userProfile = userProfile,
+                    privateUser = privateUser,
+                    userAvatars = currentUserAvatars,
+                    isBusy = isBusy,
+                    usernameCheckState = usernameCheckState,
+                    usernameCooldownDays = usernameCooldownDays,
+                    onRefreshCooldown = onRefreshUsernameCooldown,
+                    onUsernameChange = onUsernameChange,
+                    onSaveProfile = onSaveEditedProfile,
+                    onOpenPreview = { activeSubscreen = SettingsSubscreen.PROFILE_PREVIEW },
+                    onOpenQr = { activeSubscreen = SettingsSubscreen.MY_QR },
+                    onBack = { activeSubscreen = SettingsSubscreen.MAIN }
+                )
+            }
+
+            SettingsSubscreen.TILT_PROTECTION -> {
+                TiltProtectionScreen(
+                    enabled = tiltProtectionEnabled,
+                    onToggleEnabled = onToggleTiltProtection,
+                    sensitivity = tiltProtectionSensitivity,
+                    onSelectSensitivity = onSelectTiltSensitivity,
+                    applyTo = tiltProtectionApplyTo,
+                    onSelectApplyTo = onSelectTiltApplyTo,
+                    baselineVector = tiltBaselineVector,
+                    onSaveBaseline = onSaveTiltBaseline,
+                    onBack = { activeSubscreen = SettingsSubscreen.MAIN }
+                )
+            }
+
+            SettingsSubscreen.STARRED_MESSAGES -> {
+                StarredMessagesScreen(
+                    onOpenConversation = { convId ->
+                        activeSubscreen = SettingsSubscreen.MAIN
+                        onOpenConversationById(convId)
+                    },
+                    onBack = { activeSubscreen = SettingsSubscreen.MAIN }
+                )
+            }
+
+            SettingsSubscreen.PROFILE_PREVIEW -> {
+                ProfilePreviewScreen(
+                    currentUserId = userProfile?.userId.orEmpty(),
+                    fallbackPublicProfile = userProfile,
+                    fallbackPublicAvatars = currentUserAvatars,
+                    onFetchPublicSnapshot = onFetchPublicSnapshot,
+                    onBack = { activeSubscreen = SettingsSubscreen.EDIT_PROFILE }
+                )
+            }
+
+            SettingsSubscreen.MY_QR -> {
+                ProfileQrScreen(
+                    userProfile = userProfile,
+                    onOpenScanner = { activeSubscreen = SettingsSubscreen.SCAN_QR },
+                    onBack = { activeSubscreen = SettingsSubscreen.EDIT_PROFILE }
+                )
+            }
+
+            SettingsSubscreen.SCAN_QR -> {
+                ProfileQrScannerScreen(
+                    onResolveHandleToUid = onResolveHandleToUid,
+                    onUserResolved = { resolvedUid ->
+                        if (resolvedUid == userProfile?.userId) {
+                            activeSubscreen = SettingsSubscreen.PROFILE_PREVIEW
+                        } else {
+                            activeSubscreen = SettingsSubscreen.MAIN
+                            onOpenUserProfileById(resolvedUid)
+                        }
+                    },
+                    onBack = { activeSubscreen = SettingsSubscreen.MY_QR }
+                )
+            }
+
+            SettingsSubscreen.MAIN -> {
+                SettingsMainContent(
+                    userProfile = userProfile,
+                    privateUser = privateUser,
+                    currentUserAvatars = currentUserAvatars,
+                    scrollState = mainScrollState,
+                    showBackButton = showBackButton,
+                    onBack = onBack,
+                    onOpenEditProfile = { activeSubscreen = SettingsSubscreen.EDIT_PROFILE },
+                    onOpenTiltProtection = { activeSubscreen = SettingsSubscreen.TILT_PROTECTION },
+                    onOpenStarredMessages = { activeSubscreen = SettingsSubscreen.STARRED_MESSAGES },
+                    onOpenMyQr = { activeSubscreen = SettingsSubscreen.MY_QR },
+                    themeMode = themeMode,
+                    onSelectThemeMode = onSelectThemeMode,
+                    fontSizeMode = fontSizeMode,
+                    onSelectFontSizeMode = onSelectFontSizeMode,
+                    hapticsEnabled = hapticsEnabled,
+                    onToggleHaptics = onToggleHaptics,
+                    reduceMotionEnabled = reduceMotionEnabled,
+                    onToggleReduceMotion = onToggleReduceMotion,
+                    reduceEffectsEnabled = reduceEffectsEnabled,
+                    onToggleReduceEffects = onToggleReduceEffects,
+                    enterKeySends = enterKeySends,
+                    onToggleEnterKeySends = onToggleEnterKeySends,
+                    typingIndicatorEnabled = typingIndicatorEnabled,
+                    onToggleTypingIndicator = onToggleTypingIndicator,
+                    hasPhoneNotificationPermission = hasPhoneNotificationPermission,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
+                    onOpenNotifications = onOpenNotifications,
+                    unreadNotificationsCount = unreadNotificationsCount,
+                    onOpenSavedMessages = onOpenSavedMessages,
+                    onSaveProfile = onSaveProfile,
+                    onUpdatePrivacy = onUpdatePrivacy,
+                    strictContactPrivacy = strictContactPrivacy,
+                    onToggleStrictContactPrivacy = onToggleStrictContactPrivacy,
+                    allowStrangerCalls = allowStrangerCalls,
+                    onToggleAllowStrangerCalls = onToggleAllowStrangerCalls,
+                    linkPreviewsEnabled = linkPreviewsEnabled,
+                    onToggleLinkPreviews = onToggleLinkPreviews,
+                    tiltProtectionEnabled = tiltProtectionEnabled,
+                    tiltProtectionSensitivity = tiltProtectionSensitivity,
+                    tiltBaselineVector = tiltBaselineVector,
+                    appLockEnabled = appLockEnabled,
+                    onToggleAppLock = onToggleAppLock,
+                    appLockTimeout = appLockTimeout,
+                    onSelectAppLockTimeout = onSelectAppLockTimeout,
+                    blockedUserIds = blockedUserIds,
+                    allPeople = allPeople,
+                    onUnblockUser = onUnblockUser,
+                    onSignOut = onSignOut
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsMainContent(
+    userProfile: UserProfile?,
+    privateUser: PrivateUser?,
+    currentUserAvatars: List<UserAvatarDoc>,
+    scrollState: androidx.compose.foundation.ScrollState,
+    showBackButton: Boolean,
+    onBack: () -> Unit,
+    onOpenEditProfile: () -> Unit,
+    onOpenTiltProtection: () -> Unit,
+    onOpenStarredMessages: () -> Unit,
+    onOpenMyQr: () -> Unit,
+    themeMode: String,
+    onSelectThemeMode: (String) -> Unit,
+    fontSizeMode: String,
+    onSelectFontSizeMode: (String) -> Unit,
+    hapticsEnabled: Boolean,
+    onToggleHaptics: (Boolean) -> Unit,
+    reduceMotionEnabled: Boolean,
+    onToggleReduceMotion: (Boolean) -> Unit,
+    reduceEffectsEnabled: Boolean,
+    onToggleReduceEffects: (Boolean) -> Unit,
+    enterKeySends: Boolean,
+    onToggleEnterKeySends: (Boolean) -> Unit,
+    typingIndicatorEnabled: Boolean,
+    onToggleTypingIndicator: (Boolean) -> Unit,
+    hasPhoneNotificationPermission: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+    onOpenNotifications: (() -> Unit)?,
+    unreadNotificationsCount: Long,
+    onOpenSavedMessages: (() -> Unit)?,
+    onSaveProfile: (String, String, String, String, Boolean, Boolean) -> Unit,
+    onUpdatePrivacy: (Boolean, Boolean) -> Unit,
+    strictContactPrivacy: Boolean,
+    onToggleStrictContactPrivacy: (Boolean) -> Unit,
+    allowStrangerCalls: Boolean,
+    onToggleAllowStrangerCalls: (Boolean) -> Unit,
+    linkPreviewsEnabled: Boolean,
+    onToggleLinkPreviews: (Boolean) -> Unit,
+    tiltProtectionEnabled: Boolean,
+    tiltProtectionSensitivity: TiltSensitivity,
+    tiltBaselineVector: GravityVector?,
+    appLockEnabled: Boolean,
+    onToggleAppLock: (Boolean) -> Unit,
+    appLockTimeout: AppLockTimeout,
+    onSelectAppLockTimeout: (AppLockTimeout) -> Unit,
+    blockedUserIds: Set<String>,
+    allPeople: List<UserProfile>,
+    onUnblockUser: (String) -> Unit,
+    onSignOut: () -> Unit
+) {
     var displayName by remember(userProfile?.userId) { mutableStateOf(userProfile?.displayName.orEmpty()) }
     var handle by remember(userProfile?.userId) { mutableStateOf(userProfile?.handle.orEmpty()) }
     var isOnline by remember(userProfile?.userId) { mutableStateOf(userProfile?.isOnline ?: true) }
@@ -224,9 +447,20 @@ fun ProfileScreen(
     }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val haptics = rememberIosHaptics()
     val clipboardManager = LocalClipboardManager.current
+    val tokens = LocalGlassTokens.current
+
     var showBlockedDialog by remember { mutableStateOf(false) }
+    var showClearCacheDialog by remember { mutableStateOf(false) }
+    var showAppLockTimeoutDialog by remember { mutableStateOf(false) }
+    var isClearingCache by remember { mutableStateOf(false) }
+    var cacheBytes by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(context) {
+        cacheBytes = AppCacheHelper.calculateCacheBytes(context)
+    }
 
     val mainAvatarUri = remember(currentUserAvatars, userProfile?.photoUrl) {
         currentUserAvatars.minByOrNull { it.orderIndex ?: Int.MAX_VALUE }?.dataUri
@@ -254,10 +488,23 @@ fun ProfileScreen(
         }
     }
 
-    val tokens = LocalGlassTokens.current
+    val themeOptions = remember {
+        listOf(
+            SegmentedOption("system", "System", "settings_theme_system"),
+            SegmentedOption("light", "Light", "settings_theme_light"),
+            SegmentedOption("dark", "Dark", "settings_theme_dark")
+        )
+    }
+    val fontSizeOptions = remember {
+        listOf(
+            SegmentedOption(UniversPreferencesState.FONT_SIZE_SMALL, "Small", "settings_text_size_small"),
+            SegmentedOption(UniversPreferencesState.FONT_SIZE_DEFAULT, "Default", "settings_text_size_default"),
+            SegmentedOption(UniversPreferencesState.FONT_SIZE_LARGE, "Large", "settings_text_size_large")
+        )
+    }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -303,7 +550,7 @@ fun ProfileScreen(
                     IconButton(
                         onClick = {
                             haptics.lightTap()
-                            activeSubscreen = SettingsSubscreen.MY_QR
+                            onOpenMyQr()
                         },
                         modifier = Modifier.testTag("settings_qr_button")
                     ) {
@@ -316,7 +563,7 @@ fun ProfileScreen(
                     TextButton(
                         onClick = {
                             haptics.lightTap()
-                            activeSubscreen = SettingsSubscreen.EDIT_PROFILE
+                            onOpenEditProfile()
                         },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
@@ -342,9 +589,10 @@ fun ProfileScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(top = 12.dp, bottom = 114.dp)
         ) {
+            // Profile Hero Card
             GlassSurface(
                 shape = RoundedCornerShape(20.dp),
                 blurRadius = 18.dp,
@@ -352,7 +600,7 @@ fun ProfileScreen(
                 pressScale = 0.98f,
                 onClick = {
                     haptics.lightTap()
-                    activeSubscreen = SettingsSubscreen.EDIT_PROFILE
+                    onOpenEditProfile()
                 },
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 modifier = Modifier
@@ -430,8 +678,8 @@ fun ProfileScreen(
                 }
             }
 
-            // General
-            SettingsSectionLabel("General")
+            // Appearance & Feel
+            SettingsSectionLabel("Appearance & Feel")
 
             GlassSurface(
                 shape = RoundedCornerShape(20.dp),
@@ -441,21 +689,175 @@ fun ProfileScreen(
                     .padding(horizontal = 14.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.DarkMode,
+                                contentDescription = null,
+                                tint = tokens.textSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text(
+                                text = "Appearance",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.textPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        IosSegmentedControl(
+                            options = themeOptions,
+                            selectedValue = themeMode,
+                            onSelect = onSelectThemeMode
+                        )
+                    }
+
+                    SettingsRowDivider()
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.TextFields,
+                                contentDescription = null,
+                                tint = tokens.textSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text(
+                                text = "Text size",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.textPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        TextSizePreviewBubbles()
+                        Spacer(modifier = Modifier.height(10.dp))
+                        IosSegmentedControl(
+                            options = fontSizeOptions,
+                            selectedValue = fontSizeMode,
+                            onSelect = onSelectFontSizeMode
+                        )
+                    }
+
+                    SettingsRowDivider()
+
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.DarkMode,
-                        title = "Dark mode",
-                        subtitle = if (isNightMode) "On" else "Off",
-                        checked = isNightMode,
-                        onCheckedChange = { onToggleNightMode() },
-                        modifier = Modifier.testTag("settings_night_mode_switch")
+                        icon = Icons.Outlined.Vibration,
+                        title = "Haptic feedback",
+                        subtitle = "Subtle tactile taps across buttons, switches and tabs",
+                        checked = hapticsEnabled,
+                        onCheckedChange = onToggleHaptics,
+                        modifier = Modifier.testTag("settings_haptics_switch")
                     )
 
                     SettingsRowDivider()
 
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Animation,
+                        title = "Reduce motion",
+                        subtitle = "Use gentle fades instead of sliding transitions",
+                        checked = reduceMotionEnabled,
+                        onCheckedChange = onToggleReduceMotion,
+                        modifier = Modifier.testTag("settings_reduce_motion_switch")
+                    )
+
+                    SettingsRowDivider()
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.BlurOff,
+                        title = "Reduce effects",
+                        subtitle = "Turn off translucency blur on floating bars",
+                        checked = reduceEffectsEnabled,
+                        onCheckedChange = onToggleReduceEffects,
+                        modifier = Modifier.testTag("settings_reduce_effects_switch")
+                    )
+                }
+            }
+
+            // Chats
+            SettingsSectionLabel("Chats")
+
+            GlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (onOpenSavedMessages != null) {
+                        SettingsNavigationRow(
+                            icon = Icons.Outlined.BookmarkBorder,
+                            title = "Saved messages",
+                            subtitle = "Private cloud notes and quick drafts",
+                            onClick = {
+                                haptics.lightTap()
+                                onOpenSavedMessages()
+                            },
+                            modifier = Modifier.testTag("settings_saved_messages_row")
+                        )
+                        SettingsRowDivider()
+                    }
+
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.StarOutline,
+                        title = "Starred messages",
+                        subtitle = "Bookmarked messages across all chats",
+                        onClick = {
+                            haptics.lightTap()
+                            onOpenStarredMessages()
+                        },
+                        modifier = Modifier.testTag("settings_starred_messages_row")
+                    )
+                    SettingsRowDivider()
+
+                    SettingsSwitchRow(
+                        icon = Icons.AutoMirrored.Outlined.KeyboardReturn,
+                        title = "Enter key sends",
+                        subtitle = "Press Enter on the keyboard to send immediately",
+                        checked = enterKeySends,
+                        onCheckedChange = onToggleEnterKeySends,
+                        modifier = Modifier.testTag("settings_enter_key_sends_switch")
+                    )
+
+                    SettingsRowDivider()
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Textsms,
+                        title = "Typing indicator",
+                        subtitle = "Show when you are typing in conversations",
+                        checked = typingIndicatorEnabled,
+                        onCheckedChange = onToggleTypingIndicator,
+                        modifier = Modifier.testTag("settings_typing_indicator_switch")
+                    )
+                }
+            }
+
+            // Notifications
+            SettingsSectionLabel("Notifications")
+
+            GlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     if (onOpenNotifications != null) {
                         SettingsNavigationRow(
                             icon = Icons.Outlined.Notifications,
-                            title = "Notifications",
+                            title = "Notifications & sounds",
                             subtitle = if (notifications && hasPhoneNotificationPermission) {
                                 "Alerts, previews and muted chats"
                             } else {
@@ -510,7 +912,7 @@ fun ProfileScreen(
                 }
             }
 
-            // Privacy
+            // Privacy & Contacts
             SettingsSectionLabel("Privacy & Contacts")
 
             GlassSurface(
@@ -606,6 +1008,86 @@ fun ProfileScreen(
 
                     SettingsRowDivider()
 
+                    val tiltAvailable = remember(context) { TiltSensorMonitor(context).isAvailable }
+                    val tiltTrailing = when {
+                        !tiltAvailable -> "Unavailable"
+                        tiltProtectionEnabled && tiltBaselineVector == null -> "Calibrate"
+                        tiltProtectionEnabled -> "${tiltProtectionSensitivity.label} (${tiltProtectionSensitivity.thresholdDegrees.roundToInt()}°)"
+                        else -> "Off"
+                    }
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.ScreenLockRotation,
+                        title = stringResource(R.string.tilt_protection_title),
+                        subtitle = if (tiltAvailable) {
+                            "Hide content when tilted away (does not block screenshots)"
+                        } else {
+                            "No gravity or accelerometer sensor on this device"
+                        },
+                        trailingValue = tiltTrailing,
+                        onClick = {
+                            haptics.lightTap()
+                            onOpenTiltProtection()
+                        },
+                        modifier = Modifier.testTag("settings_tilt_protection_row")
+                    )
+
+                    SettingsRowDivider()
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Lock,
+                        title = "App lock",
+                        subtitle = if (appLockEnabled) {
+                            "Require fingerprint, face, or screen lock to open"
+                        } else {
+                            "Lock Univers Chat when you leave the app"
+                        },
+                        checked = appLockEnabled,
+                        onCheckedChange = { wantEnabled ->
+                            if (!wantEnabled) {
+                                onToggleAppLock(false)
+                            } else {
+                                DeviceLockAuthenticator.authenticate(
+                                    context = context,
+                                    title = "Enable App lock",
+                                    subtitle = "Confirm your device screen lock"
+                                ) { result ->
+                                    when (result) {
+                                        DeviceLockAuthResult.Success -> onToggleAppLock(true)
+                                        DeviceLockAuthResult.UnavailableNoLockScreen -> {
+                                            Toast.makeText(
+                                                context,
+                                                "Set up a screen lock in device Settings first.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                        DeviceLockAuthResult.Cancelled -> Unit
+                                        is DeviceLockAuthResult.Error -> {
+                                            Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_app_lock_switch")
+                    )
+
+                    if (appLockEnabled) {
+                        SettingsRowDivider()
+                        SettingsNavigationRow(
+                            icon = Icons.Outlined.Timer,
+                            title = "Auto-lock timer",
+                            subtitle = "Relock after leaving Univers Chat",
+                            trailingValue = appLockTimeout.label,
+                            onClick = {
+                                haptics.lightTap()
+                                showAppLockTimeoutDialog = true
+                            },
+                            modifier = Modifier.testTag("settings_app_lock_timeout_row")
+                        )
+                    }
+
+                    SettingsRowDivider()
+
                     SettingsNavigationRow(
                         icon = Icons.Outlined.Block,
                         title = "Blocked users",
@@ -619,6 +1101,53 @@ fun ProfileScreen(
                 }
             }
 
+            if (showAppLockTimeoutDialog) {
+                AlertDialog(
+                    onDismissRequest = { showAppLockTimeoutDialog = false },
+                    title = { Text("Auto-lock timer", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column {
+                            AppLockTimeout.entries.forEach { option ->
+                                val selected = option == appLockTimeout
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            haptics.selectionTick()
+                                            onSelectAppLockTimeout(option)
+                                            showAppLockTimeoutDialog = false
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = option.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) tokens.accentBlue else tokens.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selected) {
+                                        Text(
+                                            text = "Active",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.accentBlue,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showAppLockTimeoutDialog = false }) {
+                            Text("Close")
+                        }
+                    }
+                )
+            }
+
             GlassSurface(
                 shape = RoundedCornerShape(18.dp),
                 enableBlur = false,
@@ -627,9 +1156,7 @@ fun ProfileScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.Top
-                ) {
+                Row(verticalAlignment = Alignment.Top) {
                     Icon(
                         imageVector = Icons.Outlined.Info,
                         contentDescription = null,
@@ -643,6 +1170,42 @@ fun ProfileScreen(
                         color = tokens.textSecondary
                     )
                 }
+            }
+
+            // Storage
+            SettingsSectionLabel("Storage")
+
+            GlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+            ) {
+                val formattedCache = when {
+                    isClearingCache -> "Clearing…"
+                    cacheBytes == null -> "Calculating…"
+                    else -> AppCacheHelper.formatBytes(cacheBytes ?: 0L)
+                }
+                SettingsNavigationRow(
+                    icon = Icons.Outlined.DeleteSweep,
+                    title = "Clear cache",
+                    subtitle = "Images and temporary voice files on this device",
+                    trailingValue = formattedCache,
+                    showChevron = false,
+                    onClick = {
+                        if (!isClearingCache) {
+                            haptics.lightTap()
+                            val bytes = cacheBytes ?: 0L
+                            if (bytes <= 0L) {
+                                Toast.makeText(context, "Cache is already clean", Toast.LENGTH_SHORT).show()
+                            } else {
+                                showClearCacheDialog = true
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("settings_clear_cache_row")
+                )
             }
 
             // Account
@@ -677,7 +1240,7 @@ fun ProfileScreen(
                         subtitle = "Share your profile link or scan someone else's code",
                         onClick = {
                             haptics.lightTap()
-                            activeSubscreen = SettingsSubscreen.MY_QR
+                            onOpenMyQr()
                         },
                         modifier = Modifier.testTag("settings_my_qr_row")
                     )
@@ -724,8 +1287,52 @@ fun ProfileScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Text(
+                text = "Univers Chat v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textSecondary.copy(alpha = 0.72f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            )
         }
+    }
+
+    if (showClearCacheDialog) {
+        val sizeLabel = AppCacheHelper.formatBytes(cacheBytes ?: 0L)
+        AlertDialog(
+            onDismissRequest = { showClearCacheDialog = false },
+            title = { Text("Clear local cache?") },
+            text = {
+                Text("This will free $sizeLabel of cached photos and temporary voice files. Your chats and media stay safely stored.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearCacheDialog = false
+                        isClearingCache = true
+                        scope.launch {
+                            val remaining = AppCacheHelper.clearCache(context)
+                            cacheBytes = remaining
+                            isClearingCache = false
+                            haptics.success()
+                            Toast.makeText(context, "Cleared $sizeLabel", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.testTag("confirm_clear_cache_button")
+                ) {
+                    Text("Clear", fontWeight = FontWeight.SemiBold, color = tokens.errorRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearCacheDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showBlockedDialog) {
@@ -734,161 +1341,6 @@ fun ProfileScreen(
             allPeople = allPeople,
             onDismiss = { showBlockedDialog = false },
             onUnblockUser = onUnblockUser
-        )
-    }
-}
-
-@Composable
-private fun SettingsSectionLabel(title: String) {
-    val tokens = LocalGlassTokens.current
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = tokens.textSecondary,
-        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)
-    )
-}
-
-@Composable
-private fun SettingsRowDivider() {
-    val tokens = LocalGlassTokens.current
-    HorizontalDivider(
-        thickness = 0.55.dp,
-        color = tokens.borderMid,
-        modifier = Modifier.padding(start = 54.dp, end = 16.dp)
-    )
-}
-
-@Composable
-private fun SettingsNavigationRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    trailingBadge: String? = null,
-    showChevron: Boolean = true,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalGlassTokens.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tokens.textSecondary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = tokens.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (!trailingBadge.isNullOrBlank()) {
-            Surface(
-                shape = CircleShape,
-                color = tokens.accentBlue.copy(alpha = 0.28f)
-            ) {
-                Text(
-                    text = trailingBadge,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-        }
-        if (showChevron) {
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = tokens.textSecondary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptics = rememberIosHaptics()
-    val tokens = LocalGlassTokens.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .clickable {
-                haptics.selectionTick()
-                onCheckedChange(!checked)
-            }
-            .padding(horizontal = 16.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tokens.textSecondary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 10.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = tokens.textPrimary
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textSecondary
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = {
-                haptics.selectionTick()
-                onCheckedChange(it)
-            },
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = tokens.accentBlue,
-                checkedBorderColor = Color.Transparent,
-                uncheckedThumbColor = tokens.textSecondary,
-                uncheckedTrackColor = if (tokens.isDark) Color(0xFF1F2633) else Color(0xFFE2E8F0),
-                uncheckedBorderColor = tokens.borderMid
-            )
         )
     }
 }

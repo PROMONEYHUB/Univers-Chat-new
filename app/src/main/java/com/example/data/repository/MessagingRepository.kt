@@ -1659,6 +1659,16 @@ class MessagingRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            val disappearingMs = conversation.disappearingDurationMs ?: 0L
+            if (disappearingMs > 0L) {
+                val expiresAtMs = com.example.privacy.computeExpiresAtMillis(
+                    nowMs = System.currentTimeMillis(),
+                    durationMs = disappearingMs
+                )
+                if (expiresAtMs != null) {
+                    msgPayload["expiresAt"] = com.google.firebase.Timestamp(java.util.Date(expiresAtMs))
+                }
+            }
 
             senderProfile.photoUrl?.takeIf { it.isNotBlank() && it.length <= 500 }?.let {
                 msgPayload["senderPhotoUrl"] = it
@@ -1832,6 +1842,62 @@ class MessagingRepository(
             } catch (e: Exception) {
                 handleFirestoreError(e, OperationType.UPDATE, convRef.path, auth)
                 throw e
+            }
+            Unit
+        }
+    }
+
+    suspend fun updateDisappearingDuration(
+        conversation: Conversation,
+        senderProfile: UserProfile,
+        durationMs: Long
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val uid = requireUserId()
+            val convId = conversation.id.orEmpty().trim()
+            require(convId.isNotBlank()) { "Invalid conversation." }
+            require(com.example.privacy.DisappearingOption.isValidDuration(durationMs)) {
+                "Unsupported disappearing message timer."
+            }
+            val convRef = db.collection(CHATS_COLLECTION).document(convId)
+            val value: Any = if (durationMs > 0L) durationMs else FieldValue.delete()
+            try {
+                convRef.update(
+                    mapOf(
+                        "disappearingDurationMs" to value,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.UPDATE, convRef.path, auth)
+                throw e
+            }
+
+            val label = com.example.privacy.formatDisappearingLabel(durationMs)
+            val actorName = senderProfile.displayName.orEmpty().trim().take(60).ifBlank { "Someone" }
+            val systemText = if (durationMs > 0L) {
+                "$actorName set disappearing messages to $label"
+            } else {
+                "$actorName turned off disappearing messages"
+            }
+            val members = conversation.members.orEmpty().ifEmpty { listOf(uid) }.distinct()
+            val msgRef = convRef.collection(MESSAGES_SUBCOLLECTION).document()
+            runCatching {
+                msgRef.set(
+                    mapOf(
+                        "conversationId" to convId,
+                        "senderId" to uid,
+                        "senderName" to actorName,
+                        "members" to members,
+                        "type" to Message.TYPE_SYSTEM,
+                        "text" to systemText.take(200),
+                        "isEdited" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
             Unit
         }

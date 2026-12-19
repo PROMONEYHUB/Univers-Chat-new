@@ -25,10 +25,15 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,6 +81,14 @@ fun DirectChatInfoDialog(
     onOpenPhoto: (Bitmap, String, String) -> Unit = { _, _, _ -> },
     onTogglePin: () -> Unit = {},
     onToggleMute: () -> Unit = {},
+    showNotificationPreview: Boolean = true,
+    onToggleNotificationPreview: (Boolean) -> Unit = {},
+    isHidden: Boolean = false,
+    onToggleHidden: ((Boolean) -> Unit)? = null,
+    onOpenGallery: (() -> Unit)? = null,
+    disappearingDurationMs: Long? = null,
+    onOpenDisappearing: (() -> Unit)? = null,
+    onOpenWallpaper: (() -> Unit)? = null,
     isOtherBlocked: Boolean = false,
     onToggleBlock: (() -> Unit)? = null
 ) {
@@ -353,6 +367,180 @@ fun DirectChatInfoDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (isMuted) "Unmute" else "Mute", maxLines = 1)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (showNotificationPreview) {
+                                Icons.Rounded.LockOpen
+                            } else {
+                                Icons.Rounded.Lock
+                            },
+                            contentDescription = null,
+                            tint = if (showNotificationPreview) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Show message in notifications",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (showNotificationPreview) {
+                                    "Displays the normal message text"
+                                } else {
+                                    "Displays as \"Encrypted message\""
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = showNotificationPreview,
+                            onCheckedChange = { enabled ->
+                                haptics.selectionTick()
+                                onToggleNotificationPreview(enabled)
+                            },
+                            modifier = Modifier.testTag("direct_info_notif_preview_switch")
+                        )
+                    }
+                }
+
+                if (onToggleHidden != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 56.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isHidden) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                contentDescription = null,
+                                tint = if (isHidden) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Lock & hide chat",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (isHidden) "Protected in Locked chats" else "Move behind biometric lock",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = isHidden,
+                                onCheckedChange = { hidden ->
+                                    haptics.selectionTick()
+                                    onToggleHidden(hidden)
+                                },
+                                modifier = Modifier.testTag("direct_info_hide_lock_switch")
+                            )
+                        }
+                    }
+                }
+
+                if (onOpenGallery != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            haptics.lightTap()
+                            onDismiss()
+                            onOpenGallery()
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("direct_info_open_gallery_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Media, links & voice", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (onOpenDisappearing != null || onOpenWallpaper != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onOpenDisappearing != null) {
+                            val timerLabel = com.example.privacy.DisappearingOption
+                                .fromDurationMs(disappearingDurationMs)
+                                .let { if (it.shortBadge.isNotEmpty()) "Timer: ${it.shortBadge}" else "Timer: Off" }
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.lightTap()
+                                    onOpenDisappearing()
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("direct_info_disappearing_button")
+                            ) {
+                                Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(timerLabel, maxLines = 1)
+                            }
+                        }
+                        if (onOpenWallpaper != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.lightTap()
+                                    onOpenWallpaper()
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("direct_info_wallpaper_button")
+                            ) {
+                                Icon(Icons.Rounded.Wallpaper, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Wallpaper", maxLines = 1)
+                            }
+                        }
                     }
                 }
 

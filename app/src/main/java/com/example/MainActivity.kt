@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
 import androidx.activity.ComponentActivity
@@ -53,8 +54,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LightMode
@@ -86,6 +89,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -145,6 +149,7 @@ import com.example.ui.components.ContactsPermissionPromptDialog
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.IosInAppNotificationBanner
 import com.example.ui.components.LiquidGlassScreenHost
+import com.example.ui.components.LocalHapticsEnabled
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.Motion
 import com.example.ui.components.TelegramChatWallpaper
@@ -171,6 +176,14 @@ import com.example.ui.viewmodel.CallViewModel
 import com.example.ui.viewmodel.ChatRoomViewModel
 import com.example.ui.viewmodel.MainMessagingViewModel
 import com.google.firebase.Firebase
+import com.example.ui.components.FloatingTabBar
+import com.example.ui.components.FloatingTabItem
+import com.example.ui.screens.CallsScreen
+import com.example.ui.screens.TiltProtectionOverlay
+import com.example.privacy.AngleLowPassFilter
+import com.example.privacy.TiltApplyTo
+import com.example.privacy.TiltHysteresisStateMachine
+import com.example.privacy.TiltSensorMonitor
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
@@ -182,6 +195,7 @@ import kotlin.math.abs
 object Routes {
     const val CHATS = "chats"
     const val PEOPLE = "people"
+    const val CALLS = "calls"
     const val PROFILE = "profile"
     const val NOTIFICATIONS = "notifications"
     const val NOTIFICATION_HEALTH = "notification_health"
@@ -228,7 +242,8 @@ class MainActivity : ComponentActivity() {
             val resolvedDark = themePrefs.nightModeOverride ?: isSystemInDarkTheme()
 
             AppTheme(
-                darkTheme = resolvedDark
+                darkTheme = resolvedDark,
+                fontScaleMultiplier = themePrefs.fontScaleMultiplier
             ) {
                 if (BuildConfig.DEBUG) {
                     DebugCrashDialogHost()
@@ -467,7 +482,10 @@ fun PulseChatApp(
             DebugJankMonitor.setScreenState(view, "AuthScreen")
         }
     }
-    CompositionLocalProvider(LocalReduceMotion provides isReduceMotion) {
+    CompositionLocalProvider(
+        LocalReduceMotion provides (isReduceMotion || resolvedPrefs.reduceMotionEnabled),
+        LocalHapticsEnabled provides resolvedPrefs.hapticsEnabled
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (user == null) {
                 LaunchedEffect(Unit) {
@@ -840,8 +858,160 @@ private fun AuthenticatedShell(
     var expandedViewingUserId by rememberSaveable { mutableStateOf<String?>(null) }
     var expandedShowNotifications by rememberSaveable { mutableStateOf(false) }
     var activeTab by rememberSaveable { mutableStateOf(Routes.CHATS) }
+    var newChatTrigger by remember { mutableIntStateOf(0) }
     var newGroupTrigger by remember { mutableIntStateOf(0) }
     var callHistoryTrigger by remember { mutableIntStateOf(0) }
+
+    var isAppResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    var isTiltSettingsOpen by remember { mutableStateOf(false) }
+    var isExpandedLayoutForTilt by remember { mutableStateOf(false) }
+    var isTiltOverlayVisible by remember { mutableStateOf(false) }
+    var isLockedChatsFolderOpen by remember { mutableStateOf(false) }
+    var lastBackgroundedAtMs by remember { mutableLongStateOf(0L) }
+    var isAppLocked by remember(context) {
+        val prefs = context.getSharedPreferences(
+            com.example.ui.components.UniversPreferencesState.PREFS_NAME,
+            android.content.Context.MODE_PRIVATE
+        )
+        val enabled = prefs.getBoolean("app_lock_enabled", false)
+        mutableStateOf(enabled && com.example.privacy.DeviceLockAuthenticator.isDeviceSecure(context))
+    }
+    var appLockError by remember { mutableStateOf<String?>(null) }
+    val tiltSensorMonitor = remember(context) { TiltSensorMonitor(context) }
+    val tiltAngleFilter = remember { AngleLowPassFilter() }
+    val tiltHysteresis = remember { TiltHysteresisStateMachine() }
+
+    val triggerAppUnlock: () -> Unit = {
+        appLockError = null
+        com.example.privacy.DeviceLockAuthenticator.authenticate(
+            context = context,
+            title = "Unlock Univers Chat",
+            subtitle = "Verify your identity to continue"
+        ) { result ->
+            when (result) {
+                com.example.privacy.DeviceLockAuthResult.Success -> {
+                    isAppLocked = false
+                    appLockError = null
+                }
+                com.example.privacy.DeviceLockAuthResult.UnavailableNoLockScreen -> {
+                    isAppLocked = false
+                    themePrefs.updateAppLockEnabled(false)
+                }
+                com.example.privacy.DeviceLockAuthResult.Cancelled -> Unit
+                is com.example.privacy.DeviceLockAuthResult.Error -> {
+                    appLockError = result.message
+                }
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isAppResumed = true
+                    if (com.example.privacy.shouldRelockApp(
+                            appLockEnabled = themePrefs.appLockEnabled,
+                            isDeviceSecure = com.example.privacy.DeviceLockAuthenticator.isDeviceSecure(context),
+                            lastBackgroundedAtMs = lastBackgroundedAtMs,
+                            nowMs = System.currentTimeMillis(),
+                            timeout = themePrefs.appLockTimeout
+                        ) && lastBackgroundedAtMs > 0L
+                    ) {
+                        isAppLocked = true
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    isAppResumed = false
+                    lastBackgroundedAtMs = System.currentTimeMillis()
+                    isLockedChatsFolderOpen = false
+                    val selId = expandedSelectedChatId
+                    if (selId != null && selId in themePrefs.hiddenConversationIds) {
+                        expandedSelectedChatId = null
+                    }
+                    tiltSensorMonitor.stop()
+                    tiltAngleFilter.reset()
+                    tiltHysteresis.reset()
+                    isTiltOverlayVisible = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            tiltSensorMonitor.stop()
+        }
+    }
+
+    val isCallActiveOrIncoming = incomingCall != null ||
+        isInPipMode ||
+        (callState.phase != CallConnectionPhase.IDLE &&
+            callState.phase != CallConnectionPhase.ENDED &&
+            !callState.isMinimized)
+    val isChatScreenVisibleForTilt = if (isExpandedLayoutForTilt) {
+        activeTab == Routes.CHATS
+    } else {
+        currentRoute == Routes.CHATS || currentRoute == Routes.CHAT_ROOM
+    }
+    val activeConversationIdForTilt = if (isExpandedLayoutForTilt) {
+        if (activeTab == Routes.CHATS) expandedSelectedChatId else null
+    } else if (currentRoute == Routes.CHAT_ROOM) {
+        backStackEntry?.arguments?.getString("conversationId")
+    } else {
+        null
+    }
+    val isHiddenChatVisibleForTilt = isLockedChatsFolderOpen ||
+        (activeConversationIdForTilt != null && activeConversationIdForTilt in themePrefs.hiddenConversationIds)
+    val isTiltProtectedScreenVisible = !needsProfileSetup &&
+        !isTiltSettingsOpen &&
+        !isCallActiveOrIncoming &&
+        when (themePrefs.tiltProtectionApplyTo) {
+            TiltApplyTo.ALL_CHATS -> isChatScreenVisibleForTilt
+            TiltApplyTo.HIDDEN_CHATS -> isHiddenChatVisibleForTilt
+            TiltApplyTo.WHOLE_APP -> true
+        }
+    val shouldRunTiltMonitor = isAppResumed &&
+        themePrefs.tiltProtectionEnabled &&
+        themePrefs.tiltBaselineVector != null &&
+        tiltSensorMonitor.isAvailable &&
+        isTiltProtectedScreenVisible
+
+    DisposableEffect(
+        shouldRunTiltMonitor,
+        themePrefs.tiltBaselineVector,
+        themePrefs.tiltProtectionSensitivity
+    ) {
+        val baseline = themePrefs.tiltBaselineVector
+        if (!shouldRunTiltMonitor || baseline == null) {
+            tiltSensorMonitor.stop()
+            tiltAngleFilter.reset()
+            tiltHysteresis.reset()
+            isTiltOverlayVisible = false
+            return@DisposableEffect onDispose {}
+        }
+
+        tiltAngleFilter.reset()
+        tiltHysteresis.reset()
+        val threshold = themePrefs.tiltProtectionSensitivity.thresholdDegrees
+        tiltSensorMonitor.start { vector ->
+            val rawAngle = vector.tiltAngleDegrees(baseline)
+            val smoothed = tiltAngleFilter.filter(rawAngle)
+            isTiltOverlayVisible = tiltHysteresis.update(
+                angleDegrees = smoothed,
+                thresholdDegrees = threshold,
+                nowMs = SystemClock.elapsedRealtime()
+            )
+        }
+        onDispose {
+            tiltSensorMonitor.stop()
+            tiltAngleFilter.reset()
+            tiltHysteresis.reset()
+            isTiltOverlayVisible = false
+        }
+    }
 
     val glassTokens = LocalGlassTokens.current
     val hostView = LocalView.current
@@ -884,6 +1054,9 @@ private fun AuthenticatedShell(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isExpanded = maxWidth >= 840.dp
             val isMedium = maxWidth >= 600.dp && !isExpanded
+            LaunchedEffect(isExpanded) {
+                isExpandedLayoutForTilt = isExpanded
+            }
 
             val currentVisibleConversationId = if (isExpanded) {
                 if (activeTab == Routes.CHATS) expandedSelectedChatId else null
@@ -1094,11 +1267,26 @@ private fun AuthenticatedShell(
                                 onStartCall = { target, isVideo ->
                                     launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
                                 },
+                                externalNewChatTrigger = newChatTrigger,
                                 externalNewGroupTrigger = newGroupTrigger,
                                 externalCallHistoryTrigger = callHistoryTrigger,
+                                chatDrafts = themePrefs.chatDrafts,
                                 onLookupPhone = mainViewModel::lookupUserByPhone,
                                 onLookupUsername = mainViewModel::lookupUserByUsername,
-                                onRetry = mainViewModel::retryConversations
+                                onRetry = mainViewModel::retryConversations,
+                                hiddenConversationIds = themePrefs.hiddenConversationIds,
+                                chatPreviewHiddenIds = themePrefs.chatPreviewHiddenIds,
+                                globalShowMessagePreviews = themePrefs.showMessagePreviews,
+                                onToggleHideConversation = { conv, hide ->
+                                    val cid = conv.id.orEmpty()
+                                    if (cid.isNotBlank()) {
+                                        themePrefs.setConversationHidden(cid, hide)
+                                        if (hide && expandedSelectedChatId == cid) {
+                                            expandedSelectedChatId = null
+                                        }
+                                    }
+                                },
+                                onLockedFolderOpenChanged = { isLockedChatsFolderOpen = it }
                             )
                         }
                         VerticalDivider(color = glassTokens.borderMid.copy(alpha = 0.35f))
@@ -1142,9 +1330,25 @@ private fun AuthenticatedShell(
                                         blockedUserIds = blockedUserIds,
                                         onTogglePinConversation = mainViewModel::togglePinConversation,
                                         onToggleMuteConversation = mainViewModel::toggleMuteConversation,
+                                        showNotificationPreview = themePrefs.isChatNotificationPreviewEnabled(selectedId),
+                                        onToggleNotificationPreview = { show ->
+                                            themePrefs.setChatNotificationPreviewEnabled(selectedId, show)
+                                        },
+                                        isConversationHidden = themePrefs.isConversationHidden(selectedId),
+                                        onToggleHideConversation = { hidden ->
+                                            themePrefs.setConversationHidden(selectedId, hidden)
+                                        },
+                                        voicePlaybackSpeed = themePrefs.voicePlaybackSpeed,
+                                        onVoicePlaybackSpeedChanged = themePrefs::updateVoicePlaybackSpeed,
                                         onToggleBlockUser = mainViewModel::setUserBlocked,
                                         onOpenUserProfile = { targetUid -> expandedViewingUserId = targetUid },
-                                        linkPreviewsEnabled = themePrefs.linkPreviewsEnabled
+                                        linkPreviewsEnabled = themePrefs.linkPreviewsEnabled,
+                                        enterKeySends = themePrefs.enterKeySends,
+                                        typingIndicatorEnabled = themePrefs.typingIndicatorEnabled,
+                                        initialDraftText = themePrefs.draftFor(selectedId),
+                                        onDraftTextChanged = { themePrefs.updateDraft(selectedId, it) },
+                                        chatWallpaper = themePrefs.wallpaperFor(selectedId),
+                                        onChatWallpaperChanged = { wp -> themePrefs.setChatWallpaper(selectedId, wp) }
                                     )
                                 }
                             } else {
@@ -1192,6 +1396,16 @@ private fun AuthenticatedShell(
                             onRequestContactsSync = triggerContactsSyncFlow,
                             onLookupPhone = mainViewModel::lookupUserByPhone
                         )
+                    } else if (activeTab == Routes.CALLS) {
+                        CallsScreen(
+                            calls = callHistory,
+                            currentUserId = currentUserId,
+                            blockedUserIds = blockedUserIds,
+                            onCallBack = { target, isVideo ->
+                                launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
+                            },
+                            hasFloatingBottomBar = false
+                        )
                     } else {
                         ProfileScreen(
                             userProfile = currentUserProfile,
@@ -1214,6 +1428,20 @@ private fun AuthenticatedShell(
                             onUnblockUser = { targetId -> mainViewModel.setUserBlocked(targetId, false) },
                             isNightMode = isDark,
                             onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
+                            themeMode = themePrefs.currentThemeMode(),
+                            onSelectThemeMode = themePrefs::setThemeMode,
+                            fontSizeMode = themePrefs.fontSizeMode,
+                            onSelectFontSizeMode = themePrefs::updateFontSizeMode,
+                            hapticsEnabled = themePrefs.hapticsEnabled,
+                            onToggleHaptics = themePrefs::updateHapticsEnabled,
+                            reduceMotionEnabled = themePrefs.reduceMotionEnabled,
+                            onToggleReduceMotion = themePrefs::updateReduceMotionEnabled,
+                            reduceEffectsEnabled = themePrefs.reduceEffectsEnabled,
+                            onToggleReduceEffects = themePrefs::updateReduceEffectsEnabled,
+                            enterKeySends = themePrefs.enterKeySends,
+                            onToggleEnterKeySends = themePrefs::updateEnterKeySends,
+                            typingIndicatorEnabled = themePrefs.typingIndicatorEnabled,
+                            onToggleTypingIndicator = themePrefs::updateTypingIndicatorEnabled,
                             onOpenNotifications = { expandedShowNotifications = true },
                             unreadNotificationsCount = totalUnread,
                             onOpenSavedMessages = currentUserProfile?.let { me ->
@@ -1230,6 +1458,15 @@ private fun AuthenticatedShell(
                             onToggleAllowStrangerCalls = themePrefs::updateAllowStrangerCalls,
                             linkPreviewsEnabled = themePrefs.linkPreviewsEnabled,
                             onToggleLinkPreviews = themePrefs::updateLinkPreviewsEnabled,
+                            tiltProtectionEnabled = themePrefs.tiltProtectionEnabled,
+                            onToggleTiltProtection = themePrefs::updateTiltProtectionEnabled,
+                            tiltProtectionSensitivity = themePrefs.tiltProtectionSensitivity,
+                            onSelectTiltSensitivity = themePrefs::updateTiltProtectionSensitivity,
+                            tiltProtectionApplyTo = themePrefs.tiltProtectionApplyTo,
+                            onSelectTiltApplyTo = themePrefs::updateTiltProtectionApplyTo,
+                            tiltBaselineVector = themePrefs.tiltBaselineVector,
+                            onSaveTiltBaseline = themePrefs::saveTiltBaselineVector,
+                            onTiltSettingsVisibilityChanged = { isTiltSettingsOpen = it },
                             usernameCheckState = usernameCheckState,
                             onUsernameChange = mainViewModel::onUsernameCheckChanged,
                             currentUserAvatars = currentUserAvatars,
@@ -1240,7 +1477,15 @@ private fun AuthenticatedShell(
                             onResolveHandleToUid = mainViewModel::resolveHandleToUid,
                             onOpenUserProfileById = { targetUid ->
                                 expandedViewingUserId = targetUid
-                            }
+                            },
+                            onOpenConversationById = { convId ->
+                                expandedSelectedChatId = convId
+                                activeTab = Routes.CHATS
+                            },
+                            appLockEnabled = themePrefs.appLockEnabled,
+                            onToggleAppLock = themePrefs::updateAppLockEnabled,
+                            appLockTimeout = themePrefs.appLockTimeout,
+                            onSelectAppLockTimeout = themePrefs::updateAppLockTimeout
                         )
                     }
                 }
@@ -1285,7 +1530,7 @@ private fun AuthenticatedShell(
                     }
                 }
             }
-            val showTopLevelNav = currentRoute in setOf(Routes.CHATS, Routes.PEOPLE, Routes.PROFILE)
+            val showTopLevelNav = currentRoute in setOf(Routes.CHATS, Routes.PEOPLE, Routes.CALLS, Routes.PROFILE)
             val navigateTopLevel: (String) -> Unit = { route ->
                 navController.navigate(route) {
                     popUpTo(Routes.CHATS) { saveState = true }
@@ -1345,105 +1590,57 @@ private fun AuthenticatedShell(
                                         navController = navController,
                                         startDestination = Routes.CHATS,
                                         enterTransition = {
-                                            if (isReduceMotion) {
-                                                fadeIn(tween(120))
+                                            val targetRoute = targetState.destination.route
+                                            val pushingDetail = targetRoute in pushingDetailRoutes
+                                            if (isReduceMotion || !pushingDetail) {
+                                                fadeIn(Motion.fadeTween())
                                             } else {
-                                                val initialRoute = initialState.destination.route
-                                                val targetRoute = targetState.destination.route
-                                                val pushingDetail = targetRoute in pushingDetailRoutes
-                                                val animSpec = tween<androidx.compose.ui.unit.IntOffset>(
-                                                    durationMillis = 220,
+                                                val pushSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                                                    durationMillis = 300,
                                                     easing = UniversMotion.FluidOutEasing
                                                 )
-                                                if (pushingDetail) {
-                                                    slideIntoContainer(
-                                                        AnimatedContentTransitionScope.SlideDirection.Start,
-                                                        animationSpec = animSpec
-                                                    ) + fadeIn(tween(200))
-                                                } else {
-                                                    val tabOrder = mapOf(
-                                                        Routes.CHATS to 0,
-                                                        Routes.PEOPLE to 1,
-                                                        Routes.PROFILE to 2
-                                                    )
-                                                    val fromIdx = tabOrder[initialRoute]
-                                                    val toIdx = tabOrder[targetRoute]
-                                                    if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
-                                                        val forward = toIdx > fromIdx
-                                                        slideInHorizontally(
-                                                            initialOffsetX = { if (forward) (it * 0.10f).toInt() else -(it * 0.10f).toInt() },
-                                                            animationSpec = animSpec
-                                                        ) + fadeIn(tween(200))
-                                                    } else {
-                                                        fadeIn(tween(200))
-                                                    }
-                                                }
+                                                slideIntoContainer(
+                                                    AnimatedContentTransitionScope.SlideDirection.Start,
+                                                    animationSpec = pushSpec
+                                                ) + fadeIn(tween(180, easing = UniversMotion.FluidOutEasing))
                                             }
                                         },
                                         exitTransition = {
-                                            if (isReduceMotion) {
-                                                fadeOut(tween(120))
+                                            val targetRoute = targetState.destination.route
+                                            val pushingDetail = targetRoute in pushingDetailRoutes
+                                            if (isReduceMotion || !pushingDetail) {
+                                                fadeOut(Motion.fadeTween())
                                             } else {
-                                                val initialRoute = initialState.destination.route
-                                                val targetRoute = targetState.destination.route
-                                                val pushingDetail = targetRoute in pushingDetailRoutes
-                                                val animSpec = tween<androidx.compose.ui.unit.IntOffset>(
-                                                    durationMillis = 220,
+                                                val pushSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                                                    durationMillis = 300,
                                                     easing = UniversMotion.FluidOutEasing
                                                 )
-                                                if (pushingDetail) {
-                                                    slideOutHorizontally(
-                                                        targetOffsetX = { -(it * 0.18f).toInt() },
-                                                        animationSpec = animSpec
-                                                    ) + fadeOut(tween(200))
-                                                } else {
-                                                    val tabOrder = mapOf(
-                                                        Routes.CHATS to 0,
-                                                        Routes.PEOPLE to 1,
-                                                        Routes.PROFILE to 2
-                                                    )
-                                                    val fromIdx = tabOrder[initialRoute]
-                                                    val toIdx = tabOrder[targetRoute]
-                                                    if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
-                                                        val forward = toIdx > fromIdx
-                                                        slideOutHorizontally(
-                                                            targetOffsetX = { if (forward) -(it * 0.08f).toInt() else (it * 0.08f).toInt() },
-                                                            animationSpec = animSpec
-                                                        ) + fadeOut(tween(180))
-                                                    } else {
-                                                        fadeOut(tween(180))
-                                                    }
-                                                }
+                                                slideOutHorizontally(
+                                                    targetOffsetX = { -(it * 0.28f).toInt() },
+                                                    animationSpec = pushSpec
+                                                ) + fadeOut(tween(240, easing = UniversMotion.FluidOutEasing))
                                             }
                                         },
                                         popEnterTransition = {
-                                            if (isReduceMotion) {
-                                                fadeIn(tween(120))
+                                            val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
+                                            if (isReduceMotion || !poppingFromDetail) {
+                                                fadeIn(Motion.fadeTween())
                                             } else {
-                                                val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
-                                                if (poppingFromDetail) {
-                                                    slideInHorizontally(
-                                                        initialOffsetX = { -(it * 0.18f).toInt() },
-                                                        animationSpec = tween(220, easing = UniversMotion.FluidOutEasing)
-                                                    ) + fadeIn(tween(200))
-                                                } else {
-                                                    fadeIn(tween(200))
-                                                }
+                                                slideInHorizontally(
+                                                    initialOffsetX = { -(it * 0.28f).toInt() },
+                                                    animationSpec = tween(270, easing = UniversMotion.FluidOutEasing)
+                                                ) + fadeIn(tween(220, easing = UniversMotion.FluidOutEasing))
                                             }
                                         },
                                         popExitTransition = {
-                                            if (isReduceMotion) {
-                                                fadeOut(tween(120))
+                                            val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
+                                            if (isReduceMotion || !poppingFromDetail) {
+                                                fadeOut(Motion.fadeTween())
                                             } else {
-                                                val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
-                                                if (poppingFromDetail) {
-                                                    slideOutOfContainer(
-                                                        AnimatedContentTransitionScope.SlideDirection.End,
-                                                        animationSpec = tween(220, easing = UniversMotion.FluidOutEasing)
-                                                    ) + fadeOut(tween(200))
-                                                } else {
-                                                    fadeOut(tween(180))
-                                                }
+                                                slideOutOfContainer(
+                                                    AnimatedContentTransitionScope.SlideDirection.End,
+                                                    animationSpec = tween(270, easing = UniversMotion.FluidOutEasing)
+                                                ) + fadeOut(tween(220, easing = UniversMotion.FluidOutEasing))
                                             }
                                         },
                                         modifier = Modifier.fillMaxSize()
@@ -1491,11 +1688,35 @@ private fun AuthenticatedShell(
                                                     onStartCall = { target, isVideo ->
                                                         launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
                                                     },
+                                                    externalNewChatTrigger = newChatTrigger,
                                                     externalNewGroupTrigger = newGroupTrigger,
                                                     externalCallHistoryTrigger = callHistoryTrigger,
+                                                    chatDrafts = themePrefs.chatDrafts,
                                                     onLookupPhone = mainViewModel::lookupUserByPhone,
                                                     onLookupUsername = mainViewModel::lookupUserByUsername,
                                                     onRetry = mainViewModel::retryConversations,
+                                                    hasFloatingBottomBar = showFloatingBottomBar,
+                                                    hiddenConversationIds = themePrefs.hiddenConversationIds,
+                                                    chatPreviewHiddenIds = themePrefs.chatPreviewHiddenIds,
+                                                    globalShowMessagePreviews = themePrefs.showMessagePreviews,
+                                                    onToggleHideConversation = { conv, hide ->
+                                                        val cid = conv.id.orEmpty()
+                                                        if (cid.isNotBlank()) {
+                                                            themePrefs.setConversationHidden(cid, hide)
+                                                        }
+                                                    },
+                                                    onLockedFolderOpenChanged = { isLockedChatsFolderOpen = it }
+                                                )
+                                        }
+
+                                        composable(Routes.CALLS) {
+                                                CallsScreen(
+                                                    calls = callHistory,
+                                                    currentUserId = currentUserId,
+                                                    blockedUserIds = blockedUserIds,
+                                                    onCallBack = { target, isVideo ->
+                                                        launchWithCallPermissions(PendingCallAction.Outgoing(target, isVideo))
+                                                    },
                                                     hasFloatingBottomBar = showFloatingBottomBar
                                                 )
                                         }
@@ -1570,6 +1791,20 @@ private fun AuthenticatedShell(
                                                     onBack = { navController.popBackStack() },
                                                     isNightMode = isDark,
                                                     onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
+                                                    themeMode = themePrefs.currentThemeMode(),
+                                                    onSelectThemeMode = themePrefs::setThemeMode,
+                                                    fontSizeMode = themePrefs.fontSizeMode,
+                                                    onSelectFontSizeMode = themePrefs::updateFontSizeMode,
+                                                    hapticsEnabled = themePrefs.hapticsEnabled,
+                                                    onToggleHaptics = themePrefs::updateHapticsEnabled,
+                                                    reduceMotionEnabled = themePrefs.reduceMotionEnabled,
+                                                    onToggleReduceMotion = themePrefs::updateReduceMotionEnabled,
+                                                    reduceEffectsEnabled = themePrefs.reduceEffectsEnabled,
+                                                    onToggleReduceEffects = themePrefs::updateReduceEffectsEnabled,
+                                                    enterKeySends = themePrefs.enterKeySends,
+                                                    onToggleEnterKeySends = themePrefs::updateEnterKeySends,
+                                                    typingIndicatorEnabled = themePrefs.typingIndicatorEnabled,
+                                                    onToggleTypingIndicator = themePrefs::updateTypingIndicatorEnabled,
                                                     onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                                                     unreadNotificationsCount = totalUnread,
                                                     onOpenSavedMessages = currentUserProfile?.let { me ->
@@ -1585,6 +1820,15 @@ private fun AuthenticatedShell(
                                                     onToggleAllowStrangerCalls = themePrefs::updateAllowStrangerCalls,
                                                     linkPreviewsEnabled = themePrefs.linkPreviewsEnabled,
                                                     onToggleLinkPreviews = themePrefs::updateLinkPreviewsEnabled,
+                                                    tiltProtectionEnabled = themePrefs.tiltProtectionEnabled,
+                                                    onToggleTiltProtection = themePrefs::updateTiltProtectionEnabled,
+                                                    tiltProtectionSensitivity = themePrefs.tiltProtectionSensitivity,
+                                                    onSelectTiltSensitivity = themePrefs::updateTiltProtectionSensitivity,
+                                                    tiltProtectionApplyTo = themePrefs.tiltProtectionApplyTo,
+                                                    onSelectTiltApplyTo = themePrefs::updateTiltProtectionApplyTo,
+                                                    tiltBaselineVector = themePrefs.tiltBaselineVector,
+                                                    onSaveTiltBaseline = themePrefs::saveTiltBaselineVector,
+                                                    onTiltSettingsVisibilityChanged = { isTiltSettingsOpen = it },
                                                     usernameCheckState = usernameCheckState,
                                                     onUsernameChange = mainViewModel::onUsernameCheckChanged,
                                                     currentUserAvatars = currentUserAvatars,
@@ -1597,7 +1841,16 @@ private fun AuthenticatedShell(
                                                         navController.navigate(Routes.userProfile(targetUid)) {
                                                             launchSingleTop = true
                                                         }
-                                                    }
+                                                    },
+                                                    onOpenConversationById = { convId ->
+                                                        navController.navigate(Routes.chatRoom(convId)) {
+                                                            launchSingleTop = true
+                                                        }
+                                                    },
+                                                    appLockEnabled = themePrefs.appLockEnabled,
+                                                    onToggleAppLock = themePrefs::updateAppLockEnabled,
+                                                    appLockTimeout = themePrefs.appLockTimeout,
+                                                    onSelectAppLockTimeout = themePrefs::updateAppLockTimeout
                                                 )
                                         }
 
@@ -1760,28 +2013,84 @@ private fun AuthenticatedShell(
                                                     blockedUserIds = blockedUserIds,
                                                     onTogglePinConversation = mainViewModel::togglePinConversation,
                                                     onToggleMuteConversation = mainViewModel::toggleMuteConversation,
+                                                    showNotificationPreview = themePrefs.isChatNotificationPreviewEnabled(conversationId),
+                                                    onToggleNotificationPreview = { show ->
+                                                        themePrefs.setChatNotificationPreviewEnabled(conversationId, show)
+                                                    },
+                                                    isConversationHidden = themePrefs.isConversationHidden(conversationId),
+                                                    onToggleHideConversation = { hidden ->
+                                                        themePrefs.setConversationHidden(conversationId, hidden)
+                                                    },
+                                                    voicePlaybackSpeed = themePrefs.voicePlaybackSpeed,
+                                                    onVoicePlaybackSpeedChanged = themePrefs::updateVoicePlaybackSpeed,
                                                     onToggleBlockUser = mainViewModel::setUserBlocked,
                                                     onOpenUserProfile = { targetUid ->
                                                         navController.navigate(Routes.userProfile(targetUid))
                                                     },
-                                                    linkPreviewsEnabled = themePrefs.linkPreviewsEnabled
+                                                    linkPreviewsEnabled = themePrefs.linkPreviewsEnabled,
+                                                    enterKeySends = themePrefs.enterKeySends,
+                                                    typingIndicatorEnabled = themePrefs.typingIndicatorEnabled,
+                                                    initialDraftText = themePrefs.draftFor(conversationId),
+                                                    onDraftTextChanged = { themePrefs.updateDraft(conversationId, it) },
+                                                    chatWallpaper = themePrefs.wallpaperFor(conversationId),
+                                                    onChatWallpaperChanged = { wp -> themePrefs.setChatWallpaper(conversationId, wp) }
                                                 )
                                         }
                                     }
                         }
                         }
 
-                        // Floating Liquid Glass Bottom Tab Bar overlaid at BottomCenter
+                        // Floating translucent capsule bottom tab bar
                         AnimatedVisibility(
                             visible = showFloatingBottomBar,
-                            enter = fadeIn(tween(200)) + slideInVertically(tween(220, easing = UniversMotion.FluidOutEasing)) { it / 2 },
-                            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 },
+                            enter = fadeIn(Motion.fadeTween()),
+                            exit = fadeOut(Motion.fadeTween()),
                             modifier = Modifier.align(Alignment.BottomCenter)
                         ) {
-                            UniversBottomNavigationBar(
+                            val tabItems = remember(totalUnread) {
+                                listOf(
+                                    FloatingTabItem(
+                                        route = Routes.CHATS,
+                                        label = "Chats",
+                                        selectedIcon = Icons.AutoMirrored.Rounded.Chat,
+                                        unselectedIcon = Icons.AutoMirrored.Outlined.Chat,
+                                        badgeCount = totalUnread,
+                                        testTag = "bottom_nav_chats"
+                                    ),
+                                    FloatingTabItem(
+                                        route = Routes.PEOPLE,
+                                        label = "Contacts",
+                                        selectedIcon = Icons.Rounded.Groups,
+                                        unselectedIcon = Icons.Outlined.Groups,
+                                        testTag = "bottom_nav_people"
+                                    ),
+                                    FloatingTabItem(
+                                        route = Routes.CALLS,
+                                        label = "Calls",
+                                        selectedIcon = Icons.Rounded.Call,
+                                        unselectedIcon = Icons.Outlined.Call,
+                                        testTag = "bottom_nav_calls"
+                                    ),
+                                    FloatingTabItem(
+                                        route = Routes.PROFILE,
+                                        label = "Settings",
+                                        selectedIcon = Icons.Rounded.Settings,
+                                        unselectedIcon = Icons.Outlined.Settings,
+                                        testTag = "bottom_nav_profile"
+                                    )
+                                )
+                            }
+                            FloatingTabBar(
+                                items = tabItems,
                                 selectedRoute = currentRoute,
-                                totalUnread = totalUnread,
-                                onSelectRoute = navigateTopLevel
+                                onSelectRoute = navigateTopLevel,
+                                onNewMessageClick = {
+                                    if (currentRoute != Routes.CHATS) {
+                                        navigateTopLevel(Routes.CHATS)
+                                    }
+                                    newChatTrigger += 1
+                                },
+                                reduceEffectsEnabled = themePrefs.reduceEffectsEnabled
                             )
                         }
                     }
@@ -1807,7 +2116,7 @@ private fun AuthenticatedShell(
                             },
                             onCallsClick = {
                                 coroutineScope.launch { drawerState.close() }
-                                callHistoryTrigger += 1
+                                navigateTopLevel(Routes.CALLS)
                             },
                             onSavedMessagesClick = {
                                 coroutineScope.launch { drawerState.close() }
@@ -1852,6 +2161,23 @@ private fun AuthenticatedShell(
             onDispose {
                 hostActivity?.updateVideoCallPipEligibility(false)
             }
+        }
+
+        TiltProtectionOverlay(
+            visible = isTiltOverlayVisible && isTiltProtectedScreenVisible && !isAppLocked
+        )
+
+        val shouldShowAppLockOverlay = isAppLocked && themePrefs.appLockEnabled && !isCallActiveOrIncoming
+        LaunchedEffect(shouldShowAppLockOverlay, isAppResumed) {
+            if (shouldShowAppLockOverlay && isAppResumed) {
+                triggerAppUnlock()
+            }
+        }
+        if (shouldShowAppLockOverlay) {
+            com.example.privacy.AppLockOverlay(
+                onUnlockClick = triggerAppUnlock,
+                errorMessage = appLockError
+            )
         }
 
         CallHostOverlay(
@@ -2207,6 +2533,22 @@ private fun PulseNavigationRail(
                 },
                 label = { Text("Contacts", fontWeight = FontWeight.Medium) },
                 modifier = Modifier.testTag("nav_people")
+            )
+            NavigationRailItem(
+                selected = selectedRoute == Routes.CALLS,
+                onClick = {
+                    if (selectedRoute != Routes.CALLS) haptics.tick()
+                    onSelectRoute(Routes.CALLS)
+                },
+                colors = railItemColors,
+                icon = {
+                    Icon(
+                        imageVector = if (selectedRoute == Routes.CALLS) Icons.Rounded.Call else Icons.Outlined.Call,
+                        contentDescription = "Calls"
+                    )
+                },
+                label = { Text("Calls", fontWeight = FontWeight.Medium) },
+                modifier = Modifier.testTag("nav_calls")
             )
             NavigationRailItem(
                 selected = selectedRoute == Routes.PROFILE,

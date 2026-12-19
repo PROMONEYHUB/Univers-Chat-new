@@ -53,11 +53,15 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -175,9 +179,21 @@ fun ChatRoomScreen(
     blockedUserIds: Set<String> = emptySet(),
     onTogglePinConversation: (Conversation) -> Unit = {},
     onToggleMuteConversation: (Conversation) -> Unit = {},
+    showNotificationPreview: Boolean = true,
+    onToggleNotificationPreview: (Boolean) -> Unit = {},
+    isConversationHidden: Boolean = false,
+    onToggleHideConversation: (Boolean) -> Unit = {},
+    voicePlaybackSpeed: Float = 1.0f,
+    onVoicePlaybackSpeedChanged: (Float) -> Unit = {},
     onToggleBlockUser: (targetUserId: String, blocked: Boolean) -> Unit = { _, _ -> },
     onOpenUserProfile: ((String) -> Unit)? = null,
     linkPreviewsEnabled: Boolean = true,
+    enterKeySends: Boolean = false,
+    typingIndicatorEnabled: Boolean = true,
+    initialDraftText: String = "",
+    onDraftTextChanged: (String) -> Unit = {},
+    chatWallpaper: String? = null,
+    onChatWallpaperChanged: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -197,7 +213,12 @@ fun ChatRoomScreen(
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
     val voiceUploadState by viewModel.voiceUploadState.collectAsStateWithLifecycle()
 
-    var draftText by rememberSaveable(viewModel.conversationId) { mutableStateOf("") }
+    var draftText by rememberSaveable(viewModel.conversationId) { mutableStateOf(initialDraftText) }
+    LaunchedEffect(viewModel.conversationId, initialDraftText) {
+        if (draftText.isEmpty() && initialDraftText.isNotEmpty() && editingMessage == null) {
+            draftText = initialDraftText
+        }
+    }
     var selectedMessageForActions by remember { mutableStateOf<Message?>(null) }
     var reactionDetailsMessageId by remember { mutableStateOf<String?>(null) }
     var messageToForward by remember { mutableStateOf<Message?>(null) }
@@ -205,9 +226,29 @@ fun ChatRoomScreen(
     var showPollDialog by remember { mutableStateOf(false) }
     var showGroupInfoDialog by remember { mutableStateOf(false) }
     var showDirectInfoDialog by remember { mutableStateOf(false) }
+    var showGalleryDialog by remember { mutableStateOf(false) }
+    var showDisappearingDialog by remember { mutableStateOf(false) }
+    var showWallpaperDialog by remember { mutableStateOf(false) }
     var showE2eeSafetyDialog by remember { mutableStateOf(false) }
     var showSearchBar by rememberSaveable(viewModel.conversationId) { mutableStateOf(false) }
     var inChatSearchQuery by rememberSaveable(viewModel.conversationId) { mutableStateOf("") }
+    var expiryTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        com.example.privacy.StarredMessagesStore.ensureLoaded(context)
+    }
+    val allStarredItems by com.example.privacy.StarredMessagesStore.items.collectAsStateWithLifecycle()
+    val starredMessageIds = remember(allStarredItems, viewModel.conversationId) {
+        allStarredItems.filter { it.conversationId == viewModel.conversationId }
+            .map { it.messageId }
+            .toSet()
+    }
+
+    LaunchedEffect(typingIndicatorEnabled) {
+        if (!typingIndicatorEnabled) {
+            viewModel.clearTypingStatus()
+        }
+    }
     var isTrayOpen by remember { mutableStateOf(false) }
     var pendingGroupCallVideo by remember { mutableStateOf<Boolean?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -217,6 +258,38 @@ fun ChatRoomScreen(
     var isRecordingAudio by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var recordingAmplitude by remember { mutableFloatStateOf(0.18f) }
+
+    val onToggleVoicePlaybackAction = remember(voicePlayer) {
+        { voiceMsg: Message ->
+            val remoteUrl = resolveVoiceAudioUrl(voiceMsg)
+            val encoded = voiceMsg.audioBase64
+            if (!remoteUrl.isNullOrBlank() || !encoded.isNullOrBlank()) {
+                voicePlayer.togglePlayback(
+                    messageId = voiceMsg.id.orEmpty(),
+                    audioUrl = remoteUrl,
+                    audioBase64 = encoded
+                )
+            }
+        }
+    }
+    val onCycleVoiceSpeedAction = remember(voicePlayer, onVoicePlaybackSpeedChanged) {
+        {
+            val next = voicePlayer.cycleSpeed()
+            onVoicePlaybackSpeedChanged(next)
+        }
+    }
+    val onSeekVoiceAction = remember(voicePlayer) {
+        { voiceMsg: Message, fraction: Float ->
+            val msgId = voiceMsg.id.orEmpty()
+            if (msgId.isNotBlank()) {
+                voicePlayer.seekTo(msgId, fraction)
+            }
+        }
+    }
+
+    LaunchedEffect(voicePlaybackSpeed) {
+        voicePlayer.setSpeed(voicePlaybackSpeed)
+    }
 
     LaunchedEffect(voicePlayer) {
         voicePlayer.state
@@ -268,12 +341,28 @@ fun ChatRoomScreen(
     }
     val isE2eeActive = !isGroup && !peerE2eeKey.isNullOrBlank()
 
-    val photoMessages = remember(messages) {
-        messages.filter { it.type == Message.TYPE_IMAGE && !it.imageBase64.isNullOrBlank() }
+    val hasExpiringMessages = (conversation?.disappearingDurationMs ?: 0L) > 0L ||
+        messages.any { it.expiresAt != null }
+    LaunchedEffect(hasExpiringMessages, viewModel.conversationId) {
+        if (!hasExpiringMessages) return@LaunchedEffect
+        while (true) {
+            expiryTickMs = System.currentTimeMillis()
+            delay(30_000L)
+        }
     }
-    val filteredMessages = remember(messages, showSearchBar, inChatSearchQuery) {
-        if (!showSearchBar || inChatSearchQuery.isBlank()) messages
-        else messages.filter { msg ->
+
+    val liveMessages = remember(messages, expiryTickMs) {
+        messages.filterNot { msg ->
+            com.example.privacy.isMessageExpired(msg.expiresAt?.toMillisSafe(), expiryTickMs)
+        }
+    }
+
+    val photoMessages = remember(liveMessages) {
+        liveMessages.filter { it.type == Message.TYPE_IMAGE && !it.imageBase64.isNullOrBlank() }
+    }
+    val filteredMessages = remember(liveMessages, showSearchBar, inChatSearchQuery) {
+        if (!showSearchBar || inChatSearchQuery.isBlank()) liveMessages
+        else liveMessages.filter { msg ->
             msg.text.orEmpty().contains(inChatSearchQuery, ignoreCase = true) ||
                 msg.senderName.orEmpty().contains(inChatSearchQuery, ignoreCase = true) ||
                 (msg.pollQuestion?.contains(inChatSearchQuery, ignoreCase = true) == true) ||
@@ -669,6 +758,41 @@ fun ChatRoomScreen(
                             modifier = Modifier.weight(1f)
                         )
 
+                        val activeTimerOption = com.example.privacy.DisappearingOption
+                            .fromDurationMs(conversation?.disappearingDurationMs)
+                        if (activeTimerOption.shortBadge.isNotEmpty()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = tokens.accentBlue.copy(alpha = 0.14f),
+                                onClick = {
+                                    haptics.lightTap()
+                                    showDisappearingDialog = true
+                                },
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .testTag("chat_header_timer_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Timer,
+                                        contentDescription = "Disappearing messages active",
+                                        tint = tokens.accentBlue,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = activeTimerOption.shortBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.accentBlue
+                                    )
+                                }
+                            }
+                        }
+
                         if (canCallInThread) {
                             IconButton(
                                 onClick = {
@@ -752,6 +876,79 @@ fun ChatRoomScreen(
                                         onClick = {
                                             showOverflowMenu = false
                                             onToggleMuteConversation(conversation)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (showNotificationPreview) {
+                                                    "Hide notification preview"
+                                                } else {
+                                                    "Show notification preview"
+                                                }
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (showNotificationPreview) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onToggleNotificationPreview(!showNotificationPreview)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (isConversationHidden) "Unhide chat" else "Hide & lock chat"
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (isConversationHidden) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onToggleHideConversation(!isConversationHidden)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Media, links & voice") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showGalleryDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            val label = com.example.privacy.DisappearingOption
+                                                .fromDurationMs(conversation.disappearingDurationMs)
+                                                .let { if (it.shortBadge.isNotEmpty()) "Disappearing (${it.shortBadge})" else "Disappearing messages" }
+                                            Text(label)
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Timer, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showDisappearingDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Chat wallpaper") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Wallpaper, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showWallpaperDialog = true
                                         }
                                     )
                                     if (!isGroup && !isSelfChat && otherId != null && onOpenUserProfile != null) {
@@ -857,6 +1054,10 @@ fun ChatRoomScreen(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
+                    com.example.ui.components.CustomChatWallpaperBackground(
+                        wallpaperValue = chatWallpaper,
+                        modifier = Modifier.matchParentSize()
+                    )
                     when (val state = messagesState) {
                         is UiState.Loading -> {
                             UniversChatRoomSkeletonLoading()
@@ -911,18 +1112,8 @@ fun ChatRoomScreen(
                                 val onInspectMessageReactions = remember { { msgId: String -> reactionDetailsMessageId = msgId } }
                                 val onVoteMessagePoll = remember(viewModel) { { msg: Message, idx: Int -> viewModel.votePoll(msg, idx) } }
                                 val onOpenLightboxImage = remember { { bmp: Bitmap, name: String, text: String -> lightboxState = Triple(bmp, name, text) } }
-                                val onToggleVoicePlaybackAction = remember(voicePlayer) {
-                                    { voiceMsg: Message ->
-                                        val remoteUrl = resolveVoiceAudioUrl(voiceMsg)
-                                        val encoded = voiceMsg.audioBase64
-                                        if (!remoteUrl.isNullOrBlank() || !encoded.isNullOrBlank()) {
-                                            voicePlayer.togglePlayback(
-                                                messageId = voiceMsg.id.orEmpty(),
-                                                audioUrl = remoteUrl,
-                                                audioBase64 = encoded
-                                            )
-                                        }
-                                    }
+                                val onSwipeReplyAction = remember(viewModel) {
+                                    { msg: Message -> viewModel.setReplyTarget(msg) }
                                 }
                                 ChatRoomMessageList(
                                     preparedRows = preparedRows,
@@ -940,7 +1131,11 @@ fun ChatRoomScreen(
                                     onInspectReactions = onInspectMessageReactions,
                                     onVotePoll = onVoteMessagePoll,
                                     onOpenImage = onOpenLightboxImage,
-                                    onToggleVoicePlayback = onToggleVoicePlaybackAction
+                                    onToggleVoicePlayback = onToggleVoicePlaybackAction,
+                                    onCycleVoiceSpeed = onCycleVoiceSpeedAction,
+                                    onSeekVoice = onSeekVoiceAction,
+                                    onSwipeReply = onSwipeReplyAction,
+                                    starredMessageIds = starredMessageIds
                                 )
                             }
                         }
@@ -1117,7 +1312,9 @@ fun ChatRoomScreen(
                         onInsertQuickReply = { snippet ->
                             val next = if (draftText.isBlank()) snippet else "$draftText $snippet"
                             draftText = next
-                            viewModel.onComposerTextChanged(next, conversation, isOtherBlocked)
+                            if (typingIndicatorEnabled) {
+                                viewModel.onComposerTextChanged(next, conversation, isOtherBlocked)
+                            }
                             isTrayOpen = false
                         }
                     )
@@ -1144,7 +1341,12 @@ fun ChatRoomScreen(
                         draftText = draftText,
                         onDraftChange = { next ->
                             draftText = next
-                            viewModel.onComposerTextChanged(next, conversation, isOtherBlocked)
+                            if (editingMessage == null) {
+                                onDraftTextChanged(next)
+                            }
+                            if (typingIndicatorEnabled) {
+                                viewModel.onComposerTextChanged(next, conversation, isOtherBlocked)
+                            }
                         },
                         canInteract = conversation != null && currentUserProfile != null,
                         isSending = isSending,
@@ -1163,6 +1365,7 @@ fun ChatRoomScreen(
                             if (trimmed.isEmpty()) return@IosMessageComposerBar
                             haptics.success()
                             draftText = ""
+                            onDraftTextChanged("")
                             isTrayOpen = false
                             viewModel.sendOrEditText(
                                 conversation = conv,
@@ -1181,7 +1384,8 @@ fun ChatRoomScreen(
                             recordingAmplitude = 0.15f
                             voiceRecorder.cancel()
                         },
-                        onSendVoiceRecord = finishAndSendVoiceRecording
+                        onSendVoiceRecord = finishAndSendVoiceRecording,
+                        enterKeySends = enterKeySends
                     )
                 }
             }
@@ -1191,11 +1395,13 @@ fun ChatRoomScreen(
     selectedMessageForActions?.let { msg ->
         val liveMsg = messages.firstOrNull { it.id == msg.id } ?: msg
         val isPinned = conversation?.pinnedMessageId == liveMsg.id
+        val isStarred = liveMsg.id.orEmpty() in starredMessageIds
         MessageActionsDialog(
             message = liveMsg,
             currentUserId = viewModel.currentUserId,
             isOwnMessage = liveMsg.senderId == viewModel.currentUserId,
             isPinnedInChat = isPinned,
+            isStarred = isStarred,
             onDismiss = { selectedMessageForActions = null },
             onReact = { emoji -> viewModel.toggleReaction(liveMsg, emoji) },
             onInspectReactions = { reactionDetailsMessageId = liveMsg.id },
@@ -1223,6 +1429,28 @@ fun ChatRoomScreen(
                             Toast.LENGTH_SHORT
                         ).show()
                     }
+                }
+            },
+            onToggleStar = {
+                val msgId = liveMsg.id.orEmpty()
+                if (msgId.isNotBlank()) {
+                    val nowStarred = com.example.privacy.StarredMessagesStore.toggleStar(
+                        context = context,
+                        record = com.example.privacy.StarredMessageRecord(
+                            conversationId = viewModel.conversationId,
+                            conversationTitle = title,
+                            messageId = msgId,
+                            senderName = liveMsg.senderName.orEmpty().ifBlank { "Member" },
+                            text = liveMsg.text.orEmpty(),
+                            messageType = liveMsg.type ?: Message.TYPE_TEXT,
+                            starredAtMs = System.currentTimeMillis()
+                        )
+                    )
+                    Toast.makeText(
+                        context,
+                        if (nowStarred) "Saved to Starred messages" else "Removed from Starred",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         )
@@ -1322,7 +1550,20 @@ fun ChatRoomScreen(
                 lightboxState = Triple(bmp, sender, cap)
             },
             onTogglePin = { onTogglePinConversation(conversation) },
-            onToggleMute = { onToggleMuteConversation(conversation) }
+            onToggleMute = { onToggleMuteConversation(conversation) },
+            onOpenGallery = {
+                showGroupInfoDialog = false
+                showGalleryDialog = true
+            },
+            disappearingDurationMs = conversation.disappearingDurationMs,
+            onOpenDisappearing = {
+                showGroupInfoDialog = false
+                showDisappearingDialog = true
+            },
+            onOpenWallpaper = {
+                showGroupInfoDialog = false
+                showWallpaperDialog = true
+            }
         )
     }
 
@@ -1382,10 +1623,74 @@ fun ChatRoomScreen(
             },
             onTogglePin = { onTogglePinConversation(conversation) },
             onToggleMute = { onToggleMuteConversation(conversation) },
+            showNotificationPreview = showNotificationPreview,
+            onToggleNotificationPreview = onToggleNotificationPreview,
+            isHidden = isConversationHidden,
+            onToggleHidden = onToggleHideConversation,
+            onOpenGallery = {
+                showDirectInfoDialog = false
+                showGalleryDialog = true
+            },
+            disappearingDurationMs = conversation.disappearingDurationMs,
+            onOpenDisappearing = {
+                showDirectInfoDialog = false
+                showDisappearingDialog = true
+            },
+            onOpenWallpaper = {
+                showDirectInfoDialog = false
+                showWallpaperDialog = true
+            },
             isOtherBlocked = isOtherBlocked,
             onToggleBlock = if (!isSelfChat && otherId != null) {
                 { onToggleBlockUser(otherId, !isOtherBlocked) }
             } else null
+        )
+    }
+
+    if (showDisappearingDialog && conversation != null) {
+        DisappearingMessagesDialog(
+            currentDurationMs = conversation.disappearingDurationMs,
+            onSelectDuration = { durationMs ->
+                val me = currentUserProfile ?: return@DisappearingMessagesDialog
+                viewModel.updateDisappearingDuration(conversation, me, durationMs) { ok ->
+                    if (ok) {
+                        val label = com.example.privacy.formatDisappearingLabel(durationMs)
+                        Toast.makeText(
+                            context,
+                            if (durationMs > 0L) "Disappearing timer: $label" else "Disappearing messages off",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            },
+            onDismiss = { showDisappearingDialog = false }
+        )
+    }
+
+    if (showWallpaperDialog && conversation != null) {
+        ChatWallpaperDialog(
+            conversationId = viewModel.conversationId,
+            currentWallpaper = chatWallpaper,
+            onSelectWallpaper = onChatWallpaperChanged,
+            onDismiss = { showWallpaperDialog = false }
+        )
+    }
+
+    if (showGalleryDialog && conversation != null) {
+        val galleryMessages = remember(preparedRows) {
+            preparedRows.map { it.displayMessage }
+        }
+        ChatGalleryDialog(
+            chatTitle = title,
+            messages = galleryMessages,
+            voicePlaybackStateFlow = voicePlayer.state,
+            onToggleVoicePlayback = onToggleVoicePlaybackAction,
+            onCycleVoiceSpeed = onCycleVoiceSpeedAction,
+            onOpenPhoto = { bmp, sender, cap ->
+                showGalleryDialog = false
+                lightboxState = Triple(bmp, sender, cap)
+            },
+            onDismiss = { showGalleryDialog = false }
         )
     }
 
@@ -1739,6 +2044,10 @@ private fun ChatRoomMessageList(
     onVotePoll: (Message, Int) -> Unit,
     onOpenImage: (Bitmap, String, String) -> Unit,
     onToggleVoicePlayback: (Message) -> Unit,
+    onCycleVoiceSpeed: () -> Unit,
+    onSeekVoice: (Message, Float) -> Unit,
+    onSwipeReply: (Message) -> Unit,
+    starredMessageIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -1752,7 +2061,13 @@ private fun ChatRoomMessageList(
             contentType = { row -> row.contentType }
         ) { row ->
             val msg = row.originalMessage
-            val shouldAnimateEntrance = hasCapturedInitialKeys && row.key !in initialMessageKeys
+            val nowMs = System.currentTimeMillis()
+            val msgTimeMs = msg.createdAt?.toMillisSafe() ?: 0L
+            val isFreshArrival = msg.syncStatus == Message.SYNC_SENDING ||
+                (msgTimeMs > 0L && (nowMs - msgTimeMs) in 0L..1_500L)
+            val shouldAnimateEntrance = hasCapturedInitialKeys &&
+                row.key !in initialMessageKeys &&
+                isFreshArrival
             val senderProfileColorId = if (isGroup) {
                 peopleMap[msg.senderId]?.profileColor
                     ?: if (row.isOwnMessage) currentUserProfile?.profileColor else null
@@ -1761,35 +2076,42 @@ private fun ChatRoomMessageList(
             }
             Column(
                 modifier = Modifier.animateItem(
-                    fadeInSpec = Motion.fastTween(),
-                    fadeOutSpec = Motion.fastTween(),
-                    placementSpec = Motion.defaultSpring()
+                    fadeInSpec = Motion.fadeTween(),
+                    fadeOutSpec = Motion.fadeTween(),
+                    placementSpec = Motion.cardSpring()
                 )
             ) {
                 if (row.showDayHeader) {
                     DayDividerPill(label = row.dayHeaderLabel)
                 }
 
-                MessageBubble(
-                    message = row.displayMessage,
-                    isOwnMessage = row.isOwnMessage,
-                    isGroup = isGroup,
-                    currentUserId = currentUserId,
-                    isRead = row.isRead,
-                    isDelivered = row.isDelivered,
-                    isFirstInCluster = row.isFirstInCluster,
-                    isLastInCluster = row.isLastInCluster,
-                    onLongPressOrTapActions = { onSelectMessageForActions(msg) },
-                    onToggleReaction = { emoji -> onToggleReaction(msg, emoji) },
-                    onInspectReactions = { onInspectReactions(msg.id.orEmpty()) },
-                    onVotePoll = { optionIdx -> onVotePoll(msg, optionIdx) },
-                    onOpenImage = { bmp -> onOpenImage(bmp, msg.senderName.orEmpty(), msg.text.orEmpty()) },
-                    voicePlaybackStateFlow = voicePlaybackStateFlow,
-                    onToggleVoicePlayback = onToggleVoicePlayback,
-                    showLinkPreviews = showLinkPreviews,
-                    animateEntrance = shouldAnimateEntrance,
-                    senderProfileColorId = senderProfileColorId
-                )
+                SwipeToReplyContainer(
+                    onReply = { onSwipeReply(msg) }
+                ) {
+                    MessageBubble(
+                        message = row.displayMessage,
+                        isOwnMessage = row.isOwnMessage,
+                        isGroup = isGroup,
+                        currentUserId = currentUserId,
+                        isRead = row.isRead,
+                        isDelivered = row.isDelivered,
+                        isFirstInCluster = row.isFirstInCluster,
+                        isLastInCluster = row.isLastInCluster,
+                        onLongPressOrTapActions = { onSelectMessageForActions(msg) },
+                        onToggleReaction = { emoji -> onToggleReaction(msg, emoji) },
+                        onInspectReactions = { onInspectReactions(msg.id.orEmpty()) },
+                        onVotePoll = { optionIdx -> onVotePoll(msg, optionIdx) },
+                        onOpenImage = { bmp -> onOpenImage(bmp, msg.senderName.orEmpty(), msg.text.orEmpty()) },
+                        voicePlaybackStateFlow = voicePlaybackStateFlow,
+                        onToggleVoicePlayback = onToggleVoicePlayback,
+                        onCycleVoiceSpeed = onCycleVoiceSpeed,
+                        onSeekVoice = onSeekVoice,
+                        showLinkPreviews = showLinkPreviews,
+                        animateEntrance = shouldAnimateEntrance,
+                        senderProfileColorId = senderProfileColorId,
+                        isStarred = msg.id.orEmpty() in starredMessageIds
+                    )
+                }
             }
         }
     }

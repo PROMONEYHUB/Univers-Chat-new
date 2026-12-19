@@ -333,33 +333,44 @@ object MessageNotificationCoordinator {
                 "univers_chat_prefs",
                 Context.MODE_PRIVATE
             )
-            val showPreviews = localPrefs.getBoolean("show_message_previews", true)
             val vibrateEnabled = localPrefs.getBoolean("vibrate_enabled", true)
+            val shouldPostBanner = appInForeground
 
-            if (appInForeground) {
-                _inAppBanners.tryEmit(
-                    InAppMessageBanner(
-                        conversationId = convId,
-                        title = convTitle,
-                        senderName = senderName,
-                        senderPhotoUrl = otherPhoto,
-                        previewText = preview,
-                        isGroup = conv.type == Conversation.TYPE_GROUP,
-                        timestampMillis = latestTs
+            scope.launch {
+                val resolvedMessageText = NotificationPreviewResolver.resolvePreviewForNotification(
+                    context = context,
+                    db = FirebaseBootstrap.firestore(context),
+                    currentUserId = currentUserId,
+                    conversationId = convId,
+                    rawPreview = preview,
+                    messageId = null
+                )
+
+                if (shouldPostBanner) {
+                    _inAppBanners.tryEmit(
+                        InAppMessageBanner(
+                            conversationId = convId,
+                            title = convTitle,
+                            senderName = senderName,
+                            senderPhotoUrl = otherPhoto,
+                            previewText = resolvedMessageText,
+                            isGroup = conv.type == Conversation.TYPE_GROUP,
+                            timestampMillis = latestTs
+                        )
                     )
+                }
+
+                // Always post an Android system notification when permission is granted so phone tray & wearables alert too
+                NotificationHelper.showIncomingMessageNotification(
+                    context = context,
+                    conversation = conv,
+                    conversationTitle = convTitle,
+                    senderName = senderName,
+                    messageText = resolvedMessageText,
+                    timestampMillis = latestTs,
+                    vibrateEnabled = vibrateEnabled
                 )
             }
-
-            // Always post an Android system notification when permission is granted so phone tray & wearables alert too
-            NotificationHelper.showIncomingMessageNotification(
-                context = context,
-                conversation = conv,
-                conversationTitle = convTitle,
-                senderName = senderName,
-                messageText = if (showPreviews) preview else "New message",
-                timestampMillis = latestTs,
-                vibrateEnabled = vibrateEnabled
-            )
         }
     }
 

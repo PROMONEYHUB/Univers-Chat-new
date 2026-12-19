@@ -37,6 +37,7 @@ data class VoicePlaybackState(
     val progress: Float = 0f,
     val positionSec: Int = 0,
     val durationSec: Int = 0,
+    val playbackSpeed: Float = 1.0f,
     val errorMessage: String? = null
 )
 
@@ -159,6 +160,46 @@ class VoiceNotePlayer(context: Context) {
     private val _state = MutableStateFlow(VoicePlaybackState())
     val state: StateFlow<VoicePlaybackState> = _state.asStateFlow()
 
+    private var currentSpeed: Float = 1.0f
+
+    fun setSpeed(speed: Float) {
+        val normalized = normalizeVoicePlaybackSpeed(speed)
+        currentSpeed = normalized
+        val player = mediaPlayer
+        if (player != null && runCatching { player.isPlaying }.getOrDefault(false)) {
+            applySpeedToPlayer(player, normalized)
+        }
+        _state.value = _state.value.copy(playbackSpeed = normalized)
+    }
+
+    fun cycleSpeed(): Float {
+        val next = nextVoicePlaybackSpeed(currentSpeed)
+        setSpeed(next)
+        return next
+    }
+
+    fun seekTo(messageId: String, fraction: Float) {
+        val player = mediaPlayer ?: return
+        if (_state.value.activeMessageId != messageId) return
+        val duration = runCatching { player.duration }.getOrDefault(0)
+        if (duration <= 0) return
+        val clamped = fraction.coerceIn(0f, 1f)
+        val targetMs = (duration * clamped).toInt()
+        runCatching { player.seekTo(targetMs) }
+        _state.value = _state.value.copy(
+            progress = clamped,
+            positionSec = targetMs / 1000
+        )
+    }
+
+    private fun applySpeedToPlayer(player: MediaPlayer, speed: Float) {
+        runCatching {
+            val params = player.playbackParams
+            params.speed = speed
+            player.playbackParams = params
+        }
+    }
+
     /**
      * Toggles playback for a voice message backed by either a Firebase Storage HTTPS URL
      * (`audioUrl`) or a legacy inline Base64 payload (`audioBase64`).
@@ -181,7 +222,8 @@ class VoiceNotePlayer(context: Context) {
                 _state.value = current.copy(isPlaying = false)
             } else {
                 player.start()
-                _state.value = current.copy(isPlaying = true)
+                applySpeedToPlayer(player, currentSpeed)
+                _state.value = current.copy(isPlaying = true, playbackSpeed = currentSpeed)
                 startProgressLoop(messageId, player)
             }
             return
@@ -216,13 +258,15 @@ class VoiceNotePlayer(context: Context) {
                     }
                     val totalSec = (prepared.duration / 1000).coerceAtLeast(1)
                     prepared.start()
+                    applySpeedToPlayer(prepared, currentSpeed)
                     _state.value = VoicePlaybackState(
                         activeMessageId = messageId,
                         isPlaying = true,
                         isBuffering = false,
                         progress = 0f,
                         positionSec = 0,
-                        durationSec = totalSec
+                        durationSec = totalSec,
+                        playbackSpeed = currentSpeed
                     )
                     startProgressLoop(messageId, prepared)
                 }
@@ -293,6 +337,7 @@ class VoiceNotePlayer(context: Context) {
                     true
                 }
                 mp.start()
+                applySpeedToPlayer(mp, currentSpeed)
                 mediaPlayer = mp
                 val totalSec = (mp.duration / 1000).coerceAtLeast(1)
                 _state.value = VoicePlaybackState(
@@ -301,7 +346,8 @@ class VoiceNotePlayer(context: Context) {
                     isBuffering = false,
                     progress = 0f,
                     positionSec = 0,
-                    durationSec = totalSec
+                    durationSec = totalSec,
+                    playbackSpeed = currentSpeed
                 )
                 startProgressLoop(messageId, mp)
             }.onFailure {
@@ -325,7 +371,8 @@ class VoiceNotePlayer(context: Context) {
                     isBuffering = false,
                     progress = (currentPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f),
                     positionSec = currentPos / 1000,
-                    durationSec = (duration / 1000).coerceAtLeast(1)
+                    durationSec = (duration / 1000).coerceAtLeast(1),
+                    playbackSpeed = currentSpeed
                 )
                 if (!playing) break
                 delay(180L)
@@ -342,7 +389,7 @@ class VoiceNotePlayer(context: Context) {
         mediaPlayer = null
         val fileToDelete = tempFile
         tempFile = null
-        _state.value = VoicePlaybackState(errorMessage = errorMessage)
+        _state.value = VoicePlaybackState(playbackSpeed = currentSpeed, errorMessage = errorMessage)
         scope.launch(Dispatchers.IO) {
             runCatching { oldPlayer?.stop() }
             runCatching { oldPlayer?.release() }
@@ -360,4 +407,22 @@ fun formatDurationSec(seconds: Int): String {
     val mins = safe / 60
     val secs = safe % 60
     return "%d:%02d".format(mins, secs)
+}
+
+fun normalizeVoicePlaybackSpeed(speed: Float): Float = when {
+    speed >= 1.9f -> 2.0f
+    speed >= 1.4f -> 1.5f
+    else -> 1.0f
+}
+
+fun nextVoicePlaybackSpeed(current: Float): Float = when {
+    current < 1.25f -> 1.5f
+    current < 1.75f -> 2.0f
+    else -> 1.0f
+}
+
+fun formatPlaybackSpeedLabel(speed: Float): String = when {
+    speed >= 1.9f -> "2×"
+    speed >= 1.4f -> "1.5×"
+    else -> "1×"
 }

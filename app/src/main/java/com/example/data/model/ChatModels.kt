@@ -282,6 +282,7 @@ data class Conversation(
     val pinnedMessageId: String? = null,
     val pinnedMessagePreview: String? = null,
     val pinnedMessageSenderName: String? = null,
+    val disappearingDurationMs: Long? = null,
     val typingBy: Map<String, Timestamp>? = null,
     val lastReadAt: Map<String, Timestamp>? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -436,6 +437,7 @@ data class Message(
     val senderIdentityKey: String? = null,
     val linkPreview: LinkPreview? = null,
     val deliveredTo: Map<String, Timestamp>? = null,
+    val expiresAt: Timestamp? = null,
     @get:Exclude
     val syncStatus: String = SYNC_SENT,
     @get:Exclude

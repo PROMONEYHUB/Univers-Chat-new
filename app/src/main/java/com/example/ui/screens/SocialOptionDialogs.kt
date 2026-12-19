@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -92,6 +94,8 @@ fun ConversationOptionsDialog(
     onTogglePin: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleMarkUnread: () -> Unit,
+    isHidden: Boolean = false,
+    onToggleHidden: (() -> Unit)? = null,
     onDeleteOrLeave: () -> Unit
 ) {
     val haptics = rememberIosHaptics()
@@ -175,6 +179,19 @@ fun ConversationOptionsDialog(
                         onDismiss()
                     }
                 )
+                if (onToggleHidden != null) {
+                    OptionSheetRow(
+                        icon = if (isHidden) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        label = if (isHidden) "Unhide chat" else "Hide & lock chat",
+                        testTag = "conv_option_hide_lock",
+                        onClick = {
+                            haptics.selectionTick()
+                            onToggleHidden()
+                            onDismiss()
+                        }
+                    )
+                }
                 if (isLeaveGroup) {
                     OptionSheetRow(
                         icon = Icons.AutoMirrored.Rounded.ExitToApp,

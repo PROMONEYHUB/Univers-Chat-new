@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -64,6 +65,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -79,7 +82,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -93,13 +98,19 @@ import com.example.data.model.PrivateUser
 import com.example.data.model.StatusDurationPreset
 import com.example.data.model.UserAvatarDoc
 import com.example.data.model.UserProfile
+import com.example.data.model.UsernameAvailabilityState
 import com.example.data.model.UsernameCheckUiState
 import com.example.data.model.toMillisSafe
 import com.example.ui.components.GlassSurface
+import com.example.ui.components.Motion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.rememberMotionHaptics
+import com.example.ui.components.useReduceMotion
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 private enum class ActiveEditorSheet {
@@ -205,10 +216,15 @@ fun EditProfileScreen(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
+    val motionHaptics = rememberMotionHaptics()
+    val reduceMotion = useReduceMotion()
     val tokens = LocalGlassTokens.current
     val isDark = LocalIsTelegramDark.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val readOnlyPhone = remember {
+        runCatching { Firebase.auth.currentUser?.phoneNumber.orEmpty() }.getOrDefault("")
+    }
 
     LaunchedEffect(userProfile?.handle) {
         onRefreshCooldown()
@@ -388,6 +404,48 @@ fun EditProfileScreen(
                                         tint = Color.White
                                     )
                                 }
+
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = isDirty,
+                                    enter = fadeIn(Motion.fadeTween()),
+                                    exit = fadeOut(Motion.fadeTween())
+                                ) {
+                                    val canSave = !isBusy &&
+                                        draft.displayName.trim().length in 1..60 &&
+                                        (draft.handle == userProfile.handle.orEmpty() ||
+                                            usernameCheckState.state == UsernameAvailabilityState.AVAILABLE ||
+                                            usernameCheckState.state == UsernameAvailabilityState.CURRENT_OWNED ||
+                                            usernameCheckState.state == UsernameAvailabilityState.IDLE)
+                                    IconButton(
+                                        enabled = canSave,
+                                        onClick = {
+                                            motionHaptics.tick()
+                                            saveError = null
+                                            onSaveProfile(draft) { success, errorMsg, _ ->
+                                                if (success) {
+                                                    initialDraft = draft
+                                                } else {
+                                                    saveError = errorMsg ?: "Failed to save profile"
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("edit_profile_save_button")
+                                    ) {
+                                        if (isBusy) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                color = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Save profile changes",
+                                                tint = Color.White
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             if (collapseFraction < 0.72f) {
@@ -399,9 +457,21 @@ fun EditProfileScreen(
                                         .alpha(expandedAlpha),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val avatarRingBrush = remember(headerTint) {
+                                        Brush.sweepGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = 0.92f),
+                                                headerTint.copy(alpha = 0.55f),
+                                                Color.White.copy(alpha = 0.92f)
+                                            )
+                                        )
+                                    }
                                     Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .size(avatarSizeDp)
+                                            .size(avatarSizeDp + 6.dp)
+                                            .border(2.5.dp, avatarRingBrush, CircleShape)
+                                            .padding(3.dp)
                                             .clip(CircleShape)
                                             .clickable {
                                                 if (viewerPhotos.isNotEmpty()) {
@@ -419,7 +489,7 @@ fun EditProfileScreen(
                                             photoUrl = viewerPhotos.firstOrNull(),
                                             size = avatarSizeDp,
                                             showPresence = false,
-                                            showGlassRing = true
+                                            showGlassRing = false
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(14.dp))
@@ -685,7 +755,221 @@ fun EditProfileScreen(
                                 }
                             }
 
-                            // Core Fields & Visibility
+                            // Inline 8-Color Profile Accent Picker
+                            GlassSurface(
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = "Profile color",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.textPrimary
+                                    )
+                                    val paletteSlice = remember { ProfileColorPalette.options.take(8) }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        paletteSlice.forEach { spec ->
+                                            val isSelected = draft.profileColor.equals(spec.id, ignoreCase = true)
+                                            val swatchColor = if (isDark) spec.headerDark else spec.headerLight
+                                            val checkScale = remember(spec.id) { Animatable(if (isSelected) 1f else 0f) }
+                                            LaunchedEffect(isSelected, reduceMotion) {
+                                                if (isSelected) {
+                                                    if (reduceMotion) checkScale.snapTo(1f)
+                                                    else {
+                                                        checkScale.snapTo(0.3f)
+                                                        checkScale.animateTo(1f, Motion.Pop)
+                                                    }
+                                                } else {
+                                                    checkScale.snapTo(0f)
+                                                }
+                                            }
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(swatchColor)
+                                                    .border(
+                                                        width = if (isSelected) 2.dp else 1.dp,
+                                                        color = if (isSelected) Color.White else Color.Black.copy(alpha = 0.12f),
+                                                        shape = CircleShape
+                                                    )
+                                                    .clickable {
+                                                        motionHaptics.tick()
+                                                        draft = draft.copy(profileColor = spec.id)
+                                                    }
+                                                    .testTag("profile_color_swatch_${spec.id}")
+                                            ) {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = "${spec.label} selected",
+                                                        tint = Color.White,
+                                                        modifier = Modifier
+                                                            .size(18.dp)
+                                                            .graphicsLayer {
+                                                                val s = checkScale.value
+                                                                scaleX = s
+                                                                scaleY = s
+                                                            }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Inline Profile Fields (Name, Username, About, Phone)
+                            GlassSurface(
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    OutlinedTextField(
+                                        value = draft.displayName,
+                                        onValueChange = { next ->
+                                            if (next.length <= 60) {
+                                                draft = draft.copy(displayName = next)
+                                            }
+                                        },
+                                        label = { Text("Name") },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = headerTint,
+                                            focusedLabelColor = headerTint
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("edit_inline_name")
+                                    )
+
+                                    val isHandleUnchanged = draft.handle.equals(userProfile.handle.orEmpty(), ignoreCase = true)
+                                    val canEditHandle = usernameCooldownDays <= 0
+                                    val isCheckingHandle = !isHandleUnchanged && usernameCheckState.state == UsernameAvailabilityState.CHECKING
+                                    val isHandleAvailable = !isHandleUnchanged &&
+                                        (usernameCheckState.state == UsernameAvailabilityState.AVAILABLE ||
+                                            usernameCheckState.state == UsernameAvailabilityState.CURRENT_OWNED)
+                                    val isHandleTaken = !isHandleUnchanged &&
+                                        (usernameCheckState.state == UsernameAvailabilityState.TAKEN ||
+                                            usernameCheckState.state == UsernameAvailabilityState.INVALID)
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        OutlinedTextField(
+                                            value = draft.handle,
+                                            onValueChange = { raw ->
+                                                if (canEditHandle) {
+                                                    val clean = raw.lowercase().replace("@", "").take(20)
+                                                    draft = draft.copy(handle = clean)
+                                                    onUsernameChange(clean)
+                                                }
+                                            },
+                                            label = { Text("Username") },
+                                            prefix = { Text("@") },
+                                            singleLine = true,
+                                            enabled = canEditHandle,
+                                            isError = isHandleTaken,
+                                            trailingIcon = {
+                                                when {
+                                                    isCheckingHandle -> CircularProgressIndicator(
+                                                        strokeWidth = 2.dp,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    isHandleAvailable -> Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = "Available",
+                                                        tint = Color(0xFF34C759)
+                                                    )
+                                                    isHandleTaken -> Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = "Unavailable",
+                                                        tint = tokens.errorRed
+                                                    )
+                                                }
+                                            },
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = headerTint,
+                                                focusedLabelColor = headerTint
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("edit_inline_username")
+                                        )
+                                        when {
+                                            !canEditHandle -> Text(
+                                                text = "Username can be changed in $usernameCooldownDays day(s).",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.textSecondary
+                                            )
+                                            isHandleAvailable && draft.handle.isNotBlank() -> Text(
+                                                text = "@${draft.handle} is yours.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF34C759)
+                                            )
+                                            usernameCheckState.state == UsernameAvailabilityState.TAKEN && !isHandleUnchanged -> Text(
+                                                text = "Already taken",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.errorRed
+                                            )
+                                            usernameCheckState.state == UsernameAvailabilityState.INVALID && !isHandleUnchanged -> Text(
+                                                text = usernameCheckState.message ?: "Invalid username",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.errorRed
+                                            )
+                                        }
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        OutlinedTextField(
+                                            value = draft.bio,
+                                            onValueChange = { next ->
+                                                if (next.length <= 140) {
+                                                    draft = draft.copy(bio = next)
+                                                }
+                                            },
+                                            label = { Text("About") },
+                                            minLines = 2,
+                                            maxLines = 4,
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = headerTint,
+                                                focusedLabelColor = headerTint
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("edit_inline_about")
+                                        )
+                                        Text(
+                                            text = "${draft.bio.length}/140",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.align(Alignment.End)
+                                        )
+                                    }
+
+                                    if (readOnlyPhone.isNotBlank()) {
+                                        OutlinedTextField(
+                                            value = readOnlyPhone,
+                                            onValueChange = {},
+                                            label = { Text("Phone") },
+                                            readOnly = true,
+                                            enabled = false,
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("edit_inline_phone")
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Additional Fields & Visibility
                             GlassSurface(
                                 shape = RoundedCornerShape(20.dp),
                                 contentPadding = PaddingValues(vertical = 4.dp),
@@ -693,32 +977,9 @@ fun EditProfileScreen(
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     EditProfileFieldRow(
-                                        icon = Icons.Outlined.Badge,
-                                        title = "Name",
-                                        value = draft.displayName.ifBlank { "Required" },
-                                        visibilityLabel = null,
-                                        onClick = { activeSheet = ActiveEditorSheet.NAME },
-                                        modifier = Modifier.testTag("edit_row_name")
-                                    )
-                                    RowDivider(tokens.borderMid)
-
-                                    EditProfileFieldRow(
-                                        icon = Icons.Outlined.AlternateEmail,
-                                        title = "Username",
-                                        value = if (draft.handle.isBlank()) "Set username" else "@${draft.handle}",
-                                        secondaryNote = if (usernameCooldownDays > 0) {
-                                            "Changeable in $usernameCooldownDays day(s)"
-                                        } else null,
-                                        visibilityLabel = null,
-                                        onClick = { activeSheet = ActiveEditorSheet.USERNAME },
-                                        modifier = Modifier.testTag("edit_row_username")
-                                    )
-                                    RowDivider(tokens.borderMid)
-
-                                    EditProfileFieldRow(
                                         icon = Icons.Outlined.Info,
-                                        title = "Bio",
-                                        value = draft.bio.ifBlank { "Add a bio (max 140 chars)" },
+                                        title = "Bio visibility",
+                                        value = "Who can see your About",
                                         visibilityLabel = if (draft.bioVisible) "Everyone" else "Nobody",
                                         onClick = { activeSheet = ActiveEditorSheet.BIO },
                                         modifier = Modifier.testTag("edit_row_bio")
@@ -819,73 +1080,6 @@ fun EditProfileScreen(
                         }
                     }
 
-                    // Slide-up Save bar when dirty
-                    AnimatedVisibility(
-                        visible = isDirty,
-                        enter = slideInVertically(tween(200)) { it } + fadeIn(tween(180)),
-                        exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(160)),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .imePadding()
-                    ) {
-                        Surface(
-                            tonalElevation = 6.dp,
-                            shadowElevation = 8.dp,
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Unsaved changes",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "Tap Save to update your profile",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = tokens.textSecondary
-                                    )
-                                }
-                                Button(
-                                    enabled = !isBusy && draft.displayName.trim().length in 1..60,
-                                    onClick = {
-                                        haptics.success()
-                                        saveError = null
-                                        onSaveProfile(draft) { success, errorMsg, _ ->
-                                            if (success) {
-                                                initialDraft = draft
-                                            } else {
-                                                saveError = errorMsg ?: "Failed to save profile"
-                                            }
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = headerTint),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("edit_profile_save_button")
-                                ) {
-                                    if (isBusy) {
-                                        CircularProgressIndicator(
-                                            strokeWidth = 2.dp,
-                                            color = Color.White,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    } else {
-                                        Text("Save", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
             }

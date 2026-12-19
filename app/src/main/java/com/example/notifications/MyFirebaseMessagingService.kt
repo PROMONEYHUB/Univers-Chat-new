@@ -136,7 +136,13 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
                     MessageNotificationCoordinator.getActiveConversationId() == convId
 
                 if (!isViewingThisChat && NotificationHelper.areNotificationsEnabledLocally(applicationContext)) {
-                    displayMessageNotification(convId, data)
+                    val messageIdForPreview = data["messageId"] ?: data["message_id"]
+                    displayMessageNotification(
+                        convId = convId,
+                        currentUserId = currentUserId,
+                        messageId = messageIdForPreview,
+                        data = data
+                    )
                 } else if (isViewingThisChat) {
                     Log.d(TAG, "Message received while active conversation $convId is focused; skipping alert.")
                 }
@@ -181,7 +187,12 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
         }
     }
 
-    private fun displayMessageNotification(convId: String, data: Map<String, String>) {
+    private fun displayMessageNotification(
+        convId: String,
+        currentUserId: String,
+        messageId: String?,
+        data: Map<String, String>
+    ) {
         val convTitle = data["conversationTitle"] ?: data["conversation_title"] ?: data["title"] ?: "Univers Chat"
         val senderName = data["senderName"] ?: data["sender_name"] ?: "Member"
         val rawText = data["text"] ?: data["message_text"] ?: data["body"] ?: "New message"
@@ -189,8 +200,18 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
         val timestamp = data["timestamp"]?.toLongOrNull() ?: System.currentTimeMillis()
 
         val localPrefs = applicationContext.getSharedPreferences("univers_chat_prefs", Context.MODE_PRIVATE)
-        val showPreviews = localPrefs.getBoolean("show_message_previews", true)
         val vibrateEnabled = localPrefs.getBoolean("vibrate_enabled", true)
+
+        val resolvedText = runBlocking(Dispatchers.IO) {
+            NotificationPreviewResolver.resolvePreviewForNotification(
+                context = applicationContext,
+                db = FirebaseBootstrap.firestore(applicationContext),
+                currentUserId = currentUserId,
+                conversationId = convId,
+                rawPreview = rawText,
+                messageId = messageId
+            )
+        }
 
         val conversation = Conversation(
             id = convId,
@@ -204,7 +225,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
             conversation = conversation,
             conversationTitle = convTitle,
             senderName = senderName,
-            messageText = if (showPreviews) rawText else "New message",
+            messageText = resolvedText,
             timestampMillis = timestamp,
             vibrateEnabled = vibrateEnabled
         )
