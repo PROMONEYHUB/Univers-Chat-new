@@ -40,9 +40,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,15 +91,20 @@ fun FloatingTabBar(
         items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
     }
 
-    val fadeBaseColor = if (tokens.isDark) Color(0xFF0A0D12) else Color(0xFFF3F6FA)
-    val capsuleFill = if (tokens.isDark) {
-        if (reduceEffectsEnabled) Color(0xF5151921) else Color(0xDE161B24)
+    val fadeBaseColor = tokens.canvasBase
+    val capsuleFillTop = if (tokens.isDark) {
+        if (reduceEffectsEnabled) Color(0xF5151C28) else Color(0xEC1B2434)
     } else {
-        if (reduceEffectsEnabled) Color(0xF8FFFFFF) else Color(0xDEFFFFFF)
+        if (reduceEffectsEnabled) Color(0xF8FFFFFF) else Color(0xF2FFFFFF)
     }
-    val edgeColor = if (tokens.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    val capsuleFillBottom = if (tokens.isDark) {
+        if (reduceEffectsEnabled) Color(0xF5121822) else Color(0xE8131A26)
+    } else {
+        if (reduceEffectsEnabled) Color(0xF8F7F9FC) else Color(0xEDF4F7FB)
+    }
+    val edgeColor = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.08f)
     val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
-    val pillColor = activeAccent.copy(alpha = 0.16f)
+    val pillColor = activeAccent.copy(alpha = if (tokens.isDark) 0.18f else 0.14f)
 
     Box(
         modifier = modifier
@@ -131,27 +136,38 @@ fun FloatingTabBar(
                     .widthIn(max = 340.dp)
                     .fillMaxWidth()
                     .height(62.dp)
+                    .shadow(
+                        elevation = if (tokens.isDark) 14.dp else 12.dp,
+                        shape = CircleShape,
+                        ambientColor = tokens.shadowColor,
+                        spotColor = tokens.shadowColor
+                    )
                     .clip(CircleShape)
             ) {
-                // Backing layer: apply subtle blur only when Reduce effects is off and API >= 31
+                // Layered frosted-style vertical sheen (sharp, fast, zero flat self-blur artifacts)
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .then(
-                            if (!reduceEffectsEnabled && !reduceMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Modifier.blur(12.dp)
-                            } else {
-                                Modifier
-                            }
+                        .background(
+                            brush = Brush.verticalGradient(listOf(capsuleFillTop, capsuleFillBottom)),
+                            shape = CircleShape
                         )
-                        .background(capsuleFill, CircleShape)
                 )
 
-                // Crisp 1dp edge
+                // Specular top inner highlight rim
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .border(1.dp, edgeColor, CircleShape)
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    edgeColor,
+                                    edgeColor.copy(alpha = if (tokens.isDark) 0.06f else 0.04f)
+                                )
+                            ),
+                            shape = CircleShape
+                        )
                 )
 
                 BoxWithConstraints(
@@ -216,9 +232,19 @@ fun FloatingTabBar(
                 modifier = Modifier
                     .size(62.dp)
                     .pressScale(targetScale = 0.90f)
+                    .shadow(
+                        elevation = if (tokens.isDark) 12.dp else 10.dp,
+                        shape = CircleShape,
+                        ambientColor = tokens.accentBlue.copy(alpha = 0.45f),
+                        spotColor = tokens.accentBlue.copy(alpha = 0.45f)
+                    )
                     .clip(CircleShape)
-                    .background(tokens.accentBlue)
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
                     .clickable(
                         role = Role.Button,
                         onClick = {

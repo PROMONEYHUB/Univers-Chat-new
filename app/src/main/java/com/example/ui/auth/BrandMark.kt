@@ -241,7 +241,7 @@ fun AuthLegalSheet(
                 )
                 LegalParagraph(
                     heading = "2. Acceptable Use",
-                    body = "Do not use Univers Chat to send spam, malware, automated bulk messages, or illegal content. Accounts reported for abuse may be restricted."
+                    body = "Do not use Bubble Chat to send spam, malware, automated bulk messages, or illegal content. Accounts reported for abuse may be restricted."
                 )
                 LegalParagraph(
                     heading = "3. Calls & Messaging",

@@ -139,12 +139,25 @@ fun CallHostOverlay(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+        val callReduceMotion = com.example.ui.components.useReduceMotion()
         AnimatedVisibility(
             visible = activeSession != null && !callState.isMinimized,
-            enter = fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(durationMillis = 220, easing = FastOutSlowInEasing)) { it / 16 },
-            exit = fadeOut(tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
-                slideOutVertically(tween(durationMillis = 180, easing = FastOutSlowInEasing)) { it / 16 }
+            enter = if (callReduceMotion) {
+                fadeIn(tween(120))
+            } else {
+                fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                    slideInVertically(
+                        androidx.compose.animation.core.spring(dampingRatio = 0.92f, stiffness = 320f)
+                    ) { it / 12 }
+            },
+            exit = if (callReduceMotion) {
+                fadeOut(tween(120))
+            } else {
+                fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                    slideOutVertically(
+                        androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 380f)
+                    ) { it / 12 }
+            }
         ) {
             if (activeSession != null) {
                 BackHandler {
@@ -372,9 +385,9 @@ internal fun ActiveCallFullScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    lerp(dominantColor, Color(0xFF1F2B3D), 0.55f),
-                                    Color(0xFF101723),
-                                    Color(0xFF0A0D14)
+                                    lerp(dominantColor, Color(0xFF1F3252), 0.55f),
+                                    Color(0xFF132036),
+                                    Color(0xFF0B1424)
                                 )
                             )
                         ),
@@ -828,7 +841,7 @@ fun IncomingCallScreenContent(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = com.example.ui.components.useReduceMotion()
     val dominantColor = rememberAvatarDominantColor(callerName, callerPhotoUrl)
     val ringColor = remember(dominantColor) { lerp(dominantColor, Color.White, 0.58f) }
     var acceptSwipeOffsetY by remember { mutableFloatStateOf(0f) }
@@ -1033,7 +1046,7 @@ internal fun MinimizedCallIslandBar(
     previewDurationSeconds: Long? = null
 ) {
     val haptics = rememberIosHaptics()
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = com.example.ui.components.useReduceMotion()
     val peerName = session.peerNameFor(currentUserId)
     val peerPhoto = session.peerPhotoUrlFor(currentUserId)
     val collectedDuration by (durationSecondsFlow?.collectAsStateWithLifecycle()

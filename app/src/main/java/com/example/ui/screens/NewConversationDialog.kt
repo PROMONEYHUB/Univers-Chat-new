@@ -680,7 +680,7 @@ fun NewConversationDialog(
                                                     if (uid !in selectedIds) selectedIds.add(uid)
                                                 }
                                             } else {
-                                                phoneError = errMsg ?: "This number is not on Univers Chat yet"
+                                                phoneError = errMsg ?: "This number is not on Bubble Chat yet"
                                             }
                                         }
                                     }
@@ -767,7 +767,7 @@ fun NewConversationDialog(
                                 text = when {
                                     isSearchActive -> "No contacts found matching \"$trimmedSearch\"."
                                     isGroupMode -> "No contacts yet. Add friends by phone number above."
-                                    else -> "No contacts on Univers Chat yet."
+                                    else -> "No contacts on Bubble Chat yet."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,

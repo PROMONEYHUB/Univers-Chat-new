@@ -13,6 +13,10 @@ import androidx.compose.ui.graphics.SolidColor
 // =====================================================================
 val UniversPrimary = Color(0xFF2F7BFF)
 val UniversPrimaryDeep = Color(0xFF1F63DC)
+val UniversOutgoingTopDark = Color(0xFF3C8BFF)
+val UniversOutgoingBottomDark = Color(0xFF2167EC)
+val UniversOutgoingTopLight = Color(0xFF3D92FF)
+val UniversOutgoingBottomLight = Color(0xFF1E6CF2)
 val UniversSuccess = Color(0xFF22C55E)
 val UniversError = Color(0xFFFF5C6C)
 
@@ -40,10 +44,14 @@ enum class UniversAccentTheme(
 
     fun primary(isDark: Boolean): Color = if (isDark) primaryDark else primaryLight
 
-    fun brandGradient(isDark: Boolean): Brush = SolidColor(primary(isDark))
+    fun brandGradient(isDark: Boolean): Brush = Brush.linearGradient(
+        if (isDark) listOf(UniversOutgoingTopDark, UniversOutgoingBottomDark)
+        else listOf(UniversOutgoingTopLight, UniversOutgoingBottomLight)
+    )
 
-    fun outgoingBubbleBrush(isDark: Boolean): Brush = SolidColor(
-        if (isDark) TelegramOutgoingBubbleDark else UniversPrimary
+    fun outgoingBubbleBrush(isDark: Boolean): Brush = Brush.verticalGradient(
+        if (isDark) listOf(UniversOutgoingTopDark, UniversOutgoingBottomDark)
+        else listOf(UniversOutgoingTopLight, UniversOutgoingBottomLight)
     )
 }
 
@@ -72,11 +80,11 @@ val TelegramOnRedContainerLight = Color(0xFF8C1D2A)
 val TelegramGreenContainerLight = Color(0xFFDCFCE7)
 val TelegramOnGreenContainerLight = Color(0xFF166534)
 
-val TelegramLightBackground = Color(0xFFF6F7FB)
-val TelegramLightGroupedBackground = Color(0xFFF6F7FB)
+val TelegramLightBackground = Color(0xFFF4F6FA)
+val TelegramLightGroupedBackground = Color(0xFFF2F4F8)
 val TelegramLightCardSurface = Color(0xFFFFFFFF)
-val TelegramLightElevatedSurface = Color(0xFFF0F2F8)
-val TelegramLightFill = Color(0xFFECEFF6)
+val TelegramLightElevatedSurface = Color(0xFFECEFF6)
+val TelegramLightFill = Color(0xFFE8ECF4)
 val TelegramLightLabel = Color(0xFF0F172A)
 val TelegramLightSecondaryLabel = Color(0xFF64748B)
 val TelegramLightDivider = Color(0x140F172A)
@@ -89,26 +97,26 @@ val TelegramIncomingTextLight = Color(0xFF0F172A)
 val TelegramIncomingSubtleLight = Color(0xFF64748B)
 
 // =====================================================================
-// Dark Palette (#0B0F17 Background, #141A26 Surface, #1B2333 Elevated)
+// Dark Palette (High-Contrast Deep Navy: Bg #08101E, Card #152540, Elevated #1D3154)
 // =====================================================================
 val TelegramDarkBlue = UniversPrimary
 val TelegramDarkBlueDeep = UniversPrimaryDeep
-val TelegramDarkBar = Color(0xFF0B0F17)
-val TelegramDarkBackground = Color(0xFF0B0F17)
-val TelegramDarkCardSurface = Color(0xFF141A26)
-val TelegramDarkElevatedSurface = Color(0xFF1B2333)
-val TelegramDarkChatCanvas = Color(0xFF0B0F17)
-val TelegramDarkFill = Color(0xFF1B2333)
+val TelegramDarkBar = Color(0xFF0A1424)
+val TelegramDarkBackground = Color(0xFF08101E)
+val TelegramDarkCardSurface = Color(0xFF152540)
+val TelegramDarkElevatedSurface = Color(0xFF1D3154)
+val TelegramDarkChatCanvas = Color(0xFF070F1D)
+val TelegramDarkFill = Color(0xFF1D3154)
 val TelegramDarkLabel = Color(0xFFF8FAFC)
-val TelegramDarkSecondaryLabel = Color(0xFF94A3B8)
-val TelegramDarkDivider = Color(0x14FFFFFF)
+val TelegramDarkSecondaryLabel = Color(0xFFA6BBD9)
+val TelegramDarkDivider = Color(0x22A9C8F5)
 
 val TelegramOutgoingBubbleDark = UniversPrimary
 val TelegramOutgoingTextDark = Color(0xFFFFFFFF)
 val TelegramOutgoingSubtleDark = Color(0xD9FFFFFF)
-val TelegramIncomingBubbleDark = Color(0xFF141A26)
+val TelegramIncomingBubbleDark = Color(0xFF182A49)
 val TelegramIncomingTextDark = Color(0xFFF8FAFC)
-val TelegramIncomingSubtleDark = Color(0xFF94A3B8)
+val TelegramIncomingSubtleDark = Color(0xFFA6BBD9)
 
 // =====================================================================
 // Token Aliases (Semantic & Compatibility)
@@ -148,11 +156,11 @@ val IosDarkRed = UniversError
 val IosDarkOrange = Color(0xFFF59E0B)
 val IosDarkPink = Color(0xFF71717A)
 
-val IosBlueContainerDark = Color(0xFF17233B)
+val IosBlueContainerDark = Color(0xFF182A4A)
 val IosOnBlueContainerDark = Color(0xFFEFF6FF)
-val IosRedContainerDark = Color(0xFF33181E)
+val IosRedContainerDark = Color(0xFF331823)
 val IosOnRedContainerDark = Color(0xFFFFD2D7)
-val IosGreenContainerDark = Color(0xFF13261A)
+val IosGreenContainerDark = Color(0xFF112922)
 val IosOnGreenContainerDark = Color(0xFFB7F0CA)
 
 val IosDarkBackground = TelegramDarkBackground
@@ -172,8 +180,8 @@ val ErrorContainerLight = TelegramRedContainerLight
 val ErrorContainerDark = IosRedContainerDark
 
 // Call Stage Neutral Surfaces
-val DynamicIslandDarkSurface = Color(0xFF141A26)
-val DynamicIslandDarkBorder = Color(0x1FFFFFFF)
+val DynamicIslandDarkSurface = Color(0xFF152540)
+val DynamicIslandDarkBorder = Color(0x2EA9C8F5)
 val AuroraCyan = Color(0xFF60A5FA)
 val AuroraViolet = Color(0xFF334155)
 

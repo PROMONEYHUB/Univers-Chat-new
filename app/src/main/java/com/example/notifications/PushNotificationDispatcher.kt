@@ -231,7 +231,7 @@ object PushNotificationDispatcher {
         val resolvedTitle = if (isGroup) {
             "$cleanSender @ $groupName"
         } else {
-            senderName.ifBlank { "Univers Chat" }
+            senderName.ifBlank { "Bubble Chat" }
         }
         val resolvedBody = if (isGroup) {
             NotificationHelper.formatGroupNotificationText(cleanSender, groupName, resolvedPreview)

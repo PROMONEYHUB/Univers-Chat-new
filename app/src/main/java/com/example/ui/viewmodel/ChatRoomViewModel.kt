@@ -1,6 +1,9 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,7 +16,10 @@ import com.example.data.model.Message
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.repository.ChatVoiceUploader
+import com.example.data.repository.MessagingErrorFormatter
 import com.example.data.repository.MessagingRepository
+import com.example.data.repository.PendingMessageOutbox
+import com.example.data.repository.PendingOutboxEntry
 import com.example.ui.components.LinkUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.Timestamp
@@ -37,9 +43,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 sealed interface VoiceUploadState {
     data object Idle : VoiceUploadState
@@ -154,13 +160,15 @@ class ChatRoomViewModel(
                     }
                     .combine(_optimisticMessages) { remoteMessages, pendingMap ->
                         val remoteIds = remoteMessages.mapNotNull { it.id?.takeIf(String::isNotBlank) }.toSet()
+                        val ackedIds = pendingMap.keys.filter { it in remoteIds }
+                        if (ackedIds.isNotEmpty() && outbox != null) {
+                            cleanupScope.launch {
+                                ackedIds.forEach { outbox.remove(it) }
+                            }
+                        }
                         val pendingRemaining = pendingMap.values.filterNot { pending ->
                             val pendingId = pending.id.orEmpty()
-                            (pendingId.isNotBlank() && remoteIds.contains(pendingId)) || remoteMessages.any { r ->
-                                r.senderId.orEmpty() == pending.senderId.orEmpty() &&
-                                    r.text.orEmpty() == pending.text.orEmpty() &&
-                                    kotlin.math.abs((r.createdAt?.toDate()?.time ?: 0L) - (pending.createdAt?.toDate()?.time ?: 0L)) < 15000L
-                            }
+                            pendingId.isNotBlank() && remoteIds.contains(pendingId)
                         }
                         val merged = (remoteMessages + pendingRemaining).sortedBy {
                             it.createdAt?.toDate()?.time ?: Long.MAX_VALUE
@@ -189,11 +197,36 @@ class ChatRoomViewModel(
     private val _editingMessage = MutableStateFlow<Message?>(null)
     val editingMessage: StateFlow<Message?> = _editingMessage.asStateFlow()
 
+    private val activeSendCount = AtomicInteger(0)
+    private val pendingReplyTargets = ConcurrentHashMap<String, Message>()
+
     private val _isSending = MutableStateFlow(false)
     val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
 
     private val _errorBanner = MutableStateFlow<String?>(null)
     val errorBanner: StateFlow<String?> = _errorBanner.asStateFlow()
+
+    private fun beginSend() {
+        _isSending.value = activeSendCount.incrementAndGet() > 0
+    }
+
+    private fun endSend() {
+        val remaining = activeSendCount.updateAndGet { if (it > 0) it - 1 else 0 }
+        _isSending.value = remaining > 0
+    }
+
+    val failedMessageIds: StateFlow<List<String>> = _optimisticMessages
+        .map { pending ->
+            pending.values
+                .filter { it.syncStatus == Message.SYNC_FAILED }
+                .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
+                .mapNotNull { it.id?.takeIf(String::isNotBlank) }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
 
     private val _voiceUploadState = MutableStateFlow<VoiceUploadState>(VoiceUploadState.Idle)
     val voiceUploadState: StateFlow<VoiceUploadState> = _voiceUploadState.asStateFlow()
@@ -205,6 +238,118 @@ class ChatRoomViewModel(
     private var lastTypingHeartbeatMs = 0L
     private var typingIdleJob: Job? = null
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val outbox: PendingMessageOutbox? = applicationContext?.let {
+        PendingMessageOutbox(it, currentUserId)
+    }
+    private val connectivityManager: ConnectivityManager? = applicationContext?.getSystemService(
+        ConnectivityManager::class.java
+    )
+    private var networkCallbackRegistered = false
+    private val outboxRetryableFlags = ConcurrentHashMap<String, Boolean>()
+
+    @Volatile private var lastKnownConversation: Conversation? = initialConversation
+    @Volatile private var lastKnownSenderProfile: UserProfile? = null
+    @Volatile private var lastKnownPeerE2eeKey: String? = null
+    @Volatile private var lastKnownLinkPreviewsEnabled: Boolean = true
+    private var didAttemptInitialOutboxFlush = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            flushPendingOutbox()
+        }
+    }
+
+    init {
+        if (outbox != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val restored = outbox.getForConversation(conversationId)
+                if (restored.isNotEmpty()) {
+                    restored.forEach { entry ->
+                        outboxRetryableFlags[entry.id] = entry.retryable
+                        if (!entry.replyToMessageId.isNullOrBlank()) {
+                            pendingReplyTargets[entry.id] = Message(
+                                id = entry.replyToMessageId,
+                                senderName = entry.replyToSenderName,
+                                text = entry.replyToPreview
+                            )
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        _optimisticMessages.update { current ->
+                            val merged = current.toMutableMap()
+                            restored.forEach { entry ->
+                                merged.putIfAbsent(entry.id, entry.toOptimisticMessage(Message.SYNC_FAILED))
+                            }
+                            merged
+                        }
+                        if (restored.any { it.retryable }) {
+                            _errorBanner.value = "Queued messages will send automatically when you're back online."
+                        }
+                    }
+                    if (isNetworkOnline()) {
+                        flushPendingOutbox()
+                    }
+                }
+            }
+        }
+        connectivityManager?.let { cm ->
+            runCatching {
+                cm.registerDefaultNetworkCallback(networkCallback)
+                networkCallbackRegistered = true
+            }.onFailure { err ->
+                Log.w(TAG, "Unable to register network callback for outbox auto-retry", err)
+            }
+        }
+    }
+
+    private fun isNetworkOnline(): Boolean {
+        val cm = connectivityManager ?: return true
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    fun updateOutboxContext(
+        conversation: Conversation?,
+        senderProfile: UserProfile?,
+        peerE2eeKey: String?,
+        linkPreviewsEnabled: Boolean
+    ) {
+        if (conversation != null) lastKnownConversation = conversation
+        if (senderProfile != null) lastKnownSenderProfile = senderProfile
+        lastKnownPeerE2eeKey = peerE2eeKey
+        lastKnownLinkPreviewsEnabled = linkPreviewsEnabled
+        if (!didAttemptInitialOutboxFlush && conversation != null && senderProfile != null) {
+            didAttemptInitialOutboxFlush = true
+            if (_optimisticMessages.value.values.any { it.syncStatus == Message.SYNC_FAILED } && isNetworkOnline()) {
+                flushPendingOutbox()
+            }
+        }
+    }
+
+    fun flushPendingOutbox() {
+        val conv = lastKnownConversation ?: return
+        val profile = lastKnownSenderProfile ?: return
+        if (!isNetworkOnline()) return
+        val candidates = _optimisticMessages.value.values
+            .filter { msg ->
+                val id = msg.id.orEmpty()
+                id.isNotBlank() &&
+                    msg.syncStatus == Message.SYNC_FAILED &&
+                    outboxRetryableFlags[id] != false
+            }
+            .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
+        candidates.forEach { msg ->
+            val id = msg.id ?: return@forEach
+            retryFailedMessage(
+                failedMessageId = id,
+                conversation = conv,
+                senderProfile = profile,
+                peerE2eeKey = lastKnownPeerE2eeKey,
+                linkPreviewsEnabled = lastKnownLinkPreviewsEnabled
+            )
+        }
+    }
 
     fun setReplyTarget(message: Message?) {
         _editingMessage.value = null
@@ -266,6 +411,10 @@ class ChatRoomViewModel(
     }
 
     override fun onCleared() {
+        if (networkCallbackRegistered) {
+            runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+            networkCallbackRegistered = false
+        }
         clearTypingStatus()
         cancelVoiceUpload()
         super.onCleared()
@@ -304,9 +453,15 @@ class ChatRoomViewModel(
         lastTypingHeartbeatMs = 0L
 
         if (editing == null) {
-            val firstWebUrl = if (linkPreviewsEnabled) LinkUtils.extractFirstWebUrl(text) else null
-            // Optimistic sending: immediately display message with clock / sending status and preview skeleton
-            val pendingId = "pending_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+            val cleanText = text.trim()
+            if (cleanText.isEmpty()) {
+                _errorBanner.value = "Message cannot be empty."
+                return
+            }
+            val firstWebUrl = if (linkPreviewsEnabled) LinkUtils.extractFirstWebUrl(cleanText) else null
+            // Generate a Firestore-valid client ID so optimistic and remote docs share the exact same key
+            // (zero flicker on ACK, zero duplicate collision, idempotent retries).
+            val pendingId = MessagingErrorFormatter.generateClientMessageId()
             val optimistic = Message(
                 id = pendingId,
                 conversationId = conversation.id.orEmpty(),
@@ -315,116 +470,184 @@ class ChatRoomViewModel(
                 senderPhotoUrl = senderProfile.photoUrl.orEmpty(),
                 members = conversation.members.orEmpty(),
                 type = Message.TYPE_TEXT,
-                text = text,
+                text = cleanText,
                 replyToMessageId = replying?.id,
                 replyToSenderName = replying?.senderName,
                 replyToPreview = replying?.text?.take(160),
-                isLinkPreviewLoading = firstWebUrl != null,
+                isLinkPreviewLoading = false,
                 createdAt = Timestamp.now(),
                 syncStatus = Message.SYNC_SENDING
             )
+            if (replying != null) {
+                pendingReplyTargets[pendingId] = replying
+            }
             _optimisticMessages.update { it + (pendingId to optimistic) }
             _replyingTo.value = null
+            _errorBanner.value = null
             onSuccess() // Instantly clears input and triggers scroll
 
             viewModelScope.launch(Dispatchers.Default) {
-                _isSending.value = true
-                val resolvedPreview: LinkPreview? = if (firstWebUrl != null) {
-                    val cached = repository.getCachedLinkPreview(firstWebUrl)
-                    if (cached != null) {
-                        _optimisticMessages.update { current ->
-                            val existing = current[pendingId]
-                            if (existing != null) {
-                                current + (pendingId to existing.copy(linkPreview = cached, isLinkPreviewLoading = false))
-                            } else current
+                beginSend()
+                try {
+                    // Use already-cached link preview immediately (no blocking network wait before send).
+                    val cachedPreview: LinkPreview? = if (firstWebUrl != null) {
+                        repository.getCachedLinkPreview(firstWebUrl)?.also { cached ->
+                            _optimisticMessages.update { current ->
+                                val existing = current[pendingId]
+                                if (existing != null) {
+                                    current + (pendingId to existing.copy(linkPreview = cached))
+                                } else current
+                            }
                         }
-                        cached
                     } else {
-                        val fetched = withTimeoutOrNull(4500L) {
-                            repository.resolveLinkPreview(firstWebUrl)
-                        }
-                        _optimisticMessages.update { current ->
-                            val existing = current[pendingId]
-                            if (existing != null) {
-                                current + (pendingId to existing.copy(linkPreview = fetched, isLinkPreviewLoading = false))
-                            } else current
-                        }
-                        fetched
+                        null
                     }
-                } else {
-                    null
-                }
+                    // Warm cache asynchronously without delaying message delivery.
+                    if (firstWebUrl != null && cachedPreview == null) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            runCatching { repository.resolveLinkPreview(firstWebUrl) }
+                        }
+                    }
 
-                val isGroup = conversation.type == Conversation.TYPE_GROUP
-                val resolvedPayload = encryptedPayload ?: if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
-                    SignalProtocolEngine.encryptMessage(
-                        context = applicationContext,
-                        conversationId = conversation.id.orEmpty(),
-                        senderId = currentUserId,
-                        peerPublicKeyB64 = peerE2eeKey,
-                        plaintext = text
+                    val isGroup = conversation.type == Conversation.TYPE_GROUP
+                    val resolvedPayload = encryptedPayload ?: if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
+                        SignalProtocolEngine.encryptMessage(
+                            context = applicationContext,
+                            conversationId = conversation.id.orEmpty(),
+                            senderId = currentUserId,
+                            peerPublicKeyB64 = peerE2eeKey,
+                            plaintext = cleanText
+                        )
+                    } else {
+                        null
+                    }
+
+                    val result = repository.sendTextMessage(
+                        conversation = conversation,
+                        senderProfile = senderProfile,
+                        text = cleanText,
+                        replyTo = replying,
+                        encryptedPayload = resolvedPayload,
+                        linkPreview = cachedPreview,
+                        clientMessageId = pendingId
                     )
-                } else {
-                    null
-                }
-
-                val result = repository.sendTextMessage(
-                    conversation = conversation,
-                    senderProfile = senderProfile,
-                    text = text,
-                    replyTo = replying,
-                    encryptedPayload = resolvedPayload,
-                    linkPreview = resolvedPreview
-                )
-                withContext(Dispatchers.Main) {
-                    _isSending.value = false
-                    result.onSuccess {
-                        _optimisticMessages.update { it - pendingId }
-                    }.onFailure { err ->
-                        Log.e(TAG, "Failed sending message $pendingId", err)
-                        _optimisticMessages.update { current ->
-                            val existing = current[pendingId]
-                            if (existing != null) {
-                                current + (pendingId to existing.copy(
-                                    syncStatus = Message.SYNC_FAILED,
-                                    isLinkPreviewLoading = false
-                                ))
-                            } else current
+                    withContext(Dispatchers.Main) {
+                        result.onSuccess {
+                            pendingReplyTargets.remove(pendingId)
+                            outboxRetryableFlags.remove(pendingId)
+                            outbox?.let { box -> cleanupScope.launch { box.remove(pendingId) } }
+                            // Keep the bubble visible as SYNC_SENT until Firestore emits the same doc ID
+                            // in observePagedMessages so there is zero vanish-and-reappear flicker.
+                            _optimisticMessages.update { current ->
+                                val existing = current[pendingId]
+                                if (existing != null) {
+                                    current + (pendingId to existing.copy(
+                                        syncStatus = Message.SYNC_SENT,
+                                        isLinkPreviewLoading = false
+                                    ))
+                                } else current
+                            }
+                        }.onFailure { err ->
+                            Log.e(TAG, "Failed sending message $pendingId", err)
+                            val retryable = PendingMessageOutbox.isRetryableSendError(err)
+                            outboxRetryableFlags[pendingId] = retryable
+                            outbox?.let { box ->
+                                val entry = PendingOutboxEntry(
+                                    id = pendingId,
+                                    conversationId = conversation.id.orEmpty(),
+                                    senderId = currentUserId,
+                                    senderName = senderProfile.displayName.orEmpty(),
+                                    senderPhotoUrl = senderProfile.photoUrl.orEmpty(),
+                                    members = conversation.members.orEmpty(),
+                                    text = cleanText,
+                                    replyToMessageId = replying?.id,
+                                    replyToSenderName = replying?.senderName,
+                                    replyToPreview = replying?.text?.take(160),
+                                    createdAtMillis = optimistic.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+                                    attemptCount = 1,
+                                    lastError = err.message,
+                                    retryable = retryable
+                                )
+                                cleanupScope.launch { box.enqueue(entry) }
+                            }
+                            _optimisticMessages.update { current ->
+                                val existing = current[pendingId]
+                                if (existing != null) {
+                                    current + (pendingId to existing.copy(
+                                        syncStatus = Message.SYNC_FAILED,
+                                        isLinkPreviewLoading = false
+                                    ))
+                                } else current
+                            }
+                            _errorBanner.value = if (retryable) {
+                                "Saved to queue — will auto-send when back online."
+                            } else {
+                                MessagingErrorFormatter.formatFriendlyError(
+                                    error = err,
+                                    fallback = "Couldn't send message. Tap Retry to try again.",
+                                    isSendAction = true
+                                )
+                            }
                         }
-                        _errorBanner.value = err.localizedMessage ?: "Failed to send message. Tap retry."
                     }
+                } finally {
+                    endSend()
                 }
             }
         } else {
+            val cleanText = text.trim()
+            if (cleanText.isEmpty()) {
+                _errorBanner.value = "Edited message cannot be empty."
+                return
+            }
             // Editing existing message
             viewModelScope.launch(Dispatchers.Default) {
-                _isSending.value = true
-                val isGroup = conversation.type == Conversation.TYPE_GROUP
-                val resolvedPayload = encryptedPayload ?: if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
-                    SignalProtocolEngine.encryptMessage(
-                        context = applicationContext,
-                        conversationId = conversation.id.orEmpty(),
-                        senderId = currentUserId,
-                        peerPublicKeyB64 = peerE2eeKey,
-                        plaintext = text
-                    )
-                } else {
-                    null
-                }
-
-                val result = repository.editMessage(conversationId, editing.id.orEmpty(), text, resolvedPayload)
-                withContext(Dispatchers.Main) {
-                    _isSending.value = false
-                    result.onSuccess {
-                        _editingMessage.value = null
-                        _replyingTo.value = null
-                        onSuccess()
-                    }.onFailure { err ->
-                        _isSending.value = false
-                        _errorBanner.value = err.localizedMessage ?: "Failed to edit message"
+                beginSend()
+                try {
+                    val isGroup = conversation.type == Conversation.TYPE_GROUP
+                    val resolvedPayload = encryptedPayload ?: if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
+                        SignalProtocolEngine.encryptMessage(
+                            context = applicationContext,
+                            conversationId = conversation.id.orEmpty(),
+                            senderId = currentUserId,
+                            peerPublicKeyB64 = peerE2eeKey,
+                            plaintext = cleanText
+                        )
+                    } else {
+                        null
                     }
+
+                    val result = repository.editMessage(conversationId, editing.id.orEmpty(), cleanText, resolvedPayload)
+                    withContext(Dispatchers.Main) {
+                        result.onSuccess {
+                            _editingMessage.value = null
+                            _replyingTo.value = null
+                            _errorBanner.value = null
+                            onSuccess()
+                        }.onFailure { err ->
+                            _errorBanner.value = MessagingErrorFormatter.formatFriendlyError(
+                                error = err,
+                                fallback = "Couldn't edit message. Please try again."
+                            )
+                        }
+                    }
+                } finally {
+                    endSend()
                 }
             }
+        }
+    }
+
+    fun dismissFailedMessage(failedMessageId: String) {
+        pendingReplyTargets.remove(failedMessageId)
+        outboxRetryableFlags.remove(failedMessageId)
+        outbox?.let { box -> cleanupScope.launch { box.remove(failedMessageId) } }
+        _optimisticMessages.update { current ->
+            val next = current - failedMessageId
+            if (next.values.none { it.syncStatus == Message.SYNC_FAILED }) {
+                _errorBanner.value = null
+            }
+            next
         }
     }
 
@@ -436,7 +659,9 @@ class ChatRoomViewModel(
         linkPreviewsEnabled: Boolean = true
     ) {
         val failed = _optimisticMessages.value[failedMessageId] ?: return
+        if (failed.syncStatus == Message.SYNC_SENDING) return
         val failedText = failed.text.orEmpty()
+        val preservedReply = pendingReplyTargets[failedMessageId]
         val firstWebUrl = if (linkPreviewsEnabled && failed.linkPreview == null) {
             LinkUtils.extractFirstWebUrl(failedText)
         } else {
@@ -445,64 +670,96 @@ class ChatRoomViewModel(
         _optimisticMessages.update {
             it + (failedMessageId to failed.copy(
                 syncStatus = Message.SYNC_SENDING,
-                isLinkPreviewLoading = firstWebUrl != null
+                isLinkPreviewLoading = false
             ))
         }
+        _errorBanner.value = null
         viewModelScope.launch(Dispatchers.Default) {
-            val resolvedPreview = if (failed.linkPreview != null) {
-                failed.linkPreview
-            } else if (firstWebUrl != null) {
-                withTimeoutOrNull(4500L) {
-                    repository.resolveLinkPreview(firstWebUrl)
+            beginSend()
+            try {
+                val resolvedPreview = failed.linkPreview ?: if (firstWebUrl != null) {
+                    repository.getCachedLinkPreview(firstWebUrl)
+                } else {
+                    null
                 }
-            } else {
-                null
-            }
-            _optimisticMessages.update { current ->
-                val existing = current[failedMessageId]
-                if (existing != null) {
-                    current + (failedMessageId to existing.copy(
-                        linkPreview = resolvedPreview ?: existing.linkPreview,
-                        isLinkPreviewLoading = false
-                    ))
-                } else current
-            }
-
-            val isGroup = conversation.type == Conversation.TYPE_GROUP
-            val resolvedPayload = if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
-                SignalProtocolEngine.encryptMessage(
-                    context = applicationContext,
-                    conversationId = conversation.id.orEmpty(),
-                    senderId = currentUserId,
-                    peerPublicKeyB64 = peerE2eeKey,
-                    plaintext = failedText
-                )
-            } else {
-                null
-            }
-
-            val result = repository.sendTextMessage(
-                conversation = conversation,
-                senderProfile = senderProfile,
-                text = failedText,
-                replyTo = null,
-                encryptedPayload = resolvedPayload,
-                linkPreview = resolvedPreview
-            )
-            withContext(Dispatchers.Main) {
-                result.onSuccess {
-                    _optimisticMessages.update { it - failedMessageId }
-                }.onFailure { err ->
+                if (resolvedPreview != null && failed.linkPreview == null) {
                     _optimisticMessages.update { current ->
                         val existing = current[failedMessageId]
                         if (existing != null) {
-                            current + (failedMessageId to existing.copy(
-                                syncStatus = Message.SYNC_FAILED,
-                                isLinkPreviewLoading = false
-                            ))
+                            current + (failedMessageId to existing.copy(linkPreview = resolvedPreview))
                         } else current
                     }
                 }
+
+                val isGroup = conversation.type == Conversation.TYPE_GROUP
+                val resolvedPayload = if (!isGroup && !peerE2eeKey.isNullOrBlank() && applicationContext != null) {
+                    SignalProtocolEngine.encryptMessage(
+                        context = applicationContext,
+                        conversationId = conversation.id.orEmpty(),
+                        senderId = currentUserId,
+                        peerPublicKeyB64 = peerE2eeKey,
+                        plaintext = failedText
+                    )
+                } else {
+                    null
+                }
+
+                val result = repository.sendTextMessage(
+                    conversation = conversation,
+                    senderProfile = senderProfile,
+                    text = failedText,
+                    replyTo = preservedReply,
+                    encryptedPayload = resolvedPayload,
+                    linkPreview = resolvedPreview,
+                    clientMessageId = failedMessageId
+                )
+                withContext(Dispatchers.Main) {
+                    result.onSuccess {
+                        pendingReplyTargets.remove(failedMessageId)
+                        outboxRetryableFlags.remove(failedMessageId)
+                        outbox?.let { box -> cleanupScope.launch { box.remove(failedMessageId) } }
+                        _optimisticMessages.update { current ->
+                            val existing = current[failedMessageId]
+                            if (existing != null) {
+                                current + (failedMessageId to existing.copy(
+                                    syncStatus = Message.SYNC_SENT,
+                                    isLinkPreviewLoading = false
+                                ))
+                            } else current
+                        }
+                        if (_optimisticMessages.value.values.none { it.syncStatus == Message.SYNC_FAILED }) {
+                            _errorBanner.value = null
+                        }
+                    }.onFailure { err ->
+                        val retryable = PendingMessageOutbox.isRetryableSendError(err)
+                        outboxRetryableFlags[failedMessageId] = retryable
+                        outbox?.let { box ->
+                            cleanupScope.launch {
+                                box.markAttemptFailed(failedMessageId, err.message, retryable)
+                            }
+                        }
+                        _optimisticMessages.update { current ->
+                            val existing = current[failedMessageId]
+                            if (existing != null) {
+                                current + (failedMessageId to existing.copy(
+                                    syncStatus = Message.SYNC_FAILED,
+                                    isLinkPreviewLoading = false
+                                ))
+                            } else current
+                        }
+                        _errorBanner.value = if (retryable) {
+                            "Still waiting for connection — queued to auto-send."
+                        } else {
+                            MessagingErrorFormatter.formatFriendlyError(
+                                error = err,
+                                fallback = "Still couldn't send message. Tap Retry to try again.",
+                                isSendAction = true
+                            )
+                        }
+                    }
+                }
+            } finally {
+                endSend()
             }
         }
     }
@@ -516,17 +773,24 @@ class ChatRoomViewModel(
     ) {
         val replying = _replyingTo.value
         viewModelScope.launch {
-            _isSending.value = true
-            repository.sendImageMessage(conversation, senderProfile, caption, imageBase64, replying)
-                .onSuccess {
-                    _isSending.value = false
-                    _replyingTo.value = null
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isSending.value = false
-                    _errorBanner.value = err.localizedMessage ?: "Failed to send image"
-                }
+            beginSend()
+            try {
+                repository.sendImageMessage(conversation, senderProfile, caption, imageBase64, replying)
+                    .onSuccess {
+                        _replyingTo.value = null
+                        _errorBanner.value = null
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _errorBanner.value = MessagingErrorFormatter.formatFriendlyError(
+                            error = err,
+                            fallback = "Failed to send image.",
+                            isSendAction = true
+                        )
+                    }
+            } finally {
+                endSend()
+            }
         }
     }
 
@@ -538,16 +802,23 @@ class ChatRoomViewModel(
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
-            _isSending.value = true
-            repository.sendPollMessage(conversation, senderProfile, question, options)
-                .onSuccess {
-                    _isSending.value = false
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isSending.value = false
-                    _errorBanner.value = err.localizedMessage ?: "Failed to create poll"
-                }
+            beginSend()
+            try {
+                repository.sendPollMessage(conversation, senderProfile, question, options)
+                    .onSuccess {
+                        _errorBanner.value = null
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _errorBanner.value = MessagingErrorFormatter.formatFriendlyError(
+                            error = err,
+                            fallback = "Failed to create poll.",
+                            isSendAction = true
+                        )
+                    }
+            } finally {
+                endSend()
+            }
         }
     }
 
@@ -569,7 +840,7 @@ class ChatRoomViewModel(
         )
 
         voiceUploadJob = viewModelScope.launch {
-            _isSending.value = true
+            beginSend()
             try {
                 val uploadResult = ChatVoiceUploader.uploadVoiceAudio(
                     audioFile = recorded.file,
@@ -584,10 +855,12 @@ class ChatRoomViewModel(
                 )
                 val audioPayload = uploadResult.getOrElse { err ->
                     if (err is CancellationException) throw err
-                    _isSending.value = false
                     _voiceUploadState.value = VoiceUploadState.Error(
-                        message = err.localizedMessage?.takeIf { it.isNotBlank() }
-                            ?: "Could not prepare voice message",
+                        message = MessagingErrorFormatter.formatFriendlyError(
+                            error = err,
+                            fallback = "Could not prepare voice message.",
+                            isSendAction = true
+                        ),
                         file = recorded.file,
                         durationSec = recorded.durationSec
                     )
@@ -603,22 +876,24 @@ class ChatRoomViewModel(
                 ).onSuccess {
                     runCatching { recorded.file.delete() }
                     if (pendingVoiceFile == recorded.file) pendingVoiceFile = null
-                    _isSending.value = false
                     _voiceUploadState.value = VoiceUploadState.Idle
                     _replyingTo.value = null
                     onSuccess()
                 }.onFailure { err ->
-                    _isSending.value = false
                     _voiceUploadState.value = VoiceUploadState.Error(
-                        message = err.localizedMessage?.takeIf { it.isNotBlank() }
-                            ?: "Failed to send voice message",
+                        message = MessagingErrorFormatter.formatFriendlyError(
+                            error = err,
+                            fallback = "Failed to send voice message.",
+                            isSendAction = true
+                        ),
                         file = recorded.file,
                         durationSec = recorded.durationSec
                     )
                 }
             } catch (_: CancellationException) {
-                _isSending.value = false
                 _voiceUploadState.value = VoiceUploadState.Idle
+            } finally {
+                endSend()
             }
         }
     }
@@ -644,7 +919,6 @@ class ChatRoomViewModel(
         runCatching { errFile?.delete() }
         runCatching { pendingVoiceFile?.delete() }
         pendingVoiceFile = null
-        _isSending.value = false
         _voiceUploadState.value = VoiceUploadState.Idle
     }
 
@@ -685,16 +959,23 @@ class ChatRoomViewModel(
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
-            _isSending.value = true
-            repository.forwardMessage(targetConversation, senderProfile, original)
-                .onSuccess {
-                    _isSending.value = false
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isSending.value = false
-                    _errorBanner.value = err.localizedMessage ?: "Failed to forward message"
-                }
+            beginSend()
+            try {
+                repository.forwardMessage(targetConversation, senderProfile, original)
+                    .onSuccess {
+                        _errorBanner.value = null
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _errorBanner.value = MessagingErrorFormatter.formatFriendlyError(
+                            error = err,
+                            fallback = "Failed to forward message.",
+                            isSendAction = true
+                        )
+                    }
+            } finally {
+                endSend()
+            }
         }
     }
 

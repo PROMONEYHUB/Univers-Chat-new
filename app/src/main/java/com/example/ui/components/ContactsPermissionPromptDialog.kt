@@ -33,7 +33,7 @@ fun ContactsPermissionPromptDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Allow Univers Chat to access your phone contacts to see who is already using the app.",
+                    text = "Allow Bubble Chat to access your phone contacts to see who is already using the app.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

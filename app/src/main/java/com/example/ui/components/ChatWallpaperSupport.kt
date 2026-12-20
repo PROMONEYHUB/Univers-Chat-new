@@ -12,11 +12,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalGlassTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,7 +35,7 @@ enum class ChatWallpaperPreset(
     DEFAULT(
         id = "default",
         label = "Default",
-        darkColors = listOf(0xFF0D1017, 0xFF111622),
+        darkColors = listOf(0xFF0A1220, 0xFF0D1727, 0xFF09101C),
         lightColors = listOf(0xFFF6F7FB, 0xFFECEFF6)
     ),
     MIDNIGHT_AURORA(
@@ -165,7 +167,12 @@ fun CustomChatWallpaperBackground(
                 modifier = modifier
                     .fillMaxSize()
                     .background(Brush.verticalGradient(colors))
-            )
+            ) {
+                TelegramDoodlePattern(
+                    color = if (tokens.isDark) Color.White.copy(alpha = 0.055f) else Color(0xFF1F3B63).copy(alpha = 0.065f),
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
         wallpaperValue.startsWith(ChatWallpaperPreset.FILE_PREFIX) -> {
             val filePath = remember(wallpaperValue) {
@@ -207,3 +214,97 @@ fun CustomChatWallpaperBackground(
         }
     }
 }
+
+/**
+ * Lightweight tiled vector doodle overlay evoking Telegram's signature chat wallpaper.
+ * Drawn once per layout pass with crisp low-alpha strokes and zero bitmap allocation.
+ */
+@Composable
+fun TelegramDoodlePattern(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.foundation.layout.Spacer(
+        modifier = modifier.drawWithCache {
+            val tile = 148.dp.toPx()
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 1.35.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+            val cols = (size.width / tile).toInt() + 2
+            val rows = (size.height / tile).toInt() + 2
+            val batchedPath = androidx.compose.ui.graphics.Path()
+            val dotCenters = ArrayList<androidx.compose.ui.geometry.Offset>(cols * rows)
+            val rCorner = 6f
+
+            for (row in 0 until rows) {
+                for (col in 0 until cols) {
+                    val ox = col * tile + if (row % 2 == 1) tile * 0.45f else 0f
+                    val oy = row * tile
+
+                    // Paper plane motif
+                    val px = ox + tile * 0.18f
+                    val py = oy + tile * 0.22f
+                    batchedPath.moveTo(px - 10f, py + 2f)
+                    batchedPath.lineTo(px + 12f, py - 8f)
+                    batchedPath.lineTo(px + 4f, py + 12f)
+                    batchedPath.lineTo(px, py + 4f)
+                    batchedPath.close()
+
+                    // Soft chat bubble motif
+                    val bx = ox + tile * 0.68f
+                    val by = oy + tile * 0.18f
+                    batchedPath.addRoundRect(
+                        androidx.compose.ui.geometry.RoundRect(
+                            left = bx - 12f,
+                            top = by - 9f,
+                            right = bx + 12f,
+                            bottom = by + 7f,
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(rCorner, rCorner)
+                        )
+                    )
+
+                    // Four-point sparkle motif
+                    val sx = ox + tile * 0.46f
+                    val sy = oy + tile * 0.56f
+                    batchedPath.moveTo(sx, sy - 9f)
+                    batchedPath.quadraticTo(sx + 2f, sy - 2f, sx + 9f, sy)
+                    batchedPath.quadraticTo(sx + 2f, sy + 2f, sx, sy + 9f)
+                    batchedPath.quadraticTo(sx - 2f, sy + 2f, sx - 9f, sy)
+                    batchedPath.quadraticTo(sx - 2f, sy - 2f, sx, sy - 9f)
+                    batchedPath.close()
+
+                    // Crescent ring motif
+                    val rx = ox + tile * 0.16f
+                    val ry = oy + tile * 0.78f
+                    batchedPath.addOval(
+                        androidx.compose.ui.geometry.Rect(
+                            left = rx - 7f,
+                            top = ry - 7f,
+                            right = rx + 7f,
+                            bottom = ry + 7f
+                        )
+                    )
+
+                    // Wave curve motif
+                    val wx = ox + tile * 0.62f
+                    val wy = oy + tile * 0.84f
+                    batchedPath.moveTo(wx - 10f, wy)
+                    batchedPath.quadraticTo(wx - 4f, wy - 7f, wx, wy)
+                    batchedPath.quadraticTo(wx + 4f, wy + 7f, wx + 10f, wy)
+
+                    dotCenters.add(androidx.compose.ui.geometry.Offset(ox + tile * 0.84f, oy + tile * 0.74f))
+                }
+            }
+
+            onDrawBehind {
+                drawPath(batchedPath, color, style = stroke)
+                for (i in 0 until dotCenters.size) {
+                    drawCircle(color = color, radius = 2.1f, center = dotCenters[i])
+                }
+            }
+        }
+    )
+}
+

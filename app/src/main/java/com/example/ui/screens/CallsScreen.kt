@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,11 +50,13 @@ import com.example.data.model.CallSession
 import com.example.data.model.CallTarget
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.Motion
+import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.rememberMotionHaptics
 import com.example.ui.components.useReduceMotion
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.TelegramDarkBar
 
 /**
  * Top-level Calls tab displaying recent voice and video call history.
@@ -82,9 +86,9 @@ fun CallsScreen(
             .distinctBy { it.id }
     }
 
-    val topBarBg = if (tokens.isDark) Color(0xFF0D1017) else Color(0xFFFFFFFF)
+    val topBarBg = if (tokens.isDark) TelegramDarkBar else Color(0xFFFFFFFF)
     val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
-    val incomingColor = Color(0xFF34C759)
+    val incomingColor = tokens.successGreen
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -176,13 +180,20 @@ fun CallsScreen(
                 }
             }
         } else {
+            val cardShape = RoundedCornerShape(20.dp)
+            val baseCardBg = if (tokens.isDark) Color(0xFF152540) else Color(0xFFFFFFFF)
+            val missedCardBg = if (tokens.isDark) Color(0xFF281B31) else Color(0xFFFFF1F2)
+            val baseBorder = if (tokens.isDark) Color(0xFFA9C8F5).copy(alpha = 0.12f) else Color(0xFF0F172A).copy(alpha = 0.055f)
+            val missedBorder = tokens.errorRed.copy(alpha = if (tokens.isDark) 0.42f else 0.24f)
+            val actionPillBg = if (tokens.isDark) activeAccent.copy(alpha = 0.16f) else activeAccent.copy(alpha = 0.10f)
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .testTag("calls_list"),
                 contentPadding = PaddingValues(
-                    top = 8.dp,
+                    top = 10.dp,
                     bottom = if (hasFloatingBottomBar) 114.dp else 28.dp
                 )
             ) {
@@ -208,7 +219,7 @@ fun CallsScreen(
                     }
                     val directionTint = when {
                         isMissed -> tokens.errorRed
-                        isOutgoing -> tokens.accentBlue
+                        isOutgoing -> activeAccent
                         else -> incomingColor
                     }
                     val statusLabel = when {
@@ -225,25 +236,37 @@ fun CallsScreen(
                         conversationId = session.conversationId.orEmpty()
                     )
 
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .animateItem(
                                 fadeInSpec = Motion.fadeTween(),
-                                placementSpec = if (reduceMotion) null else Motion.cardSpring(),
+                                placementSpec = if (reduceMotion) null else tween(
+                                    durationMillis = 150,
+                                    easing = UniversMotion.FluidOutEasing
+                                ),
                                 fadeOutSpec = Motion.fadeTween()
+                            )
+                            .padding(horizontal = 12.dp, vertical = 3.5.dp)
+                            .clip(cardShape)
+                            .background(if (isMissed) missedCardBg else baseCardBg)
+                            .border(
+                                width = 0.75.dp,
+                                color = if (isMissed) missedBorder else baseBorder,
+                                shape = cardShape
                             )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             UserAvatar(
                                 name = peerName,
                                 photoUrl = peerPhoto,
-                                size = 48.dp
+                                size = 48.dp,
+                                showGlassRing = true
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -255,7 +278,7 @@ fun CallsScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = directionIcon,
@@ -267,7 +290,7 @@ fun CallsScreen(
                                     Text(
                                         text = "$statusLabel ${if (isVideoCall) "video" else "voice"} · $timeLabel",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (isMissed) tokens.errorRed.copy(alpha = 0.85f) else tokens.textSecondary,
+                                        color = if (isMissed) tokens.errorRed.copy(alpha = 0.88f) else tokens.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -278,39 +301,46 @@ fun CallsScreen(
                                     haptics.tick()
                                     onCallBack(target, false)
                                 },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("call_row_voice_${session.id}")
+                                modifier = Modifier.testTag("call_row_voice_${session.id}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Call,
-                                    contentDescription = "Voice call $peerName",
-                                    tint = activeAccent,
-                                    modifier = Modifier.size(21.dp)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(actionPillBg)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Call,
+                                        contentDescription = "Voice call $peerName",
+                                        tint = activeAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = {
                                     haptics.tick()
                                     onCallBack(target, true)
                                 },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("call_row_video_${session.id}")
+                                modifier = Modifier.testTag("call_row_video_${session.id}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Videocam,
-                                    contentDescription = "Video call $peerName",
-                                    tint = activeAccent,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(actionPillBg)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Videocam,
+                                        contentDescription = "Video call $peerName",
+                                        tint = activeAccent,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                             }
                         }
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = tokens.borderMid.copy(alpha = 0.65f),
-                            modifier = Modifier.padding(start = 76.dp)
-                        )
                     }
                 }
             }

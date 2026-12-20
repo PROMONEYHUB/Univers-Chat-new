@@ -140,7 +140,8 @@ object NotificationPreviewResolver {
         context: Context,
         db: FirebaseFirestore,
         currentUserId: String,
-        conversationId: String
+        conversationId: String,
+        peerPublicKeyB64: String? = null
     ): String? {
         if (conversationId.isBlank() || currentUserId.isBlank()) return null
         if (isConversationHidden(context, conversationId)) return null
@@ -153,7 +154,8 @@ object NotificationPreviewResolver {
                 db = db,
                 currentUserId = currentUserId,
                 conversationId = conversationId,
-                messageId = null
+                messageId = null,
+                peerPublicKeyB64 = peerPublicKeyB64
             )
         }?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_PREVIEW_CHARS)
     }
@@ -163,7 +165,8 @@ object NotificationPreviewResolver {
         db: FirebaseFirestore,
         currentUserId: String,
         conversationId: String,
-        messageId: String?
+        messageId: String?,
+        peerPublicKeyB64: String? = null
     ): String? {
         return runCatching {
             val messagesRef = db.collection("chats")
@@ -193,6 +196,14 @@ object NotificationPreviewResolver {
             val ephemeralPub = doc.getString("ephemeralPublicKey")
             val senderIdentityKey = doc.getString("senderIdentityKey")
 
+            // When currentUserId sent this message, peerPublicKeyB64 MUST be the recipient's key
+            // (never our own senderIdentityKey), otherwise ECDH derives the wrong shared secret.
+            val resolvedPeerKey = if (senderId == currentUserId) {
+                peerPublicKeyB64?.takeIf { it.isNotBlank() }
+            } else {
+                senderIdentityKey?.takeIf { it.isNotBlank() } ?: peerPublicKeyB64?.takeIf { it.isNotBlank() }
+            }
+
             SignalProtocolEngine.decryptMessage(
                 context = context.applicationContext,
                 conversationId = conversationId,
@@ -202,7 +213,7 @@ object NotificationPreviewResolver {
                 ivBase64 = iv,
                 ephemeralPublicKeyB64 = ephemeralPub,
                 senderIdentityKeyB64 = senderIdentityKey,
-                peerPublicKeyB64 = senderIdentityKey
+                peerPublicKeyB64 = resolvedPeerKey
             )
         }.onFailure { err ->
             Log.w(TAG, "Local notification decrypt skipped for conv=$conversationId: ${err.message}")

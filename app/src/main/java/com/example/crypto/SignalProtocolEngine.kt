@@ -44,6 +44,7 @@ object SignalProtocolEngine {
     private const val GCM_IV_LEN = 12
     private val secureRandom = SecureRandom()
     private val decryptedPlaintextCache = LruCache<String, String>(1024)
+    private val failedDecryptionCache = LruCache<String, Boolean>(512)
 
     fun decryptMessageFast(
         context: Context,
@@ -133,8 +134,10 @@ object SignalProtocolEngine {
     ): String? {
         if (ivBase64.isNullOrBlank() || ephemeralPublicKeyB64.isNullOrBlank()) return null
 
-        val cacheKey = "$conversationId|$currentUserId|$senderId|$ivBase64|${ephemeralPublicKeyB64.hashCode()}|${ciphertextBase64.length}:${ciphertextBase64.hashCode()}"
+        val peerKeyHash = peerPublicKeyB64.orEmpty().hashCode()
+        val cacheKey = "$conversationId|$currentUserId|$senderId|$ivBase64|${ephemeralPublicKeyB64.hashCode()}|$peerKeyHash|${ciphertextBase64.length}:${ciphertextBase64.hashCode()}"
         decryptedPlaintextCache.get(cacheKey)?.let { return it }
+        if (failedDecryptionCache.get(cacheKey) == true) return null
 
         val myKeyPair = E2eeKeyManager.getOrCreateIdentityKeyPair(context, currentUserId)
         val ephemeralPubKey = E2eeKeyManager.decodePublicKey(ephemeralPublicKeyB64) ?: return null
@@ -188,8 +191,13 @@ object SignalProtocolEngine {
             val plaintextBytes = cipher.doFinal(ciphertext)
             String(plaintextBytes, Charsets.UTF_8).also { plaintext ->
                 decryptedPlaintextCache.put(cacheKey, plaintext)
+                failedDecryptionCache.remove(cacheKey)
             }
-        }.getOrNull()
+        }.getOrNull().also { result ->
+            if (result == null) {
+                failedDecryptionCache.put(cacheKey, true)
+            }
+        }
     }
 
     private fun computeEcdh(privateKey: PrivateKey, publicKey: PublicKey): ByteArray {

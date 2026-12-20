@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SentimentSatisfiedAlt
 import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -386,6 +387,7 @@ fun IosMessageComposerBar(
     onStartVoiceRecord: () -> Unit = {},
     onCancelVoiceRecord: () -> Unit = {},
     onSendVoiceRecord: () -> Unit = {},
+    onOpenStickers: (() -> Unit)? = null,
     enterKeySends: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -416,7 +418,7 @@ fun IosMessageComposerBar(
     }
 
     val tokens = LocalGlassTokens.current
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = com.example.ui.components.useReduceMotion()
     val scope = rememberCoroutineScope()
     val circleButtonColor = Color.White.copy(alpha = if (tokens.isDark) 0.10f else 0.35f)
     val inputTextColor = tokens.textPrimary
@@ -548,7 +550,11 @@ fun IosMessageComposerBar(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(sendActiveColor)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
+                                        )
+                                    )
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
@@ -597,7 +603,7 @@ fun IosMessageComposerBar(
                                 .heightIn(min = 40.dp, max = 120.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    if (tokens.isDark) Color(0xFF1A202D) else Color(0xFFF1F5F9)
+                                    if (tokens.isDark) Color(0xFF17253E) else Color(0xFFEDF2F8)
                                 )
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
                             contentAlignment = Alignment.CenterStart
@@ -649,7 +655,26 @@ fun IosMessageComposerBar(
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(6.dp))
+                        if (onOpenStickers != null) {
+                            Spacer(modifier = Modifier.width(2.dp))
+                            IconButton(
+                                onClick = {
+                                    haptics.lightTap()
+                                    onOpenStickers()
+                                },
+                                enabled = canInteract && !isSending,
+                                modifier = Modifier.testTag("open_sticker_gif_picker_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SentimentSatisfiedAlt,
+                                    contentDescription = "Stickers and GIFs",
+                                    tint = if (tokens.isDark) tokens.accentCyan else tokens.textSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
 
                         // Morphing Mic / Send Action Button with 150ms rotate-and-fade swap
                         AnimatedContent(
@@ -677,7 +702,11 @@ fun IosMessageComposerBar(
                                         .bouncyPressScale(0.88f)
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .background(sendActiveColor)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
+                                            )
+                                        )
                                         .clickable(enabled = canSendText && !isSending) {
                                             if (!reduceMotion) {
                                                 scope.launch {
@@ -756,12 +785,21 @@ fun JumpToLatestButton(
 ) {
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
+    val reduceMotion = com.example.ui.components.useReduceMotion()
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(180, easing = UniversMotion.FluidOutEasing)) +
-            scaleIn(initialScale = 0.72f, animationSpec = Motion.bouncySpring()),
-        exit = fadeOut(tween(130)) +
-            scaleOut(targetScale = 0.76f, animationSpec = tween(130)),
+        enter = if (reduceMotion) {
+            fadeIn(Motion.fadeTween())
+        } else {
+            fadeIn(tween(150, easing = UniversMotion.FluidOutEasing)) +
+                scaleIn(initialScale = 0.72f, animationSpec = Motion.Pop)
+        },
+        exit = if (reduceMotion) {
+            fadeOut(Motion.fadeTween())
+        } else {
+            fadeOut(tween(130)) +
+                scaleOut(targetScale = 0.76f, animationSpec = tween(130))
+        },
         modifier = modifier
     ) {
         GlassSurface(
@@ -862,14 +900,15 @@ fun DayDividerPill(label: String) {
     ) {
         Surface(
             shape = CircleShape,
-            color = if (tokens.isDark) Color(0xFF161B25) else Color(0xFFE8EEF7),
-            modifier = Modifier.border(0.5.dp, tokens.borderMid, CircleShape)
+            color = if (tokens.isDark) Color(0xCC111A27) else Color(0xD9FFFFFF),
+            shadowElevation = if (tokens.isDark) 2.dp else 3.dp,
+            modifier = Modifier.border(0.6.dp, tokens.borderMid, CircleShape)
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = tokens.textSecondary,
+                color = if (tokens.isDark) Color.White.copy(alpha = 0.86f) else Color(0xFF334155),
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
@@ -959,12 +998,19 @@ fun TypingIndicatorBubble(
         typerNames.size == 2 -> "${typerNames[0]} and ${typerNames[1]} are typing..."
         else -> "${typerNames[0]}, ${typerNames[1]} +${typerNames.size - 2} typing..."
     }
-    val bubbleShape = RoundedCornerShape(24.dp)
+    val bubbleShape = com.example.ui.components.rememberTelegramBubbleShape(
+        isOwnMessage = false,
+        isFirstInCluster = true,
+        isLastInCluster = true,
+        outerCorner = 19.dp,
+        innerCorner = 7.dp,
+        tailWidth = 6.dp
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .graphicsLayer {
                 alpha = enterAlpha.value
                 val s = enterScale.value
@@ -981,22 +1027,23 @@ fun TypingIndicatorBubble(
         UserAvatar(
             name = typerNames.firstOrNull().orEmpty().ifBlank { "Member" },
             photoUrl = typerPhotoUrl,
-            size = 44.dp
+            size = 32.dp
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Surface(
             shape = bubbleShape,
-            color = if (tokens.isDark) Color(0xFF171C26) else Color.White,
+            color = if (tokens.isDark) Color(0xFF182232) else Color.White,
+            shadowElevation = if (tokens.isDark) 1.dp else 2.dp,
             modifier = Modifier.border(0.6.dp, tokens.borderMid, bubbleShape)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                modifier = Modifier.padding(start = 19.dp, end = 14.dp, top = 11.dp, bottom = 11.dp)
             ) {
                 TypingWaveDots(
                     dotColor = tokens.accentCyan,
-                    dotSize = 8.dp
+                    dotSize = 7.5.dp
                 )
                 if (isGroup && typerNames.isNotEmpty()) {
                     Text(

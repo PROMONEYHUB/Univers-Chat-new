@@ -273,7 +273,7 @@ fun UniversDrawerContent(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Univers Chat",
+                    text = "Bubble Chat",
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.textSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)

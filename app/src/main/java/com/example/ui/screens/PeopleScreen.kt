@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +57,7 @@ import com.example.ui.components.UniversPeopleSkeletonLoading
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.TelegramDarkBar
 
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -86,7 +89,7 @@ fun PeopleScreen(
     localContactNamesByHash: Map<String, String> = emptyMap(),
     onRequestContactsSync: () -> Unit = {},
     onLookupPhone: (String, (UserProfile?, String?) -> Unit) -> Unit = { _, cb ->
-        cb(null, "This number is not on Univers Chat yet")
+        cb(null, "This number is not on Bubble Chat yet")
     },
     showBackButton: Boolean = false,
     onBack: () -> Unit = {},
@@ -136,7 +139,7 @@ fun PeopleScreen(
                     phoneLookupError = null
                     onMessagePerson(found)
                 } else {
-                    phoneLookupError = errorMsg ?: "This number is not on Univers Chat yet"
+                    phoneLookupError = errorMsg ?: "This number is not on Bubble Chat yet"
                 }
             }
         }
@@ -147,7 +150,7 @@ fun PeopleScreen(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            val topBarBg = if (tokens.isDark) Color(0xFF0D1017) else Color(0xFFFFFFFF)
+            val topBarBg = if (tokens.isDark) TelegramDarkBar else Color(0xFFFFFFFF)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -469,7 +472,7 @@ private fun SyncContactsInlineRow(
                     color = tokens.textPrimary
                 )
                 Text(
-                    text = "See who you know on Univers Chat",
+                    text = "See who you know on Bubble Chat",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )
@@ -528,7 +531,7 @@ private fun PrivateContactsEmptyState(
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = if (hasContactsPermission) "No contacts on Univers Chat yet" else "Find your contacts",
+                text = if (hasContactsPermission) "No contacts on Bubble Chat yet" else "Find your contacts",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = tokens.textPrimary,
@@ -614,9 +617,24 @@ private fun ContactListRow(
         }
     }
 
-    Column(
+    val cardShape = RoundedCornerShape(20.dp)
+    val cardBg = if (tokens.isDark) Color(0xFF152540) else Color(0xFFFFFFFF)
+    val cardBorderColor = when {
+        isOnline -> tokens.successGreen.copy(alpha = if (tokens.isDark) 0.40f else 0.28f)
+        tokens.isDark -> Color(0xFFA9C8F5).copy(alpha = 0.12f)
+        else -> Color(0xFF0F172A).copy(alpha = 0.055f)
+    }
+    val secondaryCircleBg = if (tokens.isDark) Color(0xFF1E3256) else Color(0xFFEEF2F8)
+    val messageAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
+    val messageCircleBg = messageAccent.copy(alpha = if (tokens.isDark) 0.18f else 0.11f)
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 3.5.dp)
+            .clip(cardShape)
+            .background(cardBg)
+            .border(width = 0.75.dp, color = cardBorderColor, shape = cardShape)
             .clickable {
                 haptics.lightTap()
                 onRowClick()
@@ -626,17 +644,17 @@ private fun ContactListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(
                 name = profileDisplayName,
                 photoUrl = profile.photoUrl,
-                size = 46.dp,
+                size = 48.dp,
                 showPresence = true,
                 isOnline = isOnline,
                 showStoryRing = false,
-                showGlassRing = false
+                showGlassRing = true
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -650,14 +668,11 @@ private fun ContactListRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitleLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isOnline) {
-                        if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
-                    } else {
-                        tokens.textSecondary
-                    },
+                    color = if (isOnline) messageAccent else tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -674,12 +689,20 @@ private fun ContactListRow(
                     },
                     modifier = Modifier.testTag("voice_call_person_$profileUserId")
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Call,
-                        contentDescription = "Voice call $profileDisplayName",
-                        tint = tokens.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(secondaryCircleBg)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Call,
+                            contentDescription = "Voice call $profileDisplayName",
+                            tint = tokens.textSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 }
 
                 IconButton(
@@ -689,12 +712,20 @@ private fun ContactListRow(
                     },
                     modifier = Modifier.testTag("video_call_person_$profileUserId")
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Videocam,
-                        contentDescription = "Video call $profileDisplayName",
-                        tint = tokens.textSecondary,
-                        modifier = Modifier.size(21.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(secondaryCircleBg)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Videocam,
+                            contentDescription = "Video call $profileDisplayName",
+                            tint = tokens.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 IconButton(
@@ -704,21 +735,22 @@ private fun ContactListRow(
                     },
                     modifier = Modifier.testTag("message_person_$profileUserId")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.Chat,
-                        contentDescription = "Message $profileDisplayName",
-                        tint = tokens.accentCyan,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(messageCircleBg)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Chat,
+                            contentDescription = "Message $profileDisplayName",
+                            tint = messageAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
-        }
-        if (showDivider) {
-            HorizontalDivider(
-                thickness = 0.55.dp,
-                color = tokens.borderMid.copy(alpha = 0.7f),
-                modifier = Modifier.padding(start = 74.dp, end = 16.dp)
-            )
         }
     }
 }

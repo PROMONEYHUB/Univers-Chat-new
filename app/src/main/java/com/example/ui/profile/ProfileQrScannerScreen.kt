@@ -157,7 +157,7 @@ fun ProfileQrScannerScreen(
                         color = Color.White
                     )
                     Text(
-                        text = "Allow camera access to scan another user's Univers Chat QR code.",
+                        text = "Allow camera access to scan another user's Bubble Chat QR code.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center
@@ -191,7 +191,7 @@ fun ProfileQrScannerScreen(
                         if (raw == lastHandledRaw || isResolving) return@CameraQrPreviewBox
                         val parsedHandle = ProfileQrUtils.parseHandleFromUriOrQr(raw)
                         if (parsedHandle == null) {
-                            statusError = "Not a valid Univers Chat profile QR code"
+                            statusError = "Not a valid Bubble Chat profile QR code"
                             lastHandledRaw = raw
                             return@CameraQrPreviewBox
                         }
@@ -276,7 +276,7 @@ fun ProfileQrScannerScreen(
                             color = Color.Black.copy(alpha = 0.65f)
                         ) {
                             Text(
-                                text = "Point camera at a Univers Chat QR code",
+                                text = "Point camera at a Bubble Chat QR code",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)

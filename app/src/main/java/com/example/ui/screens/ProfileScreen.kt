@@ -212,7 +212,7 @@ fun ProfileScreen(
     modifier: Modifier = Modifier
 ) {
     var activeSubscreen by rememberSaveable { mutableStateOf(SettingsSubscreen.MAIN) }
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = com.example.ui.components.useReduceMotion()
     val mainScrollState = rememberScrollState()
 
     val isTiltScreenOpen = activeSubscreen == SettingsSubscreen.TILT_PROTECTION
@@ -227,23 +227,27 @@ fun ProfileScreen(
         targetState = activeSubscreen,
         transitionSpec = {
             if (reduceMotion) {
-                fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                fadeIn(tween(110)) togetherWith fadeOut(tween(100))
             } else {
                 val forward = targetState.depth >= initialState.depth
-                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(
-                    durationMillis = if (forward) 290 else 260,
-                    easing = UniversMotion.FluidOutEasing
-                )
                 if (forward) {
-                    (slideInHorizontally(initialOffsetX = { it }, animationSpec = slideSpec) +
-                        fadeIn(tween(180, easing = UniversMotion.FluidOutEasing))) togetherWith
-                        (slideOutHorizontally(targetOffsetX = { -(it * 0.28f).toInt() }, animationSpec = slideSpec) +
-                            fadeOut(tween(220, easing = UniversMotion.FluidOutEasing)))
+                    (slideInHorizontally(
+                        initialOffsetX = { it },
+                        animationSpec = tween(190, easing = UniversMotion.FluidOutEasing)
+                    ) + fadeIn(tween(130, easing = UniversMotion.FluidOutEasing))) togetherWith
+                        (slideOutHorizontally(
+                            targetOffsetX = { -(it * 0.22f).toInt() },
+                            animationSpec = tween(190, easing = UniversMotion.FluidOutEasing)
+                        ) + fadeOut(tween(150, easing = UniversMotion.FluidOutEasing)))
                 } else {
-                    (slideInHorizontally(initialOffsetX = { -(it * 0.28f).toInt() }, animationSpec = slideSpec) +
-                        fadeIn(tween(200, easing = UniversMotion.FluidOutEasing))) togetherWith
-                        (slideOutHorizontally(targetOffsetX = { it }, animationSpec = slideSpec) +
-                            fadeOut(tween(220, easing = UniversMotion.FluidOutEasing)))
+                    (slideInHorizontally(
+                        initialOffsetX = { -(it * 0.22f).toInt() },
+                        animationSpec = tween(180, easing = UniversMotion.FluidOutEasing)
+                    ) + fadeIn(tween(130, easing = UniversMotion.FluidOutEasing))) togetherWith
+                        (slideOutHorizontally(
+                            targetOffsetX = { it },
+                            animationSpec = tween(180, easing = UniversMotion.FluidOutEasing)
+                        ) + fadeOut(tween(140, easing = UniversMotion.FluidOutEasing)))
                 }
             }
         },
@@ -508,7 +512,7 @@ private fun SettingsMainContent(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            val topBarBg = if (tokens.isDark) Color(0xFF0D1017) else Color(0xFFFFFFFF)
+            val topBarBg = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else Color(0xFFFFFFFF)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -602,10 +606,10 @@ private fun SettingsMainContent(
                     haptics.lightTap()
                     onOpenEditProfile()
                 },
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 12.dp)
                     .testTag("settings_profile_card")
             ) {
                 Row(
@@ -686,7 +690,7 @@ private fun SettingsMainContent(
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 12.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -936,7 +940,7 @@ private fun SettingsMainContent(
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Visibility,
                         title = "Online status",
-                        subtitle = "Show when you are active on Univers Chat",
+                        subtitle = "Show when you are active on Bubble Chat",
                         checked = isOnline,
                         onCheckedChange = { newVal ->
                             isOnline = newVal
@@ -1039,7 +1043,7 @@ private fun SettingsMainContent(
                         subtitle = if (appLockEnabled) {
                             "Require fingerprint, face, or screen lock to open"
                         } else {
-                            "Lock Univers Chat when you leave the app"
+                            "Lock Bubble Chat when you leave the app"
                         },
                         checked = appLockEnabled,
                         onCheckedChange = { wantEnabled ->
@@ -1076,7 +1080,7 @@ private fun SettingsMainContent(
                         SettingsNavigationRow(
                             icon = Icons.Outlined.Timer,
                             title = "Auto-lock timer",
-                            subtitle = "Relock after leaving Univers Chat",
+                            subtitle = "Relock after leaving Bubble Chat",
                             trailingValue = appLockTimeout.label,
                             onClick = {
                                 haptics.lightTap()
@@ -1154,7 +1158,7 @@ private fun SettingsMainContent(
                 contentPadding = PaddingValues(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(
@@ -1165,7 +1169,7 @@ private fun SettingsMainContent(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Phone numbers are anonymized with SHA-256 hashes on-device. Univers Chat never shares your phone number or lists your profile to strangers.",
+                        text = "Phone numbers are anonymized with SHA-256 hashes on-device. Bubble Chat never shares your phone number or lists your profile to strangers.",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
@@ -1180,7 +1184,7 @@ private fun SettingsMainContent(
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 12.dp)
             ) {
                 val formattedCache = when {
                     isClearingCache -> "Clearing…"
@@ -1216,7 +1220,7 @@ private fun SettingsMainContent(
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 12.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingsNavigationRow(
@@ -1290,7 +1294,7 @@ private fun SettingsMainContent(
             Spacer(modifier = Modifier.height(18.dp))
 
             Text(
-                text = "Univers Chat v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                text = "Bubble Chat v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                 style = MaterialTheme.typography.labelSmall,
                 color = tokens.textSecondary.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,

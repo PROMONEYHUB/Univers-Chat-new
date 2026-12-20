@@ -277,7 +277,7 @@ fun Modifier.iosPressEffect(
     enabled: Boolean = true
 ): Modifier = composed {
     if (!enabled) return@composed this
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = useReduceMotion()
     var isPressed by remember { mutableStateOf(false) }
 
     val scaleState = animateFloatAsState(
@@ -456,7 +456,7 @@ fun Modifier.cinematicBreathing(
     maxScale: Float = 1.03f,
     durationMs: Int = 2600
 ): Modifier = composed {
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = useReduceMotion()
     if (!enabled || reduceMotion) return@composed this
     val transition = rememberInfiniteTransition(label = "cinematic_breathing")
     val scale = transition.animateFloat(
@@ -492,13 +492,13 @@ fun Modifier.sharedChatAvatar(conversationId: String): Modifier = composed {
     if (conversationId.isBlank()) return@composed this
     val sharedScope = LocalSharedTransitionScope.current
     val animScope = LocalNavAnimatedVisibilityScope.current
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = useReduceMotion()
     if (!reduceMotion && sharedScope != null && animScope != null) {
         with(sharedScope) {
             this@composed.sharedElement(
                 state = rememberSharedContentState(key = "conv_avatar_$conversationId"),
                 animatedVisibilityScope = animScope,
-                boundsTransform = { _, _ -> tween(durationMillis = 220, easing = Motion.FluidOutEasing) }
+                boundsTransform = { _, _ -> spring(dampingRatio = 0.92f, stiffness = 380f) }
             )
         }
     } else {
@@ -514,13 +514,13 @@ fun Modifier.sharedChatTitle(conversationId: String): Modifier = composed {
     if (conversationId.isBlank()) return@composed this
     val sharedScope = LocalSharedTransitionScope.current
     val animScope = LocalNavAnimatedVisibilityScope.current
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = useReduceMotion()
     if (!reduceMotion && sharedScope != null && animScope != null) {
         with(sharedScope) {
             this@composed.sharedBounds(
                 sharedContentState = rememberSharedContentState(key = "conv_title_$conversationId"),
                 animatedVisibilityScope = animScope,
-                boundsTransform = { _, _ -> tween(durationMillis = 220, easing = Motion.FluidOutEasing) }
+                boundsTransform = { _, _ -> spring(dampingRatio = 0.92f, stiffness = 380f) }
             )
         }
     } else {

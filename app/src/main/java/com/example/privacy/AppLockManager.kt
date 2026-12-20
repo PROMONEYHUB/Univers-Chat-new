@@ -98,7 +98,7 @@ fun AppLockOverlay(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Univers Chat is locked",
+                text = "Bubble Chat is locked",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = tokens.textPrimary,

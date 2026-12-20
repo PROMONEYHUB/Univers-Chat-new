@@ -104,6 +104,8 @@ import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.viewmodel.ChatFilter
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -147,6 +149,10 @@ fun ChatsScreen(
     globalShowMessagePreviews: Boolean = true,
     onToggleHideConversation: (Conversation, Boolean) -> Unit = { _, _ -> },
     onLockedFolderOpenChanged: (Boolean) -> Unit = {},
+    pendingOutboxCount: Int = 0,
+    isFlushingOutbox: Boolean = false,
+    isOutboxOnline: Boolean = true,
+    onFlushOutbox: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -280,25 +286,38 @@ fun ChatsScreen(
             if (cid in hiddenConversationIds && !isLockedFolderOpen) return@mapNotNull null
             if (!NotificationPreviewResolver.isEncryptedPlaceholder(conv.lastMessageText)) return@mapNotNull null
             val lastTs = (conv.lastMessageAt ?: conv.updatedAt ?: conv.createdAt)?.toMillisSafe() ?: 0L
-            if (previewFetchTimestamps[cid] == lastTs) return@mapNotNull null
-            cid to lastTs
+            val otherId = conv.otherParticipantId(currentUserId)
+            val peerKey = otherId?.let { peopleMap[it]?.e2eeIdentityKey }
+            val cacheStamp = lastTs xor peerKey.orEmpty().hashCode().toLong()
+            if (previewFetchTimestamps[cid] == cacheStamp) return@mapNotNull null
+            Triple(cid, cacheStamp, peerKey)
         }
         if (candidates.isEmpty()) return@LaunchedEffect
 
         val db = runCatching { FirebaseBootstrap.firestore(context) }.getOrNull() ?: return@LaunchedEffect
+        val results = kotlinx.coroutines.coroutineScope {
+            candidates.map { (cid, cacheStamp, peerKey) ->
+                this.async(kotlinx.coroutines.Dispatchers.IO) {
+                    val plaintext = NotificationPreviewResolver.decryptLatestMessagePreview(
+                        context = context,
+                        db = db,
+                        currentUserId = currentUserId,
+                        conversationId = cid,
+                        peerPublicKeyB64 = peerKey
+                    )
+                    Triple(cid, cacheStamp, plaintext)
+                }
+            }.awaitAll()
+        }
         val updatedPreviews = decryptedPreviews.toMutableMap()
         val updatedTimestamps = previewFetchTimestamps.toMutableMap()
-        for ((cid, lastTs) in candidates) {
-            val plaintext = NotificationPreviewResolver.decryptLatestMessagePreview(
-                context = context,
-                db = db,
-                currentUserId = currentUserId,
-                conversationId = cid
-            )
-            updatedTimestamps[cid] = lastTs
+        for ((cid, cacheStamp, plaintext) in results) {
             if (!plaintext.isNullOrBlank()) {
                 updatedPreviews[cid] = plaintext
-            } else {
+                updatedTimestamps[cid] = cacheStamp
+            } else if (peopleMap.isNotEmpty()) {
+                // Only cache failed attempt once peer keys are loaded so transient startup skips still retry
+                updatedTimestamps[cid] = cacheStamp
                 updatedPreviews.remove(cid)
             }
         }
@@ -383,7 +402,7 @@ fun ChatsScreen(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            val topBarBg = if (tokens.isDark) Color(0xFF0D1017) else Color(0xFFFFFFFF)
+            val topBarBg = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else Color(0xFFFFFFFF)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -463,7 +482,7 @@ fun ChatsScreen(
                                         showPresence = true,
                                         isOnline = currentUserProfile?.isOnline != false,
                                         showStoryRing = false,
-                                        showGlassRing = false
+                                        showGlassRing = true
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -495,19 +514,34 @@ fun ChatsScreen(
                                     )
                                 }
 
-                                Text(
-                                    text = when {
-                                        conversationsState is UiState.Loading -> "Updating conversations…"
-                                        onlineCount > 0 -> "$onlineCount online now"
-                                        unreadConvCount > 0 -> "$unreadConvCount unread"
-                                        else -> "Synced"
+                                val chatsReduceMotion = com.example.ui.components.useReduceMotion()
+                                val chatsSubtitleText = when {
+                                    conversationsState is UiState.Loading -> "Updating conversations…"
+                                    onlineCount > 0 -> "$onlineCount online now"
+                                    unreadConvCount > 0 -> "$unreadConvCount unread"
+                                    else -> "Synced"
+                                }
+                                AnimatedContent(
+                                    targetState = chatsSubtitleText,
+                                    transitionSpec = {
+                                        if (chatsReduceMotion) {
+                                            fadeIn(Motion.fadeTween()) togetherWith fadeOut(Motion.fadeTween())
+                                        } else {
+                                            (fadeIn(tween(150)) + androidx.compose.animation.slideInVertically(tween(180)) { it / 2 }) togetherWith
+                                                (fadeOut(tween(120)) + androidx.compose.animation.slideOutVertically(tween(150)) { -it / 2 })
+                                        }
                                     },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                    color = if (onlineCount > 0) tokens.successGreen else tokens.textSecondary,
-                                    fontWeight = if (onlineCount > 0) FontWeight.Medium else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                    label = "chats_header_subtitle_morph"
+                                ) { liveText ->
+                                    Text(
+                                        text = liveText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                        color = if (onlineCount > 0) tokens.successGreen else tokens.textSecondary,
+                                        fontWeight = if (onlineCount > 0) FontWeight.Medium else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
@@ -668,7 +702,8 @@ fun ChatsScreen(
             }
         },
         floatingActionButton = {
-            if (!isLockedFolderOpen) {
+            // Only show standalone FAB when FloatingTabBar isn't already displaying its circular compose button
+            if (!isLockedFolderOpen && !hasFloatingBottomBar) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = tokens.accentBlue,
@@ -887,6 +922,71 @@ fun ChatsScreen(
                                 bottom = if (hasFloatingBottomBar) 128.dp else 104.dp
                             )
                         ) {
+                            // App-wide offline outbox queue status card
+                            if (pendingOutboxCount > 0) {
+                                item(key = "pending_outbox_banner", contentType = "outbox_banner") {
+                                    val bannerShape = RoundedCornerShape(18.dp)
+                                    val bannerBg = if (tokens.isDark) Color(0xFF1B3054) else Color(0xFFEAF2FF)
+                                    val bannerBorder = tokens.accentCyan.copy(alpha = if (tokens.isDark) 0.42f else 0.28f)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                            .clip(bannerShape)
+                                            .background(bannerBg)
+                                            .border(0.75.dp, bannerBorder, bannerShape)
+                                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                                            .testTag("pending_outbox_banner")
+                                    ) {
+                                        if (isFlushingOutbox) {
+                                            CircularProgressIndicator(
+                                                color = tokens.accentCyan,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.History,
+                                                contentDescription = null,
+                                                tint = tokens.accentCyan,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = when {
+                                                isFlushingOutbox -> "Sending $pendingOutboxCount queued ${if (pendingOutboxCount == 1) "message" else "messages"}…"
+                                                isOutboxOnline -> "$pendingOutboxCount queued ${if (pendingOutboxCount == 1) "message" else "messages"} waiting to send"
+                                                else -> "$pendingOutboxCount queued · Will auto-send when online"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (isOutboxOnline && !isFlushingOutbox) {
+                                            TextButton(
+                                                onClick = {
+                                                    haptics.lightTap()
+                                                    onFlushOutbox()
+                                                },
+                                                modifier = Modifier.testTag("flush_outbox_button")
+                                            ) {
+                                                Text(
+                                                    text = "Send",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = tokens.accentCyan
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // Locked chats entry row when at least one chat is hidden
                             if (searchQuery.isBlank() && selectedFilter == ChatFilter.ALL && hiddenConversations.isNotEmpty()) {
                                 item(key = "locked_chats_entry_row", contentType = "locked_chats_entry") {
@@ -915,11 +1015,7 @@ fun ChatsScreen(
                                             }
                                         }
                                     )
-                                    HorizontalDivider(
-                                        thickness = 0.6.dp,
-                                        color = tokens.borderMid,
-                                        modifier = Modifier.padding(start = 76.dp)
-                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
                                 }
                             }
 
@@ -978,7 +1074,10 @@ fun ChatsScreen(
                                         modifier = Modifier.animateItem(
                                             fadeInSpec = Motion.fadeTween(),
                                             fadeOutSpec = Motion.fadeTween(),
-                                            placementSpec = Motion.cardSpring()
+                                            placementSpec = androidx.compose.animation.core.tween(
+                                                durationMillis = 150,
+                                                easing = com.example.ui.components.UniversMotion.FluidOutEasing
+                                            )
                                         )
                                     ) {
                                         SwipeToDeleteConversationItem(

@@ -86,7 +86,7 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalGlassTokens.current
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = useReduceMotion()
 
     val isInteractive = onClick != null || onLongClick != null
     val interactionSource = remember { MutableInteractionSource() }

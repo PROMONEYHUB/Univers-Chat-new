@@ -444,9 +444,9 @@ class MainMessagingViewModel(
                     _isSyncingContacts.value = false
                     if (showFeedback) {
                         _actionMessage.value = if (filteredIds.isEmpty()) {
-                            "Contacts synced — none of your contacts are on Univers Chat yet."
+                            "Contacts synced — none of your contacts are on Bubble Chat yet."
                         } else {
-                            "Found ${filteredIds.size} contact(s) on Univers Chat!"
+                            "Found ${filteredIds.size} contact(s) on Bubble Chat!"
                         }
                     }
                 }
@@ -560,7 +560,7 @@ class MainMessagingViewModel(
             repository.lookupUserByPhone(rawPhone)
                 .onSuccess { profile ->
                     if (profile == null || profile.userId.isNullOrBlank()) {
-                        onResult(null, "This number is not on Univers Chat yet")
+                        onResult(null, "This number is not on Bubble Chat yet")
                     } else if (profile.userId == currentUserId) {
                         onResult(null, "This is your own phone number")
                     } else {
@@ -571,7 +571,7 @@ class MainMessagingViewModel(
                 }
                 .onFailure { err ->
                     Log.w(TAG, "Phone lookup failed", err)
-                    onResult(null, err.localizedMessage ?: "This number is not on Univers Chat yet")
+                    onResult(null, err.localizedMessage ?: "This number is not on Bubble Chat yet")
                 }
         }
     }

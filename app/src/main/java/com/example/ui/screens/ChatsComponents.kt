@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -75,6 +76,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,8 +138,7 @@ fun UniversFolderTabsBar(
         filters.indexOf(selectedFilter).coerceAtLeast(0)
     }
 
-    val trackBg = if (tokens.isDark) Color(0xFF151921) else Color(0xFFEDF1F8)
-    val activePillBg = tokens.accentBlue
+    val trackBg = if (tokens.isDark) Color(0xFF131B28) else Color(0xFFE9EEF6)
 
     BoxWithConstraints(
         modifier = modifier
@@ -165,7 +166,11 @@ fun UniversFolderTabsBar(
                 .width(tabWidthDp)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(activePillBg)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
+                    )
+                )
         )
 
         Row(
@@ -331,7 +336,7 @@ fun PinnedConversationsRow(
                                 isGroup = isGroup,
                                 isSavedMessages = isSelfChat,
                                 showPresence = false,
-                                showGlassRing = false
+                                showGlassRing = true
                             )
                         }
                         if (unreadCount > 0L) {
@@ -470,9 +475,9 @@ fun UniversStoriesRow(
                         UserAvatar(
                             name = personDisplayName,
                             photoUrl = person.photoUrl,
-                            size = 50.dp,
+                            size = 52.dp,
                             showPresence = false,
-                            showGlassRing = false
+                            showGlassRing = true
                         )
                         if (isPersonOnline) {
                             Box(
@@ -498,10 +503,7 @@ fun UniversStoriesRow(
                 }
             }
         }
-        HorizontalDivider(
-            thickness = 0.55.dp,
-            color = tokens.borderMid
-        )
+        Spacer(modifier = Modifier.height(4.dp))
     }
 }
 
@@ -587,15 +589,31 @@ fun UniversConversationRow(
     val isImagePreview = conversation.lastMessageType == Message.TYPE_IMAGE
     val isPollPreview = conversation.lastMessageType == Message.TYPE_POLL
     val isVoicePreview = conversation.lastMessageType == Message.TYPE_AUDIO
+    val isEncryptedPlaceholderPreview = lastMsgText.contains("Encrypted message", ignoreCase = true) &&
+        lastMsgText.contains("🔒")
 
-    val previewText = when {
-        lastMsgText.isBlank() -> when {
-            isOfficialBot -> "Official service notifications & OTP verification"
-            isGroup -> "Group conversation created"
-            isSelfChat -> "Personal cloud storage & media"
-            else -> "Tap to send a message"
+    // Strip redundant leading emoji prefix when we already render a crisp vector icon beside it
+    val cleanLastMsgText = remember(lastMsgText, isImagePreview, isPollPreview, isVoicePreview) {
+        val raw = lastMsgText.trim()
+        when {
+            isImagePreview -> raw.removePrefix("📷").trim().ifBlank { "Photo" }
+            isVoicePreview -> raw.removePrefix("🎤").trim().ifBlank { "Voice message" }
+            isPollPreview -> raw.removePrefix("📊").trim().ifBlank { "Poll" }
+            else -> raw
         }
-        else -> lastMsgText
+    }
+
+    val previewText = remember(cleanLastMsgText, isOfficialBot, isGroup, isSelfChat, isEncryptedPlaceholderPreview) {
+        when {
+            cleanLastMsgText.isBlank() -> when {
+                isOfficialBot -> "Official alerts & OTP verification"
+                isGroup -> "Group created · say hello"
+                isSelfChat -> "Personal cloud notes & media"
+                else -> "Tap to start chatting"
+            }
+            isEncryptedPlaceholderPreview -> "End-to-end encrypted"
+            else -> RichMessageMedia.formatCompactPreviewText(cleanLastMsgText)
+        }
     }
 
     val hasFreshTyping = remember(conversation.typingBy, currentUserId, blockedUserIds) {
@@ -636,16 +654,33 @@ fun UniversConversationRow(
         )
     }
 
-    val rowBg = when {
-        isSelected -> tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.14f else 0.08f)
-        isPinned -> tokens.textPrimary.copy(alpha = 0.025f)
+    val cardShape = RoundedCornerShape(20.dp)
+    val cardBg = when {
+        isSelected -> tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.25f else 0.11f)
+        unreadCount > 0L && !isMuted -> if (tokens.isDark) Color(0xFF1B3054) else Color(0xFFEEF4FF)
+        isPinned -> if (tokens.isDark) Color(0xFF172947) else Color(0xFFF4F7FC)
+        else -> if (tokens.isDark) Color(0xFF152540) else Color(0xFFFFFFFF)
+    }
+    val cardBorderColor = when {
+        isSelected -> tokens.accentCyan.copy(alpha = 0.65f)
+        unreadCount > 0L && !isMuted -> tokens.accentCyan.copy(alpha = if (tokens.isDark) 0.42f else 0.24f)
+        isPinned -> tokens.borderMid.copy(alpha = 1.0f)
+        else -> if (tokens.isDark) Color(0xFFA9C8F5).copy(alpha = 0.12f) else Color(0xFF0F172A).copy(alpha = 0.055f)
+    }
+    val isOnline = !isGroup && !isSelfChat && otherProfile?.isCurrentlyOnline() == true
+    val avatarOuterBorderColor = when {
+        unreadCount > 0L && !isMuted -> tokens.accentCyan.copy(alpha = 0.72f)
+        isOnline -> tokens.successGreen.copy(alpha = 0.55f)
         else -> Color.Transparent
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(rowBg)
+            .padding(horizontal = 12.dp, vertical = 3.5.dp)
+            .clip(cardShape)
+            .background(cardBg)
+            .border(width = 0.75.dp, color = cardBorderColor, shape = cardShape)
             .combinedClickable(
                 onClick = {
                     haptics.lightTap()
@@ -661,29 +696,41 @@ fun UniversConversationRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 11.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 contentAlignment = Alignment.BottomEnd,
                 modifier = Modifier.sharedChatAvatar(convId)
             ) {
-                UserAvatar(
-                    name = title,
-                    photoUrl = avatarUrl,
-                    size = 52.dp,
-                    isGroup = isGroup,
-                    isSavedMessages = isSelfChat,
-                    showPresence = false,
-                    showGlassRing = false
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = if (avatarOuterBorderColor != Color.Transparent) {
+                        Modifier
+                            .size(58.dp)
+                            .border(1.75.dp, avatarOuterBorderColor, CircleShape)
+                            .padding(2.5.dp)
+                    } else {
+                        Modifier.size(54.dp)
+                    }
+                ) {
+                    UserAvatar(
+                        name = title,
+                        photoUrl = avatarUrl,
+                        size = if (avatarOuterBorderColor != Color.Transparent) 52.dp else 54.dp,
+                        isGroup = isGroup,
+                        isSavedMessages = isSelfChat,
+                        showPresence = false,
+                        showGlassRing = true
+                    )
+                }
 
                 if (isOfficialBot) {
                     Box(
                         modifier = Modifier
                             .size(18.dp)
                             .clip(CircleShape)
-                            .background(tokens.canvasBase)
+                            .background(cardBg)
                             .padding(1.5.dp)
                             .clip(CircleShape)
                             .background(tokens.accentBlue),
@@ -696,12 +743,12 @@ fun UniversConversationRow(
                             modifier = Modifier.size(12.dp)
                         )
                     }
-                } else if (!isGroup && !isSelfChat && otherProfile?.isCurrentlyOnline() == true) {
+                } else if (isOnline) {
                     Box(
                         modifier = Modifier
                             .size(14.dp)
                             .clip(CircleShape)
-                            .background(tokens.canvasBase)
+                            .background(cardBg)
                             .padding(2.dp)
                             .clip(CircleShape)
                             .background(tokens.successGreen)
@@ -784,12 +831,14 @@ fun UniversConversationRow(
                             )
                         }
 
-                        Text(
-                            text = timeText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            fontWeight = if (unreadCount > 0L && !isMuted) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (unreadCount > 0L && !isMuted) accentPrimary else tokens.textSecondary
-                        )
+                        if (timeText.isNotBlank()) {
+                            Text(
+                                text = timeText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                fontWeight = if (unreadCount > 0L && !isMuted) FontWeight.Bold else FontWeight.Medium,
+                                color = if (unreadCount > 0L && !isMuted) accentPrimary else tokens.textSecondary
+                            )
+                        }
                     }
                 }
 
@@ -846,23 +895,32 @@ fun UniversConversationRow(
                                 overflow = TextOverflow.Ellipsis
                             )
                         } else {
-                            if (isImagePreview || isPollPreview || isVoicePreview) {
-                                Icon(
-                                    imageVector = when {
-                                        isImagePreview -> Icons.Rounded.PhotoCamera
-                                        isVoicePreview -> Icons.Rounded.Mic
-                                        else -> Icons.Rounded.Poll
-                                    },
-                                    contentDescription = null,
-                                    tint = accentPrimary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
+                            if (isImagePreview || isPollPreview || isVoicePreview || isEncryptedPlaceholderPreview) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(accentPrimary.copy(alpha = if (tokens.isDark) 0.16f else 0.12f))
+                                ) {
+                                    Icon(
+                                        imageVector = when {
+                                            isImagePreview -> Icons.Rounded.PhotoCamera
+                                            isVoicePreview -> Icons.Rounded.Mic
+                                            isPollPreview -> Icons.Rounded.Poll
+                                            else -> Icons.Rounded.Lock
+                                        },
+                                        contentDescription = null,
+                                        tint = accentPrimary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
 
                             val senderPrefix = when {
-                                isOutgoing && lastMsgText.isNotBlank() -> "You: "
-                                isGroup && lastSenderName.isNotBlank() && lastMsgText.isNotBlank() ->
+                                isOutgoing && cleanLastMsgText.isNotBlank() -> "You: "
+                                isGroup && lastSenderName.isNotBlank() && cleanLastMsgText.isNotBlank() ->
                                     "${lastSenderName.substringBefore(" ")}: "
                                 else -> ""
                             }
@@ -897,46 +955,52 @@ fun UniversConversationRow(
                     Spacer(modifier = Modifier.width(8.dp))
 
                     if (unreadCount > 0L) {
+                        val badgeBrush = if (isMuted) {
+                            Brush.horizontalGradient(
+                                listOf(
+                                    tokens.textSecondary.copy(alpha = 0.42f),
+                                    tokens.textSecondary.copy(alpha = 0.32f)
+                                )
+                            )
+                        } else {
+                            Brush.horizontalGradient(
+                                listOf(tokens.outgoingBubbleTop, tokens.accentCyan)
+                            )
+                        }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 22.dp, minHeight = 20.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (isMuted) {
-                                        tokens.textSecondary.copy(alpha = 0.35f)
-                                    } else {
-                                        tokens.accentBlue
-                                    }
-                                )
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .background(badgeBrush)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = if (unreadCount > 99L) "99+" else unreadCount.toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 textAlign = TextAlign.Center
                             )
                         }
                     } else if (isPinned) {
-                        Icon(
-                            imageVector = Icons.Rounded.PushPin,
-                            contentDescription = "Pinned",
-                            tint = tokens.textSecondary.copy(alpha = 0.72f),
-                            modifier = Modifier.size(14.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.14f else 0.10f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = "Pinned",
+                                tint = tokens.accentCyan,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                     }
                 }
             }
-        }
-
-        if (showBottomDivider) {
-            HorizontalDivider(
-                thickness = 0.55.dp,
-                color = tokens.borderMid.copy(alpha = 0.7f),
-                modifier = Modifier.padding(start = 81.dp, end = 16.dp)
-            )
         }
     }
 }
@@ -1007,6 +1071,8 @@ fun SwipeToDeleteConversationItem(
     val maxOpenPx = with(density) { (actionWidthDp * 3).toPx() }
     val slopPx = with(density) { 12.dp.toPx() }
     val offsetX = remember(conversation.id) { Animatable(0f) }
+    var isDraggingRow by remember(conversation.id) { mutableStateOf(false) }
+    var activeDragX by remember(conversation.id) { mutableFloatStateOf(0f) }
 
     LaunchedEffect(isPendingDelete) {
         if (!isPendingDelete && offsetX.value < -1f) {
@@ -1016,6 +1082,7 @@ fun SwipeToDeleteConversationItem(
 
     val closeActions: () -> Unit = {
         scope.launch {
+            isDraggingRow = false
             if (reduceMotion) offsetX.snapTo(0f)
             else offsetX.animateTo(0f, animationSpec = Motion.Card)
         }
@@ -1026,14 +1093,17 @@ fun SwipeToDeleteConversationItem(
             .fillMaxWidth()
             .testTag("swipe_conversation_${conversation.id}")
     ) {
-        // Revealed action buttons behind row
+        // Revealed rounded action buttons behind the floating card
         Row(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
+                .padding(end = 12.dp, top = 3.5.dp, bottom = 3.5.dp)
                 .fillMaxHeight()
                 .width(actionWidthDp * 3)
+                .clip(RoundedCornerShape(20.dp))
                 .graphicsLayer {
-                    val revealed = (-offsetX.value).coerceAtLeast(0f)
+                    val currentX = if (isDraggingRow) activeDragX else offsetX.value
+                    val revealed = (-currentX).coerceAtLeast(0f)
                     alpha = (revealed / (maxOpenPx * 0.2f)).coerceIn(0f, 1f)
                 },
             verticalAlignment = Alignment.CenterVertically
@@ -1133,12 +1203,13 @@ fun SwipeToDeleteConversationItem(
                 .fillMaxWidth()
                 .background(tokens.canvasBase)
                 .graphicsLayer {
-                    translationX = offsetX.value
+                    translationX = if (isDraggingRow) activeDragX else offsetX.value
                 }
                 .pointerInput(conversation.id, maxOpenPx, reduceMotion) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startOffset = offsetX.value
+                        activeDragX = startOffset
                         var totalDx = 0f
                         var totalDy = 0f
                         var dragging = false
@@ -1156,6 +1227,7 @@ fun SwipeToDeleteConversationItem(
                                     // Only drag left from closed, or either way from open
                                     if (startOffset < -1f || totalDx < 0f) {
                                         dragging = true
+                                        isDraggingRow = true
                                     } else {
                                         break
                                     }
@@ -1169,14 +1241,17 @@ fun SwipeToDeleteConversationItem(
                                     raw < -maxOpenPx -> -maxOpenPx + Motion.rubberband(raw + maxOpenPx, dimension = 180f)
                                     else -> raw
                                 }
-                                scope.launch { offsetX.snapTo(damped) }
+                                activeDragX = damped
                             }
                         }
 
                         if (dragging) {
-                            val shouldOpen = offsetX.value < -(maxOpenPx * 0.42f)
+                            val endX = activeDragX
+                            val shouldOpen = endX < -(maxOpenPx * 0.42f)
                             val target = if (shouldOpen) -maxOpenPx else 0f
                             scope.launch {
+                                offsetX.snapTo(endX)
+                                isDraggingRow = false
                                 if (reduceMotion) offsetX.snapTo(target)
                                 else offsetX.animateTo(target, animationSpec = Motion.Card)
                             }

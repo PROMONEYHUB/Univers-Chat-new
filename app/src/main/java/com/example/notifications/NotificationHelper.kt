@@ -150,7 +150,7 @@ object NotificationHelper {
                 "Real-time delivery status",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Keeps real-time Univers Chat message alerts active"
+                description = "Keeps real-time Bubble Chat message alerts active"
                 setShowBadge(false)
                 enableVibration(false)
                 setSound(null, null)
@@ -203,7 +203,7 @@ object NotificationHelper {
                 "Contacts Joined",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Alerts when a saved contact joins Univers Chat"
+                description = "Alerts when a saved contact joins Bubble Chat"
                 enableVibration(true)
                 enableLights(true)
                 lightColor = Color.rgb(99, 102, 241)
@@ -221,7 +221,7 @@ object NotificationHelper {
                 "Contacts Joined (Legacy)",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Alerts when a saved contact joins Univers Chat"
+                description = "Alerts when a saved contact joins Bubble Chat"
                 enableVibration(true)
                 enableLights(true)
                 lightColor = Color.rgb(99, 102, 241)
@@ -460,8 +460,8 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = "$contactDisplayName joined Univers Chat"
-        val body = "Your contact is now on Univers Chat."
+        val title = "$contactDisplayName joined Bubble Chat"
+        val body = "Your contact is now on Bubble Chat."
 
         val notification = NotificationCompat.Builder(context, CHANNEL_CONTACTS)
             .setSmallIcon(R.drawable.ic_stat_univers_chat)
@@ -668,7 +668,7 @@ object NotificationHelper {
             .setSmallIcon(R.drawable.ic_stat_message)
             .setColor(Color.rgb(52, 199, 89))
             .setContentTitle("Allow Full-Screen Call Alerts")
-            .setContentText("Tap to allow Univers Chat to ring on your lock screen")
+            .setContentText("Tap to allow Bubble Chat to ring on your lock screen")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)

@@ -185,7 +185,7 @@ fun MessageBubble(
 ) {
     val isDark = LocalIsTelegramDark.current
     val tokens = LocalGlassTokens.current
-    val reduceMotion = LocalReduceMotion.current
+    val reduceMotion = com.example.ui.components.useReduceMotion()
 
     if (message.type == Message.TYPE_SYSTEM) {
         val systemId = message.id.orEmpty()
@@ -229,55 +229,29 @@ fun MessageBubble(
     val isEdited = message.isEdited == true
     val isForwarded = message.isForwarded == true
 
-    val density = LocalDensity.current
-    val initialRisePx = with(density) { 22.dp.toPx() }
-    val enterScale = remember(messageId) {
-        Animatable(if (animateEntrance && !reduceMotion) 0.86f else 1f)
-    }
-    val enterAlpha = remember(messageId) {
-        Animatable(if (animateEntrance) 0f else 1f)
-    }
-    val enterTranslationY = remember(messageId) {
-        Animatable(if (animateEntrance && !reduceMotion) initialRisePx else 0f)
-    }
-
-    LaunchedEffect(messageId) {
-        if (animateEntrance && enterAlpha.value < 0.99f) {
+    var heartBurstTrigger by remember { mutableIntStateOf(0) }
+    val enterModifier = if (animateEntrance) {
+        val density = LocalDensity.current
+        val initialRisePx = with(density) { 20.dp.toPx() }
+        val enterScale = remember(messageId) { Animatable(if (!reduceMotion) 0.90f else 1f) }
+        val enterAlpha = remember(messageId) { Animatable(0f) }
+        val enterTranslationY = remember(messageId) { Animatable(if (!reduceMotion) initialRisePx else 0f) }
+        LaunchedEffect(messageId) {
             launch { enterAlpha.animateTo(1f, Motion.fadeTween()) }
             if (!reduceMotion) {
                 launch { enterScale.animateTo(1f, Motion.Card) }
                 launch { enterTranslationY.animateTo(0f, Motion.Card) }
-            } else {
-                enterScale.snapTo(1f)
-                enterTranslationY.snapTo(0f)
             }
         }
-    }
-
-    var heartBurstTrigger by remember { mutableIntStateOf(0) }
-    val heartScale = remember { Animatable(0f) }
-    val heartAlpha = remember { Animatable(0f) }
-
-    LaunchedEffect(heartBurstTrigger) {
-        if (heartBurstTrigger > 0) {
-            if (reduceMotion) {
-                heartScale.snapTo(1.2f)
-                heartAlpha.animateTo(1f, Motion.fadeTween())
-                delay(260L)
-                heartAlpha.animateTo(0f, Motion.fadeTween())
-            } else {
-                heartScale.snapTo(0.3f)
-                heartAlpha.snapTo(1f)
-                launch {
-                    heartScale.animateTo(
-                        targetValue = 2.4f,
-                        animationSpec = spring(dampingRatio = 0.7f, stiffness = 420f)
-                    )
-                }
-                delay(260L)
-                heartAlpha.animateTo(0f, tween(220))
-            }
+        Modifier.graphicsLayer {
+            alpha = enterAlpha.value
+            scaleX = enterScale.value
+            scaleY = enterScale.value
+            translationY = enterTranslationY.value
+            transformOrigin = TransformOrigin(if (isOwnMessage) 1f else 0f, 1f)
         }
+    } else {
+        Modifier
     }
 
     val remoteAudioUrl = remember(message.audioUrl, messageText, message.type) {
@@ -298,33 +272,43 @@ fun MessageBubble(
         !isForwarded &&
         !(isGroup && !isOwnMessage && isFirstInCluster)
 
-    val bubbleShape = remember(isVoiceMsg, isOwnMessage, isFirstInCluster, isLastInCluster) {
-        when {
-            isVoiceMsg -> RoundedCornerShape(22.dp)
-            isFirstInCluster && isLastInCluster -> {
-                if (isOwnMessage) RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
-                else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
-            }
-            isOwnMessage -> RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = if (isFirstInCluster) 20.dp else 13.dp,
-                bottomStart = 20.dp,
-                bottomEnd = if (isLastInCluster) 6.dp else 13.dp
-            )
-            else -> RoundedCornerShape(
-                topStart = if (isFirstInCluster) 20.dp else 13.dp,
-                topEnd = 20.dp,
-                bottomStart = if (isLastInCluster) 6.dp else 13.dp,
-                bottomEnd = 20.dp
-            )
+    val tailInset = if (isLastInCluster && !isVoiceMsg) 6.dp else 0.dp
+    val bubbleShape = com.example.ui.components.rememberTelegramBubbleShape(
+        isOwnMessage = isOwnMessage,
+        isFirstInCluster = isFirstInCluster,
+        isLastInCluster = isLastInCluster,
+        outerCorner = if (isVoiceMsg) 22.dp else 19.dp,
+        innerCorner = if (isVoiceMsg) 22.dp else 7.dp,
+        tailWidth = if (isVoiceMsg) 0.dp else 6.dp
+    )
+
+    val stickerCount = remember(messageText, message.type, hasLocalImage, remoteImageUrl, remoteAudioUrl) {
+        if (message.type == Message.TYPE_TEXT && !hasLocalImage && remoteImageUrl == null && remoteAudioUrl == null) {
+            RichMessageMedia.stickerEmojiCount(messageText)
+        } else {
+            0
+        }
+    }
+    val isBigSticker = stickerCount in 1..2 &&
+        message.replyToPreview.isNullOrBlank() &&
+        !isForwarded &&
+        !(isGroup && !isOwnMessage && isFirstInCluster)
+
+    val inlineGifInfo = remember(messageText, message.type, hasLocalImage, remoteImageUrl, remoteAudioUrl) {
+        if (message.type == Message.TYPE_TEXT && !hasLocalImage && remoteImageUrl == null && remoteAudioUrl == null) {
+            RichMessageMedia.resolveInlineGifInfo(messageText)
+        } else {
+            null
         }
     }
 
-    val bubbleBgColor = remember(isOwnMessage, isDark, tokens) {
+    val bubbleBgBrush = remember(isOwnMessage, isDark, tokens) {
         when {
-            isOwnMessage -> tokens.accentBlue
-            isDark -> Color(0xFF171C26)
-            else -> Color.White
+            isOwnMessage -> Brush.verticalGradient(
+                listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
+            )
+            isDark -> SolidColor(com.example.ui.theme.TelegramIncomingBubbleDark)
+            else -> SolidColor(Color.White)
         }
     }
     val textColor = when {
@@ -362,13 +346,7 @@ fun MessageBubble(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                alpha = enterAlpha.value
-                scaleX = enterScale.value
-                scaleY = enterScale.value
-                translationY = enterTranslationY.value
-                transformOrigin = TransformOrigin(if (isOwnMessage) 1f else 0f, 1f)
-            }
+            .then(enterModifier)
             .padding(
                 start = 12.dp,
                 end = 12.dp,
@@ -437,11 +415,105 @@ fun MessageBubble(
                             onLongPressOrTapActions()
                         }
                     )
+                } else if (isBigSticker) {
+                    val stickerScale = remember(messageId) {
+                        Animatable(if (reduceMotion) 1f else 0.78f)
+                    }
+                    LaunchedEffect(messageId) {
+                        if (!reduceMotion && stickerScale.value < 0.99f) {
+                            stickerScale.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(dampingRatio = 0.56f, stiffness = 420f)
+                            )
+                        }
+                    }
+                    Column(
+                        horizontalAlignment = if (isOwnMessage) Alignment.End else Alignment.Start,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                val s = stickerScale.value
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .combinedClickable(
+                                onClick = {
+                                    haptics.lightTap()
+                                    onLongPressOrTapActions()
+                                },
+                                onDoubleClick = {
+                                    haptics.selectionTick()
+                                    heartBurstTrigger += 1
+                                    onToggleReaction("❤️")
+                                },
+                                onLongClick = {
+                                    haptics.impactMedium()
+                                    onLongPressOrTapActions()
+                                }
+                            )
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .testTag("big_sticker_bubble")
+                    ) {
+                        Text(
+                            text = messageText.trim(),
+                            fontSize = if (stickerCount == 1) 66.sp else 48.sp,
+                            lineHeight = if (stickerCount == 1) 74.sp else 56.sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isDark) Color(0xFF152540).copy(alpha = 0.85f)
+                                    else Color(0xFF0F172A).copy(alpha = 0.45f)
+                                )
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            if (isStarred) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = "Starred message",
+                                    tint = Color(0xFFF5B700),
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .padding(end = 2.dp)
+                                )
+                            }
+                            Text(
+                                text = formattedClock,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = Color.White.copy(alpha = 0.90f)
+                            )
+                            if (isOwnMessage) {
+                                Spacer(modifier = Modifier.width(3.dp))
+                                val (tickIcon, tickTint, tickDesc) = when {
+                                    message.syncStatus == com.example.data.model.Message.SYNC_SENDING ->
+                                        Triple(Icons.Rounded.Schedule, Color.White.copy(alpha = 0.72f), "Sending…")
+                                    message.syncStatus == com.example.data.model.Message.SYNC_FAILED ->
+                                        Triple(Icons.Rounded.ErrorOutline, Color(0xFFFF453A), "Failed to send")
+                                    isRead ->
+                                        Triple(Icons.Rounded.DoneAll, tokens.accentCyan, "Read")
+                                    isDelivered ->
+                                        Triple(Icons.Rounded.DoneAll, Color.White.copy(alpha = 0.85f), "Delivered")
+                                    else ->
+                                        Triple(Icons.Rounded.Done, Color.White.copy(alpha = 0.85f), "Sent")
+                                }
+                                Icon(
+                                    imageVector = tickIcon,
+                                    contentDescription = tickDesc,
+                                    tint = tickTint,
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .testTag("message_read_status")
+                                )
+                            }
+                        }
+                    }
                 } else {
                     Box(
                         modifier = Modifier
                             .clip(bubbleShape)
-                            .background(bubbleBgColor)
+                            .background(bubbleBgBrush)
                             .then(bubbleBorderModifier)
                             .combinedClickable(
                                 onClick = {
@@ -461,9 +533,9 @@ fun MessageBubble(
                     ) {
                         Column(
                             modifier = Modifier.padding(
-                                start = if (isVoiceMsg) 12.dp else 14.dp,
-                                end = if (isVoiceMsg) 12.dp else 14.dp,
-                                top = if (isVoiceMsg) 8.dp else 10.dp,
+                                start = (if (isVoiceMsg) 12.dp else 13.dp) + if (!isOwnMessage) tailInset else 0.dp,
+                                end = (if (isVoiceMsg) 12.dp else 13.dp) + if (isOwnMessage) tailInset else 0.dp,
+                                top = if (isVoiceMsg) 8.dp else 9.dp,
                                 bottom = 6.dp
                             )
                         ) {
@@ -504,13 +576,20 @@ fun MessageBubble(
                             }
 
                             if (!message.replyToPreview.isNullOrBlank()) {
+                                val replyGif = remember(message.replyToPreview) {
+                                    RichMessageMedia.resolveInlineGifInfo(message.replyToPreview)
+                                }
+                                val formattedReplyPreview = remember(message.replyToPreview) {
+                                    RichMessageMedia.formatCompactPreviewText(message.replyToPreview)
+                                }
                                 Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(bottom = 6.dp)
                                         .height(IntrinsicSize.Min)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White.copy(alpha = 0.06f))
+                                        .background(Color.White.copy(alpha = 0.08f))
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -518,6 +597,17 @@ fun MessageBubble(
                                             .fillMaxHeight()
                                             .background(accentBarColor)
                                     )
+                                    if (replyGif != null) {
+                                        AsyncImage(
+                                            model = replyGif.mediaUrl,
+                                            contentDescription = "GIF reply thumbnail",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .padding(start = 7.dp, top = 4.dp, bottom = 4.dp)
+                                                .size(30.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                        )
+                                    }
                                     Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) {
                                         Text(
                                             text = message.replyToSenderName ?: "Reply",
@@ -526,9 +616,9 @@ fun MessageBubble(
                                             color = accentBarColor
                                         )
                                         Text(
-                                            text = message.replyToPreview.orEmpty(),
+                                            text = formattedReplyPreview,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = textColor.copy(alpha = 0.80f),
+                                            color = textColor.copy(alpha = 0.84f),
                                             maxLines = 2
                                         )
                                     }
@@ -668,9 +758,101 @@ fun MessageBubble(
                                         onVotePoll = onVotePoll
                                     )
                                 }
+                                inlineGifInfo != null && remoteImageUrl == null -> {
+                                    val linkTintColor = if (isOwnMessage) Color(0xFFE0F2FE) else tokens.accentCyan
+                                    val customTabToolbarColor = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else tokens.accentBlue
+                                    val gifContext = LocalContext.current
+                                    val gifRequest = remember(inlineGifInfo.mediaUrl, gifContext) {
+                                        ImageRequest.Builder(gifContext)
+                                            .data(inlineGifInfo.mediaUrl)
+                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                            .diskCachePolicy(CachePolicy.ENABLED)
+                                            .crossfade(140)
+                                            .build()
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(182.dp)
+                                                .clip(RoundedCornerShape(15.dp))
+                                                .background(if (isDark) Color(0xFF0B1424) else Color(0xFFE6ECF6))
+                                                .border(
+                                                    width = 0.75.dp,
+                                                    color = Color.White.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(15.dp)
+                                                )
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        haptics.lightTap()
+                                                        LinkUtils.openUrlInCustomTab(
+                                                            context = context,
+                                                            rawUrl = inlineGifInfo.clickableUrl,
+                                                            toolbarColor = customTabToolbarColor
+                                                        )
+                                                    },
+                                                    onDoubleClick = {
+                                                        haptics.selectionTick()
+                                                        heartBurstTrigger += 1
+                                                        onToggleReaction("❤️")
+                                                    },
+                                                    onLongClick = onLongPressOrTapActions
+                                                )
+                                                .testTag("inline_gif_preview")
+                                        ) {
+                                            AsyncImage(
+                                                model = gifRequest,
+                                                contentDescription = "Animated GIF",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.matchParentSize()
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(8.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color.Black.copy(alpha = 0.62f))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "GIF",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+                                        // Keep GIF link clickable directly below the inline animation.
+                                        LinkifiedMessageText(
+                                            text = if (inlineGifInfo.isGifOnlyMessage) {
+                                                inlineGifInfo.clickableUrl
+                                            } else {
+                                                messageText
+                                            },
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontSize = 12.5.sp,
+                                                lineHeight = 17.sp
+                                            ),
+                                            color = textColor,
+                                            linkColor = linkTintColor,
+                                            onOpenLink = { url ->
+                                                haptics.lightTap()
+                                                LinkUtils.openUrlInCustomTab(
+                                                    context = context,
+                                                    rawUrl = url,
+                                                    toolbarColor = customTabToolbarColor
+                                                )
+                                            },
+                                            onLongPressLink = { url ->
+                                                haptics.impactMedium()
+                                                selectedLinkForActions = url
+                                            }
+                                        )
+                                    }
+                                }
                                 messageText.isNotBlank() && remoteImageUrl == null -> {
                                     val linkTintColor = if (isOwnMessage) Color(0xFFE0F2FE) else tokens.accentCyan
-                                    val customTabToolbarColor = if (tokens.isDark) Color(0xFF0D1017) else tokens.accentBlue
+                                    val customTabToolbarColor = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else tokens.accentBlue
                                     LinkifiedMessageText(
                                         text = messageText,
                                         style = MaterialTheme.typography.bodyMedium.copy(
@@ -718,7 +900,7 @@ fun MessageBubble(
                                     preview.hasDisplayableContent() &&
                                     safePreviewUrl != null
                                 ) {
-                                    val customTabToolbarColor = if (tokens.isDark) Color(0xFF0D1017) else tokens.accentBlue
+                                    val customTabToolbarColor = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else tokens.accentBlue
                                     LinkPreviewCard(
                                         preview = preview,
                                         safeUrl = safePreviewUrl,
@@ -775,53 +957,37 @@ fun MessageBubble(
                                 )
                                 if (isOwnMessage) {
                                     Spacer(modifier = Modifier.width(3.dp))
-                                    val tickState = when {
-                                        message.syncStatus == com.example.data.model.Message.SYNC_SENDING -> 0
-                                        message.syncStatus == com.example.data.model.Message.SYNC_FAILED -> 1
-                                        isRead -> 2
-                                        isDelivered -> 3
-                                        else -> 4
+                                    val (tickIcon, tickTint, tickDesc) = when {
+                                        message.syncStatus == com.example.data.model.Message.SYNC_SENDING ->
+                                            Triple(Icons.Rounded.Schedule, subtleColor.copy(alpha = 0.75f), "Sending…")
+                                        message.syncStatus == com.example.data.model.Message.SYNC_FAILED ->
+                                            Triple(Icons.Rounded.ErrorOutline, Color(0xFFFF453A), "Failed to send")
+                                        isRead ->
+                                            Triple(Icons.Rounded.DoneAll, if (isDark) Color.White else Color(0xFF2563EB), "Read")
+                                        isDelivered ->
+                                            Triple(Icons.Rounded.DoneAll, subtleColor, "Delivered")
+                                        else ->
+                                            Triple(Icons.Rounded.Done, subtleColor, "Sent")
                                     }
-                                    AnimatedContent(
-                                        targetState = tickState,
-                                        transitionSpec = {
-                                            fadeIn(tween(150)) togetherWith fadeOut(tween(150))
-                                        },
-                                        label = "delivery_tick_crossfade"
-                                    ) { state ->
-                                        val (tickIcon, tickTint, tickDesc) = when (state) {
-                                            0 -> Triple(Icons.Rounded.Schedule, subtleColor.copy(alpha = 0.75f), "Sending…")
-                                            1 -> Triple(Icons.Rounded.ErrorOutline, Color(0xFFFF453A), "Failed to send")
-                                            2 -> Triple(Icons.Rounded.DoneAll, if (isDark) Color.White else Color(0xFF2563EB), "Read")
-                                            3 -> Triple(Icons.Rounded.DoneAll, subtleColor, "Delivered")
-                                            else -> Triple(Icons.Rounded.Done, subtleColor, "Sent")
-                                        }
-                                        Icon(
-                                            imageVector = tickIcon,
-                                            contentDescription = tickDesc,
-                                            tint = tickTint,
-                                            modifier = Modifier
-                                                .size(13.dp)
-                                                .testTag("message_read_status")
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = tickIcon,
+                                        contentDescription = tickDesc,
+                                        tint = tickTint,
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .testTag("message_read_status")
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                if (heartAlpha.value > 0.01f) {
-                    Text(
-                        text = "❤️",
-                        fontSize = 32.sp,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .graphicsLayer {
-                                alpha = heartAlpha.value
-                                scaleX = heartScale.value
-                                scaleY = heartScale.value
-                            }
+                if (heartBurstTrigger > 0) {
+                    LazyHeartBurstOverlay(
+                        trigger = heartBurstTrigger,
+                        reduceMotion = reduceMotion,
+                        modifier = Modifier.align(Alignment.Center)
                     )
                 }
             }
@@ -852,7 +1018,7 @@ fun MessageBubble(
         if (safeUrl == null) {
             selectedLinkForActions = null
         } else {
-            val customTabToolbarColor = if (tokens.isDark) Color(0xFF0D1017) else tokens.accentBlue
+            val customTabToolbarColor = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else tokens.accentBlue
             LinkOptionsDialog(
                 url = safeUrl,
                 onOpen = {
@@ -1388,6 +1554,48 @@ private fun ModernMediaPhotoCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LazyHeartBurstOverlay(
+    trigger: Int,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val heartScale = remember { Animatable(0f) }
+    val heartAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(trigger) {
+        if (reduceMotion) {
+            heartScale.snapTo(1.2f)
+            heartAlpha.animateTo(1f, Motion.fadeTween())
+            delay(260L)
+            heartAlpha.animateTo(0f, Motion.fadeTween())
+        } else {
+            heartScale.snapTo(0.3f)
+            heartAlpha.snapTo(1f)
+            launch {
+                heartScale.animateTo(
+                    targetValue = 2.4f,
+                    animationSpec = spring(dampingRatio = 0.7f, stiffness = 420f)
+                )
+            }
+            delay(260L)
+            heartAlpha.animateTo(0f, tween(220))
+        }
+    }
+
+    if (heartAlpha.value > 0.01f) {
+        Text(
+            text = "❤️",
+            fontSize = 32.sp,
+            modifier = modifier.graphicsLayer {
+                alpha = heartAlpha.value
+                scaleX = heartScale.value
+                scaleY = heartScale.value
+            }
+        )
     }
 }
 
@@ -1999,20 +2207,74 @@ fun MessageActionsDialog(
                 }
             }
 
-            // Message Actions Card
+            // Lifted preview of the tapped message bubble (Telegram context-menu feel)
+            val previewTokens = LocalGlassTokens.current
+            val previewText = when {
+                message.type == Message.TYPE_AUDIO -> "Voice message"
+                message.type == Message.TYPE_IMAGE && message.text.isNullOrBlank() -> "Photo"
+                message.type == Message.TYPE_POLL -> message.pollQuestion?.takeIf(String::isNotBlank) ?: "Poll"
+                else -> message.text.orEmpty().ifBlank { "Message" }
+            }
+            val previewBubbleShape = com.example.ui.components.rememberTelegramBubbleShape(
+                isOwnMessage = isOwnMessage,
+                isFirstInCluster = true,
+                isLastInCluster = true,
+                outerCorner = 18.dp,
+                innerCorner = 7.dp,
+                tailWidth = 6.dp
+            )
+            val previewBgBrush = if (isOwnMessage) {
+                Brush.verticalGradient(listOf(previewTokens.outgoingBubbleTop, previewTokens.outgoingBubbleBottom))
+            } else {
+                SolidColor(if (previewTokens.isDark) Color(0xFF182232) else Color.White)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val s = 0.96f + (barScale.value - 0.78f).coerceAtLeast(0f) * 0.18f
+                        scaleX = s
+                        scaleY = s
+                    },
+                contentAlignment = if (isOwnMessage) Alignment.CenterEnd else Alignment.CenterStart
+            ) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 280.dp)
+                        .shadow(10.dp, previewBubbleShape)
+                        .clip(previewBubbleShape)
+                        .background(previewBgBrush)
+                        .padding(
+                            start = if (isOwnMessage) 14.dp else 20.dp,
+                            end = if (isOwnMessage) 20.dp else 14.dp,
+                            top = 10.dp,
+                            bottom = 10.dp
+                        )
+                ) {
+                    Text(
+                        text = previewText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isOwnMessage) Color.White else previewTokens.textPrimary,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Message Actions Card (Telegram-style translucent menu)
             Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp,
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(
                         width = 0.8.dp,
                         color = MaterialTheme.colorScheme.outlineVariant,
-                        shape = MaterialTheme.shapes.extraLarge
+                        shape = RoundedCornerShape(20.dp)
                     )
             ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     if (totalReactions > 0 && onInspectReactions != null) {
                         ActionRow(
                             icon = Icons.Rounded.EmojiEmotions,

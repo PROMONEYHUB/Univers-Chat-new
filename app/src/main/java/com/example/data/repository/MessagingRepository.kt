@@ -132,7 +132,7 @@ class MessagingRepository(
                     val photoUrl = (existingPhoto.ifBlank { pendingPhoto ?: firebaseUser.photoUrl?.toString().orEmpty() })
                         .take(MAX_PROFILE_PHOTO_LENGTH)
                     val existingBio = userSnap.getString("bio")?.trim()?.takeIf { it.isNotBlank() }
-                        ?: "Hey there! I'm on Univers Chat."
+                        ?: "Hey there! I'm on Bubble Chat."
                     val existingVibe = userSnap.getString("statusVibe")?.trim()?.takeIf { it.isNotBlank() }
                         ?: "Available"
                     val existingDiscoverable = userSnap.getBoolean("isDiscoverable") ?: true
@@ -1508,7 +1508,8 @@ class MessagingRepository(
         text: String,
         replyTo: Message? = null,
         encryptedPayload: EncryptedPayload? = null,
-        linkPreview: LinkPreview? = null
+        linkPreview: LinkPreview? = null,
+        clientMessageId: String? = null
     ): Result<Unit> = sendMessageInternal(
         conversation = conversation,
         senderProfile = senderProfile,
@@ -1517,7 +1518,8 @@ class MessagingRepository(
         previewText = if (encryptedPayload != null) "🔒 Encrypted message" else text.trim().take(300),
         replyTo = replyTo,
         encryptedPayload = encryptedPayload,
-        linkPreview = linkPreview
+        linkPreview = linkPreview,
+        clientMessageId = clientMessageId
     )
 
     suspend fun sendImageMessage(
@@ -1636,7 +1638,8 @@ class MessagingRepository(
         isForwarded: Boolean = false,
         replyTo: Message? = null,
         encryptedPayload: EncryptedPayload? = null,
-        linkPreview: LinkPreview? = null
+        linkPreview: LinkPreview? = null,
+        clientMessageId: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val uid = requireUserId()
@@ -1646,7 +1649,12 @@ class MessagingRepository(
             val convRef = db.collection(CHATS_COLLECTION).document(convId)
             val members = conversation.members.orEmpty().ifEmpty { listOf(uid) }.distinct()
             val senderName = senderProfile.displayName.orEmpty().trim().take(60).ifBlank { "Member" }
-            val msgRef = convRef.collection(MESSAGES_SUBCOLLECTION).document()
+            val validClientId = clientMessageId?.trim()?.takeIf { MessagingErrorFormatter.isValidClientMessageId(it) }
+            val msgRef = if (validClientId != null) {
+                convRef.collection(MESSAGES_SUBCOLLECTION).document(validClientId)
+            } else {
+                convRef.collection(MESSAGES_SUBCOLLECTION).document()
+            }
 
             val msgPayload = mutableMapOf<String, Any>(
                 "conversationId" to convId,
@@ -1753,6 +1761,25 @@ class MessagingRepository(
                 }.await()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: FirebaseFirestoreException) {
+                // Idempotent retry check: if a previous timed-out attempt already created this exact
+                // clientMessageId from this sender, treat the retry as succeeded instead of erroring.
+                val maybeAlreadyCommitted = validClientId != null && (
+                    e.code == FirebaseFirestoreException.Code.ALREADY_EXISTS ||
+                        e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    )
+                val alreadyExistsBySender = if (maybeAlreadyCommitted) {
+                    runCatching {
+                        val snap = msgRef.get().await()
+                        snap.exists() && snap.getString("senderId") == uid
+                    }.getOrDefault(false)
+                } else {
+                    false
+                }
+                if (!alreadyExistsBySender) {
+                    handleFirestoreError(e, OperationType.WRITE, msgRef.path, auth)
+                    throw e
+                }
             } catch (e: Exception) {
                 handleFirestoreError(e, OperationType.WRITE, msgRef.path, auth)
                 throw e

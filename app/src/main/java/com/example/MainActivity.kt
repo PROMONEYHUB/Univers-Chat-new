@@ -17,8 +17,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -418,7 +421,7 @@ fun FatalCrashRecoveryScreen(
             TelegramLogoMark(size = 72.dp)
             Spacer(modifier = Modifier.height(24.dp))
             Text(
-                text = "Univers Chat",
+                text = "Bubble Chat",
                 color = Color.White,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold
@@ -840,6 +843,30 @@ private fun AuthenticatedShell(
         partnerIds.toSet() to unreadSum
     }
     val allPeople = (peopleState as? UiState.Success)?.data.orEmpty()
+    val appOutboxDispatcher = remember(currentUserId) {
+        val app = context.applicationContext
+        com.example.data.repository.AppOutboxDispatcher(
+            context = app,
+            currentUserId = currentUserId,
+            repository = MessagingRepository(
+                db = FirebaseBootstrap.firestore(app),
+                auth = FirebaseBootstrap.auth(app),
+                localDb = UniversDatabase.getInstance(app)
+            )
+        )
+    }
+    DisposableEffect(appOutboxDispatcher) {
+        appOutboxDispatcher.start()
+        onDispose { appOutboxDispatcher.stop() }
+    }
+    LaunchedEffect(allConversations, allPeople, currentUserProfile, appOutboxDispatcher) {
+        appOutboxDispatcher.updateContext(
+            conversations = allConversations,
+            people = allPeople,
+            senderProfile = currentUserProfile
+        )
+    }
+    val outboxStatus by appOutboxDispatcher.status.collectAsStateWithLifecycle()
     val matchedContactUserIds = remember(serverMatchedContactIds, currentUserId, blockedUserIds) {
         serverMatchedContactIds
             .filter { it.isNotBlank() && it != currentUserId && it !in blockedUserIds }
@@ -887,7 +914,7 @@ private fun AuthenticatedShell(
         appLockError = null
         com.example.privacy.DeviceLockAuthenticator.authenticate(
             context = context,
-            title = "Unlock Univers Chat",
+            title = "Unlock Bubble Chat",
             subtitle = "Verify your identity to continue"
         ) { result ->
             when (result) {
@@ -1042,7 +1069,7 @@ private fun AuthenticatedShell(
                     mainViewModel.saveProfile(
                         displayName = cleanName,
                         handle = cleanHandle,
-                        bio = existing?.bio ?: "Hey there! I'm on Univers Chat.",
+                        bio = existing?.bio ?: "Hey there! I'm on Bubble Chat.",
                         statusVibe = existing?.statusVibe ?: "Available",
                         isOnline = existing?.isOnline ?: true,
                         isDiscoverable = existing?.isDiscoverable ?: true
@@ -1286,7 +1313,11 @@ private fun AuthenticatedShell(
                                         }
                                     }
                                 },
-                                onLockedFolderOpenChanged = { isLockedChatsFolderOpen = it }
+                                onLockedFolderOpenChanged = { isLockedChatsFolderOpen = it },
+                                pendingOutboxCount = outboxStatus.pendingCount,
+                                isFlushingOutbox = outboxStatus.isFlushing,
+                                isOutboxOnline = outboxStatus.isOnline,
+                                onFlushOutbox = appOutboxDispatcher::refreshAndFlush
                             )
                         }
                         VerticalDivider(color = glassTokens.borderMid.copy(alpha = 0.35f))
@@ -1573,7 +1604,7 @@ private fun AuthenticatedShell(
                                 VerticalDivider(color = glassTokens.borderMid.copy(alpha = 0.35f))
                             }
 
-                            val isReduceMotion = LocalReduceMotion.current
+                            val isReduceMotion = com.example.ui.components.useReduceMotion()
                         val pushingDetailRoutes = remember {
                             setOf(
                                 Routes.CHAT_ROOM,
@@ -1586,66 +1617,61 @@ private fun AuthenticatedShell(
                         Box(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
-                                    NavHost(
-                                        navController = navController,
-                                        startDestination = Routes.CHATS,
-                                        enterTransition = {
-                                            val targetRoute = targetState.destination.route
-                                            val pushingDetail = targetRoute in pushingDetailRoutes
-                                            if (isReduceMotion || !pushingDetail) {
-                                                fadeIn(Motion.fadeTween())
-                                            } else {
-                                                val pushSpec = tween<androidx.compose.ui.unit.IntOffset>(
-                                                    durationMillis = 300,
-                                                    easing = UniversMotion.FluidOutEasing
-                                                )
-                                                slideIntoContainer(
-                                                    AnimatedContentTransitionScope.SlideDirection.Start,
-                                                    animationSpec = pushSpec
-                                                ) + fadeIn(tween(180, easing = UniversMotion.FluidOutEasing))
-                                            }
-                                        },
-                                        exitTransition = {
-                                            val targetRoute = targetState.destination.route
-                                            val pushingDetail = targetRoute in pushingDetailRoutes
-                                            if (isReduceMotion || !pushingDetail) {
-                                                fadeOut(Motion.fadeTween())
-                                            } else {
-                                                val pushSpec = tween<androidx.compose.ui.unit.IntOffset>(
-                                                    durationMillis = 300,
-                                                    easing = UniversMotion.FluidOutEasing
-                                                )
-                                                slideOutHorizontally(
-                                                    targetOffsetX = { -(it * 0.28f).toInt() },
-                                                    animationSpec = pushSpec
-                                                ) + fadeOut(tween(240, easing = UniversMotion.FluidOutEasing))
-                                            }
-                                        },
-                                        popEnterTransition = {
-                                            val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
-                                            if (isReduceMotion || !poppingFromDetail) {
-                                                fadeIn(Motion.fadeTween())
-                                            } else {
-                                                slideInHorizontally(
-                                                    initialOffsetX = { -(it * 0.28f).toInt() },
-                                                    animationSpec = tween(270, easing = UniversMotion.FluidOutEasing)
-                                                ) + fadeIn(tween(220, easing = UniversMotion.FluidOutEasing))
-                                            }
-                                        },
-                                        popExitTransition = {
-                                            val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
-                                            if (isReduceMotion || !poppingFromDetail) {
-                                                fadeOut(Motion.fadeTween())
-                                            } else {
-                                                slideOutOfContainer(
-                                                    AnimatedContentTransitionScope.SlideDirection.End,
-                                                    animationSpec = tween(270, easing = UniversMotion.FluidOutEasing)
-                                                ) + fadeOut(tween(220, easing = UniversMotion.FluidOutEasing))
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        composable(Routes.CHATS) {
+                                NavHost(
+                                    navController = navController,
+                                    startDestination = Routes.CHATS,
+                                    enterTransition = {
+                                        val targetRoute = targetState.destination.route
+                                        val pushingDetail = targetRoute in pushingDetailRoutes
+                                        if (isReduceMotion || !pushingDetail) {
+                                            fadeIn(tween(110, easing = UniversMotion.FluidOutEasing))
+                                        } else {
+                                            slideIntoContainer(
+                                                AnimatedContentTransitionScope.SlideDirection.Start,
+                                                animationSpec = tween(200, easing = UniversMotion.FluidOutEasing)
+                                            ) + fadeIn(tween(140, easing = UniversMotion.FluidOutEasing))
+                                        }
+                                    },
+                                    exitTransition = {
+                                        val targetRoute = targetState.destination.route
+                                        val pushingDetail = targetRoute in pushingDetailRoutes
+                                        if (isReduceMotion || !pushingDetail) {
+                                            fadeOut(tween(90, easing = UniversMotion.FluidOutEasing))
+                                        } else {
+                                            slideOutHorizontally(
+                                                targetOffsetX = { -(it * 0.22f).toInt() },
+                                                animationSpec = tween(200, easing = UniversMotion.FluidOutEasing)
+                                            ) + fadeOut(tween(160, easing = UniversMotion.FluidOutEasing))
+                                        }
+                                    },
+                                    popEnterTransition = {
+                                        val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
+                                        if (isReduceMotion || !poppingFromDetail) {
+                                            fadeIn(tween(110, easing = UniversMotion.FluidOutEasing))
+                                        } else {
+                                            slideInHorizontally(
+                                                initialOffsetX = { -(it * 0.22f).toInt() },
+                                                animationSpec = tween(190, easing = UniversMotion.FluidOutEasing)
+                                            ) + fadeIn(tween(140, easing = UniversMotion.FluidOutEasing))
+                                        }
+                                    },
+                                    popExitTransition = {
+                                        val poppingFromDetail = initialState.destination.route in pushingDetailRoutes
+                                        if (isReduceMotion || !poppingFromDetail) {
+                                            fadeOut(tween(90, easing = UniversMotion.FluidOutEasing))
+                                        } else {
+                                            slideOutOfContainer(
+                                                AnimatedContentTransitionScope.SlideDirection.End,
+                                                animationSpec = tween(190, easing = UniversMotion.FluidOutEasing)
+                                            ) + fadeOut(tween(150, easing = UniversMotion.FluidOutEasing))
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                            composable(Routes.CHATS) {
+                                                CompositionLocalProvider(
+                                                    com.example.ui.components.LocalNavAnimatedVisibilityScope provides this@composable
+                                                ) {
                                                 ChatsScreen(
                                                     currentUserId = currentUserId,
                                                     currentUserProfile = currentUserProfile,
@@ -1705,8 +1731,13 @@ private fun AuthenticatedShell(
                                                             themePrefs.setConversationHidden(cid, hide)
                                                         }
                                                     },
-                                                    onLockedFolderOpenChanged = { isLockedChatsFolderOpen = it }
+                                                    onLockedFolderOpenChanged = { isLockedChatsFolderOpen = it },
+                                                    pendingOutboxCount = outboxStatus.pendingCount,
+                                                    isFlushingOutbox = outboxStatus.isFlushing,
+                                                    isOutboxOnline = outboxStatus.isOnline,
+                                                    onFlushOutbox = appOutboxDispatcher::refreshAndFlush
                                                 )
+                                                }
                                         }
 
                                         composable(Routes.CALLS) {
@@ -1999,6 +2030,9 @@ private fun AuthenticatedShell(
                                                         }
                                                     }
                                                 )
+                                                CompositionLocalProvider(
+                                                    com.example.ui.components.LocalNavAnimatedVisibilityScope provides this@composable
+                                                ) {
                                                 ChatRoomScreen(
                                                     viewModel = chatRoomVm,
                                                     currentUserProfile = currentUserProfile,
@@ -2035,9 +2069,10 @@ private fun AuthenticatedShell(
                                                     chatWallpaper = themePrefs.wallpaperFor(conversationId),
                                                     onChatWallpaperChanged = { wp -> themePrefs.setChatWallpaper(conversationId, wp) }
                                                 )
+                                                }
                                         }
                                     }
-                        }
+                                }
                         }
 
                         // Floating translucent capsule bottom tab bar

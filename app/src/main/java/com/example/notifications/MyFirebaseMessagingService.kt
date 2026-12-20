@@ -193,7 +193,7 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
         messageId: String?,
         data: Map<String, String>
     ) {
-        val convTitle = data["conversationTitle"] ?: data["conversation_title"] ?: data["title"] ?: "Univers Chat"
+        val convTitle = data["conversationTitle"] ?: data["conversation_title"] ?: data["title"] ?: "Bubble Chat"
         val senderName = data["senderName"] ?: data["sender_name"] ?: "Member"
         val rawText = data["text"] ?: data["message_text"] ?: data["body"] ?: "New message"
         val isGroup = (data["isGroup"] ?: data["is_group"])?.toBooleanStrictOrNull() ?: false

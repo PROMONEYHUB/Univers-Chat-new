@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">Univers Chat</string>
-    <string name="auth_hero_desc">Univers Chat header artwork</string>
-    <string name="auth_headline">Univers Chat</string>
+    <string name="app_name">Bubble Chat</string>
+    <string name="auth_hero_desc">Bubble Chat header artwork</string>
+    <string name="auth_headline">Bubble Chat</string>
     <string name="auth_subtitle">Private messaging, voice notes, and calls.</string>
     <string name="send_otp_code">Send Code</string>
     <string name="verify_and_continue">Continue</string>
@@ -20,8 +20,8 @@
     <string name="video_call">Video Call</string>
     <string name="incoming_voice_call">Incoming Voice Call</string>
     <string name="incoming_video_call">Incoming Video Call</string>
-    <string name="call_incoming_voice_subtitle">Univers Chat voice call</string>
-    <string name="call_incoming_video_subtitle">Univers Chat video call</string>
+    <string name="call_incoming_voice_subtitle">Bubble Chat voice call</string>
+    <string name="call_incoming_video_subtitle">Bubble Chat video call</string>
     <string name="call_status_calling">Calling</string>
     <string name="call_status_ringing">Ringing</string>
     <string name="call_status_connecting">Connecting</string>

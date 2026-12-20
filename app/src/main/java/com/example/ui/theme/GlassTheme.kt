@@ -40,7 +40,9 @@ data class GlassTokens(
     val cardCornerRadius: Dp,
     val pillCornerRadius: Dp,
     val defaultBlurRadius: Dp,
-    val shadowColor: Color
+    val shadowColor: Color,
+    val outgoingBubbleTop: Color = UniversOutgoingTopDark,
+    val outgoingBubbleBottom: Color = UniversOutgoingBottomDark
 )
 
 val DarkGlassTokens = GlassTokens(
@@ -54,22 +56,24 @@ val DarkGlassTokens = GlassTokens(
     whiteTintMax = 0.08f,
     fallbackGlassTop = TelegramDarkCardSurface,
     fallbackGlassBottom = TelegramDarkCardSurface,
-    borderBrightTopLeft = Color.White.copy(alpha = 0.09f),
-    borderMid = Color.White.copy(alpha = 0.07f),
-    borderFadeBottomRight = Color.White.copy(alpha = 0.05f),
-    innerTopHighlight = Color.White.copy(alpha = 0.03f),
+    borderBrightTopLeft = Color(0xFFB6D2F9).copy(alpha = 0.17f),
+    borderMid = Color(0xFFA9C8F5).copy(alpha = 0.12f),
+    borderFadeBottomRight = Color(0xFFA9C8F5).copy(alpha = 0.075f),
+    innerTopHighlight = Color.White.copy(alpha = 0.08f),
     textPrimary = TelegramDarkLabel,
     textSecondary = TelegramDarkSecondaryLabel,
     accentBlue = UniversPrimary,
-    accentCyan = UniversPrimary,
+    accentCyan = Color(0xFF5CC6FF),
     accentViolet = Color(0xFF818CF8),
     successGreen = UniversSuccess,
     errorRed = UniversError,
     defaultCornerRadius = Dimens.CardRadius,
     cardCornerRadius = Dimens.CardRadius,
     pillCornerRadius = Dimens.PillRadius,
-    defaultBlurRadius = 0.dp,
-    shadowColor = Color.Black.copy(alpha = 0.25f)
+    defaultBlurRadius = 14.dp,
+    shadowColor = Color(0xFF02060F).copy(alpha = 0.50f),
+    outgoingBubbleTop = UniversOutgoingTopDark,
+    outgoingBubbleBottom = UniversOutgoingBottomDark
 )
 
 val LightGlassTokens = GlassTokens(
@@ -83,10 +87,10 @@ val LightGlassTokens = GlassTokens(
     whiteTintMax = 1f,
     fallbackGlassTop = TelegramLightCardSurface,
     fallbackGlassBottom = TelegramLightCardSurface,
-    borderBrightTopLeft = Color(0xFF0F172A).copy(alpha = 0.07f),
+    borderBrightTopLeft = Color(0xFF0F172A).copy(alpha = 0.08f),
     borderMid = Color(0xFF0F172A).copy(alpha = 0.06f),
     borderFadeBottomRight = Color(0xFF0F172A).copy(alpha = 0.04f),
-    innerTopHighlight = Color.White.copy(alpha = 0.50f),
+    innerTopHighlight = Color.White.copy(alpha = 0.65f),
     textPrimary = TelegramLightLabel,
     textSecondary = TelegramLightSecondaryLabel,
     accentBlue = UniversPrimary,
@@ -97,8 +101,10 @@ val LightGlassTokens = GlassTokens(
     defaultCornerRadius = Dimens.CardRadius,
     cardCornerRadius = Dimens.CardRadius,
     pillCornerRadius = Dimens.PillRadius,
-    defaultBlurRadius = 0.dp,
-    shadowColor = Color(0xFF0F172A).copy(alpha = 0.06f)
+    defaultBlurRadius = 14.dp,
+    shadowColor = Color(0xFF0F172A).copy(alpha = 0.08f),
+    outgoingBubbleTop = UniversOutgoingTopLight,
+    outgoingBubbleBottom = UniversOutgoingBottomLight
 )
 
 val LocalGlassTokens = compositionLocalOf { DarkGlassTokens }

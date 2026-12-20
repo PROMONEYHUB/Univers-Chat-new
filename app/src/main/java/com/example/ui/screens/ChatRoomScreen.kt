@@ -15,6 +15,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -211,6 +214,7 @@ fun ChatRoomScreen(
     val editingMessage by viewModel.editingMessage.collectAsStateWithLifecycle()
     val isSending by viewModel.isSending.collectAsStateWithLifecycle()
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
+    val failedMessageIds by viewModel.failedMessageIds.collectAsStateWithLifecycle()
     val voiceUploadState by viewModel.voiceUploadState.collectAsStateWithLifecycle()
 
     var draftText by rememberSaveable(viewModel.conversationId) { mutableStateOf(initialDraftText) }
@@ -224,6 +228,7 @@ fun ChatRoomScreen(
     var messageToForward by remember { mutableStateOf<Message?>(null) }
     var lightboxState by remember { mutableStateOf<Triple<Bitmap, String, String>?>(null) }
     var showPollDialog by remember { mutableStateOf(false) }
+    var showStickerGifPicker by remember { mutableStateOf(false) }
     var showGroupInfoDialog by remember { mutableStateOf(false) }
     var showDirectInfoDialog by remember { mutableStateOf(false) }
     var showGalleryDialog by remember { mutableStateOf(false) }
@@ -340,6 +345,15 @@ fun ChatRoomScreen(
         null
     }
     val isE2eeActive = !isGroup && !peerE2eeKey.isNullOrBlank()
+
+    LaunchedEffect(conversation, currentUserProfile, peerE2eeKey, linkPreviewsEnabled) {
+        viewModel.updateOutboxContext(
+            conversation = conversation,
+            senderProfile = currentUserProfile,
+            peerE2eeKey = peerE2eeKey,
+            linkPreviewsEnabled = linkPreviewsEnabled
+        )
+    }
 
     val hasExpiringMessages = (conversation?.disappearingDurationMs ?: 0L) > 0L ||
         messages.any { it.expiresAt != null }
@@ -698,7 +712,7 @@ fun ChatRoomScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             ) {
-                val topBarBg = if (tokens.isDark) Color(0xFF0D1017) else Color(0xFFFFFFFF)
+                val topBarBg = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else Color(0xFFFFFFFF)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1032,9 +1046,9 @@ fun ChatRoomScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = errorBanner.orEmpty(),
@@ -1042,7 +1056,35 @@ fun ChatRoomScreen(
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.weight(1f)
                             )
-                            IconButton(onClick = viewModel::clearErrorBanner) {
+                            val retryTargetId = failedMessageIds.lastOrNull()
+                            val convForRetry = conversation
+                            val profileForRetry = currentUserProfile
+                            if (retryTargetId != null && convForRetry != null && profileForRetry != null) {
+                                TextButton(
+                                    onClick = {
+                                        haptics.lightTap()
+                                        viewModel.retryFailedMessage(
+                                            failedMessageId = retryTargetId,
+                                            conversation = convForRetry,
+                                            senderProfile = profileForRetry,
+                                            peerE2eeKey = peerE2eeKey,
+                                            linkPreviewsEnabled = linkPreviewsEnabled
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("error_banner_retry_button")
+                                ) {
+                                    Text(
+                                        text = "Retry",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = viewModel::clearErrorBanner,
+                                modifier = Modifier.testTag("error_banner_dismiss_button")
+                            ) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Dismiss error")
                             }
                         }
@@ -1115,6 +1157,28 @@ fun ChatRoomScreen(
                                 val onSwipeReplyAction = remember(viewModel) {
                                     { msg: Message -> viewModel.setReplyTarget(msg) }
                                 }
+                                val onRetryFailedAction = remember(viewModel, conversation, currentUserProfile, peerE2eeKey, linkPreviewsEnabled) {
+                                    { msgId: String ->
+                                        val conv = conversation
+                                        val profile = currentUserProfile
+                                        if (conv != null && profile != null) {
+                                            haptics.lightTap()
+                                            viewModel.retryFailedMessage(
+                                                failedMessageId = msgId,
+                                                conversation = conv,
+                                                senderProfile = profile,
+                                                peerE2eeKey = peerE2eeKey,
+                                                linkPreviewsEnabled = linkPreviewsEnabled
+                                            )
+                                        }
+                                    }
+                                }
+                                val onDismissFailedAction = remember(viewModel) {
+                                    { msgId: String ->
+                                        haptics.lightTap()
+                                        viewModel.dismissFailedMessage(msgId)
+                                    }
+                                }
                                 ChatRoomMessageList(
                                     preparedRows = preparedRows,
                                     listState = listState,
@@ -1135,6 +1199,8 @@ fun ChatRoomScreen(
                                     onCycleVoiceSpeed = onCycleVoiceSpeedAction,
                                     onSeekVoice = onSeekVoiceAction,
                                     onSwipeReply = onSwipeReplyAction,
+                                    onRetryFailedMessage = onRetryFailedAction,
+                                    onDismissFailedMessage = onDismissFailedAction,
                                     starredMessageIds = starredMessageIds
                                 )
                             }
@@ -1143,10 +1209,10 @@ fun ChatRoomScreen(
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = floatingDateLabel != null,
-                        enter = fadeIn(tween(150, easing = UniversMotion.FluidOutEasing)) +
-                            scaleIn(initialScale = 0.88f, animationSpec = Motion.SnappyFloat),
-                        exit = fadeOut(tween(180, easing = UniversMotion.SoftInOutEasing)) +
-                            scaleOut(targetScale = 0.90f, animationSpec = tween(160)),
+                        enter = fadeIn(tween(140, easing = UniversMotion.FluidOutEasing)) +
+                            scaleIn(initialScale = 0.86f, animationSpec = Motion.Pop),
+                        exit = fadeOut(tween(160, easing = UniversMotion.SoftInOutEasing)) +
+                            scaleOut(targetScale = 0.90f, animationSpec = tween(140)),
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 6.dp)
@@ -1224,8 +1290,11 @@ fun ChatRoomScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     color = tokens.accentCyan
                                 )
+                                val formattedBannerPreview = remember(bannerTarget?.text) {
+                                    RichMessageMedia.formatCompactPreviewText(bannerTarget?.text)
+                                }
                                 Text(
-                                    text = bannerTarget?.text.orEmpty().ifBlank { "Photo / Voice / Poll" },
+                                    text = formattedBannerPreview.ifBlank { "Photo / Voice / Poll" },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tokens.textSecondary,
                                     maxLines = 1,
@@ -1385,6 +1454,7 @@ fun ChatRoomScreen(
                             voiceRecorder.cancel()
                         },
                         onSendVoiceRecord = finishAndSendVoiceRecording,
+                        onOpenStickers = { showStickerGifPicker = true },
                         enterKeySends = enterKeySends
                     )
                 }
@@ -1514,6 +1584,34 @@ fun ChatRoomScreen(
             onCreatePoll = { question, options ->
                 showPollDialog = false
                 viewModel.sendPoll(conversation, currentUserProfile, question, options) {}
+            }
+        )
+    }
+
+    if (showStickerGifPicker && conversation != null && currentUserProfile != null) {
+        StickerGifPickerSheet(
+            onDismiss = { showStickerGifPicker = false },
+            onSendSticker = { emoji ->
+                haptics.success()
+                isTrayOpen = false
+                viewModel.sendOrEditText(
+                    conversation = conversation,
+                    senderProfile = currentUserProfile,
+                    text = emoji,
+                    peerE2eeKey = peerE2eeKey,
+                    linkPreviewsEnabled = false
+                ) {}
+            },
+            onSendGifUrl = { gifUrl, _ ->
+                haptics.success()
+                isTrayOpen = false
+                viewModel.sendOrEditText(
+                    conversation = conversation,
+                    senderProfile = currentUserProfile,
+                    text = gifUrl,
+                    peerE2eeKey = peerE2eeKey,
+                    linkPreviewsEnabled = true
+                ) {}
             }
         )
     }
@@ -1944,26 +2042,49 @@ private fun ChatRoomHeaderIdentityRow(
                 modifier = Modifier.sharedChatTitle(conversationId)
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = when {
-                    isConnectingColdStart -> "Connecting…"
-                    typingHeaderSubtitle != null -> typingHeaderSubtitle
-                    activeDirectStatus != null -> activeDirectStatus
-                    isOtherOnline -> "Online"
-                    else -> subtitle
+            val headerReduceMotion = com.example.ui.components.useReduceMotion()
+            val headerSubtitleText = when {
+                isConnectingColdStart -> "Connecting…"
+                typingHeaderSubtitle != null -> typingHeaderSubtitle
+                activeDirectStatus != null -> activeDirectStatus
+                isOtherOnline -> "Online"
+                else -> subtitle
+            }
+            val headerSubtitleColor = when {
+                isConnectingColdStart -> Color(0xFFF59E0B)
+                typingHeaderSubtitle != null -> tokens.accentCyan
+                activeDirectStatus != null -> tokens.textPrimary.copy(alpha = 0.86f)
+                isOtherOnline -> tokens.successGreen
+                else -> tokens.textSecondary
+            }
+            val headerSubtitleWeight = if (isConnectingColdStart || typingHeaderSubtitle != null || isOtherOnline || activeDirectStatus != null) {
+                FontWeight.Medium
+            } else {
+                FontWeight.Normal
+            }
+            androidx.compose.animation.AnimatedContent(
+                targetState = headerSubtitleText,
+                transitionSpec = {
+                    if (headerReduceMotion) {
+                        fadeIn(Motion.fadeTween()) togetherWith fadeOut(Motion.fadeTween())
+                    } else {
+                        (fadeIn(tween(150, easing = UniversMotion.FluidOutEasing)) +
+                            slideInVertically(tween(180, easing = UniversMotion.FluidOutEasing)) { it / 2 }) togetherWith
+                            (fadeOut(tween(120)) +
+                                slideOutVertically(tween(150, easing = UniversMotion.FluidOutEasing)) { -it / 2 })
+                    }
                 },
-                style = MaterialTheme.typography.labelMedium,
-                color = when {
-                    isConnectingColdStart -> Color(0xFFF59E0B)
-                    typingHeaderSubtitle != null -> tokens.accentCyan
-                    activeDirectStatus != null -> tokens.textPrimary.copy(alpha = 0.86f)
-                    isOtherOnline -> tokens.successGreen
-                    else -> tokens.textSecondary
-                },
-                fontWeight = if (isConnectingColdStart || typingHeaderSubtitle != null || isOtherOnline || activeDirectStatus != null) FontWeight.Medium else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                label = "chat_header_subtitle_morph"
+            ) { liveSubtitle ->
+                Text(
+                    text = liveSubtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = headerSubtitleColor,
+                    fontWeight = headerSubtitleWeight,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -2047,9 +2168,12 @@ private fun ChatRoomMessageList(
     onCycleVoiceSpeed: () -> Unit,
     onSeekVoice: (Message, Float) -> Unit,
     onSwipeReply: (Message) -> Unit,
+    onRetryFailedMessage: (String) -> Unit = {},
+    onDismissFailedMessage: (String) -> Unit = {},
     starredMessageIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier
 ) {
+    val listRenderTimeMs = remember(preparedRows) { System.currentTimeMillis() }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(top = 12.dp, bottom = 14.dp),
@@ -2061,10 +2185,9 @@ private fun ChatRoomMessageList(
             contentType = { row -> row.contentType }
         ) { row ->
             val msg = row.originalMessage
-            val nowMs = System.currentTimeMillis()
             val msgTimeMs = msg.createdAt?.toMillisSafe() ?: 0L
             val isFreshArrival = msg.syncStatus == Message.SYNC_SENDING ||
-                (msgTimeMs > 0L && (nowMs - msgTimeMs) in 0L..1_500L)
+                (msgTimeMs > 0L && (listRenderTimeMs - msgTimeMs) in 0L..1_500L)
             val shouldAnimateEntrance = hasCapturedInitialKeys &&
                 row.key !in initialMessageKeys &&
                 isFreshArrival
@@ -2078,7 +2201,7 @@ private fun ChatRoomMessageList(
                 modifier = Modifier.animateItem(
                     fadeInSpec = Motion.fadeTween(),
                     fadeOutSpec = Motion.fadeTween(),
-                    placementSpec = Motion.cardSpring()
+                    placementSpec = tween(durationMillis = 160, easing = UniversMotion.FluidOutEasing)
                 )
             ) {
                 if (row.showDayHeader) {
@@ -2111,6 +2234,43 @@ private fun ChatRoomMessageList(
                         senderProfileColorId = senderProfileColorId,
                         isStarred = msg.id.orEmpty() in starredMessageIds
                     )
+                }
+                if (row.isOwnMessage && msg.syncStatus == Message.SYNC_FAILED) {
+                    val failedId = msg.id.orEmpty()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 12.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Not sent",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        TextButton(
+                            onClick = { onRetryFailedMessage(failedId) },
+                            modifier = Modifier.testTag("retry_failed_message_button")
+                        ) {
+                            Text(
+                                text = "Retry",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        TextButton(
+                            onClick = { onDismissFailedMessage(failedId) },
+                            modifier = Modifier.testTag("dismiss_failed_message_button")
+                        ) {
+                            Text(
+                                text = "Discard",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }

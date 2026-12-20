@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -757,7 +758,22 @@ typealias TelegramPreferencesState = UniversPreferencesState
 fun UniversChatWallpaper(
     modifier: Modifier = Modifier
 ) {
-    LiquidGlassMeshBackground(modifier = modifier)
+    val tokens = com.example.ui.theme.LocalGlassTokens.current
+    val gradientColors = if (tokens.isDark) {
+        listOf(Color(0xFF0A1220), Color(0xFF0D1727), Color(0xFF09101C))
+    } else {
+        listOf(Color(0xFFE7EFFA), Color(0xFFDCE8F6), Color(0xFFE4ECF7))
+    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(gradientColors))
+    ) {
+        TelegramDoodlePattern(
+            color = if (tokens.isDark) Color.White.copy(alpha = 0.055f) else Color(0xFF2B5278).copy(alpha = 0.08f),
+            modifier = Modifier.matchParentSize()
+        )
+    }
 }
 
 @Composable
@@ -772,7 +788,7 @@ fun UniversLogoMark(
 ) {
     Image(
         painter = painterResource(id = R.drawable.img_universchat_logo),
-        contentDescription = "Univers Chat logo",
+        contentDescription = "Bubble Chat logo",
         contentScale = ContentScale.Crop,
         modifier = modifier
             .size(size)

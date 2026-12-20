@@ -731,6 +731,7 @@ service cloud.firestore {
                            'isEncrypted', 'e2eeVersion', 'ephemeralPublicKey', 'encryptionIv', 'senderIdentityKey',
                            'linkPreview',
                            'deliveredTo', 'delivered', 'deliveredAt', 'readBy', 'readAt',
+                           'expiresAt',
                            'isEdited', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidMessage(incoming()) &&
