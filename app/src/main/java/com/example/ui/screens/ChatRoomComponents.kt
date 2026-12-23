@@ -170,72 +170,64 @@ fun PinnedMessageBanner(
     val tokens = LocalGlassTokens.current
     val accentPrimary = tokens.accentCyan
 
-    GlassSurface(
-        shape = RoundedCornerShape(22.dp),
-        blurRadius = 16.dp,
-        pressScale = 0.98f,
-        onClick = {
-            haptics.lightTap()
-            onJumpToPinned()
-        },
-        contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(tokens.fallbackGlassTop)
+            .clickable {
+                haptics.lightTap()
+                onJumpToPinned()
+            }
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
             .testTag("pinned_message_banner")
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.CenterVertically
+                .width(2.5.dp)
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(accentPrimary)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Icon(
+            imageVector = Icons.Rounded.PushPin,
+            contentDescription = null,
+            tint = accentPrimary,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (senderName.isNotBlank()) "Pinned · $senderName" else "Pinned Message",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = accentPrimary
+            )
+            Text(
+                text = preview.ifBlank { "Media attachment" },
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(
+            onClick = {
+                haptics.lightTap()
+                onUnpin()
+            },
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("unpin_message_button")
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(accentPrimary)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
             Icon(
-                imageVector = Icons.Rounded.PushPin,
-                contentDescription = null,
-                tint = accentPrimary,
-                modifier = Modifier.size(16.dp)
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Unpin message",
+                tint = tokens.textSecondary,
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (senderName.isNotBlank()) "Pinned · $senderName" else "Pinned Message",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accentPrimary
-                )
-                Text(
-                    text = preview.ifBlank { "Media attachment" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(
-                onClick = {
-                    haptics.lightTap()
-                    onUnpin()
-                },
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("unpin_message_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Unpin message",
-                    tint = tokens.textSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
     }
 }
@@ -252,6 +244,7 @@ fun IosQuickInsertTray(
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
     val iconColor = tokens.textPrimary
+    val chipBg = if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
 
     AnimatedVisibility(
         visible = visible,
@@ -261,33 +254,34 @@ fun IosQuickInsertTray(
             shrinkVertically(tween(180, easing = UniversMotion.FluidOutEasing)),
         modifier = modifier
     ) {
-        GlassSurface(
-            shape = RoundedCornerShape(24.dp),
-            blurRadius = 18.dp,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .background(tokens.canvasBase)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                GlassSurface(
+                Surface(
                     shape = CircleShape,
-                    enableBlur = false,
-                    tintAlpha = if (tokens.isDark) 0.14f else 0.65f,
-                    pressScale = 0.94f,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                    onClick = {
-                        haptics.lightTap()
-                        onPickPhoto()
-                    },
-                    modifier = Modifier.testTag("attach_photo_button")
+                    color = chipBg,
+                    modifier = Modifier
+                        .border(0.75.dp, tokens.borderMid, CircleShape)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.lightTap()
+                            onPickPhoto()
+                        }
+                        .testTag("attach_photo_button")
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.AddPhotoAlternate,
                             contentDescription = "Attach photo",
@@ -304,18 +298,21 @@ fun IosQuickInsertTray(
                     }
                 }
 
-                GlassSurface(
+                Surface(
                     shape = CircleShape,
-                    enableBlur = false,
-                    tintAlpha = if (tokens.isDark) 0.14f else 0.65f,
-                    pressScale = 0.94f,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                    onClick = {
-                        haptics.lightTap()
-                        onRecordVoice()
-                    }
+                    color = chipBg,
+                    modifier = Modifier
+                        .border(0.75.dp, tokens.borderMid, CircleShape)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.lightTap()
+                            onRecordVoice()
+                        }
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Mic,
                             contentDescription = null,
@@ -332,19 +329,22 @@ fun IosQuickInsertTray(
                     }
                 }
 
-                GlassSurface(
+                Surface(
                     shape = CircleShape,
-                    enableBlur = false,
-                    tintAlpha = if (tokens.isDark) 0.14f else 0.65f,
-                    pressScale = 0.94f,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                    onClick = {
-                        haptics.lightTap()
-                        onCreatePoll()
-                    },
-                    modifier = Modifier.testTag("create_poll_button")
+                    color = chipBg,
+                    modifier = Modifier
+                        .border(0.75.dp, tokens.borderMid, CircleShape)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.lightTap()
+                            onCreatePoll()
+                        }
+                        .testTag("create_poll_button")
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Poll,
                             contentDescription = "Create poll",
@@ -392,9 +392,10 @@ fun IosMessageComposerBar(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsTelegramDark.current
+    val tokens = LocalGlassTokens.current
     val haptics = rememberIosHaptics()
-    val plusColor = if (isDark) Color.White else Color(0xFF2563EB)
-    val sendActiveColor = if (isDark) Color(0xFF2563EB) else Color(0xFF2563EB)
+    val plusColor = if (isDark) tokens.textPrimary else tokens.accentBlue
+    val sendActiveColor = tokens.accentBlue
     val hasDraftText = draftText.trim().isNotEmpty()
     val canSendText = canInteract && hasDraftText && !isSending
 
@@ -417,28 +418,26 @@ fun IosMessageComposerBar(
         floatArrayOf(0.42f, 0.72f, 0.56f, 0.94f, 0.65f, 1.0f, 0.78f, 0.48f, 0.86f, 0.62f, 0.90f, 0.50f)
     }
 
-    val tokens = LocalGlassTokens.current
     val reduceMotion = com.example.ui.components.useReduceMotion()
     val scope = rememberCoroutineScope()
-    val circleButtonColor = Color.White.copy(alpha = if (tokens.isDark) 0.10f else 0.35f)
+    val circleButtonColor = if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
     val inputTextColor = tokens.textPrimary
     val placeholderColor = tokens.textSecondary
     var isInputFocused by remember { mutableStateOf(false) }
     val sendLaunchProgress = remember { androidx.compose.animation.core.Animatable(0f) }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+    Column(
+        modifier = modifier.fillMaxWidth()
     ) {
-        GlassSurface(
-            shape = RoundedCornerShape(24.dp),
-            blurRadius = 20.dp,
-            highlighted = isInputFocused || isRecordingAudio,
-            highlightColor = if (isRecordingAudio) IosRed else tokens.accentBlue,
-            shadowElevation = 2.dp,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-            modifier = Modifier.fillMaxWidth()
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = tokens.borderMid
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(tokens.canvasBase)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             AnimatedContent(
                 targetState = isRecordingAudio,
@@ -550,16 +549,12 @@ fun IosMessageComposerBar(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
-                                        )
-                                    )
+                                    .background(tokens.accentBlue)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
                                     contentDescription = "Send voice message",
-                                    tint = Color.White,
+                                    tint = tokens.onAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -603,7 +598,7 @@ fun IosMessageComposerBar(
                                 .heightIn(min = 40.dp, max = 120.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    if (tokens.isDark) Color(0xFF17253E) else Color(0xFFEDF2F8)
+                                    if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
                                 )
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
                             contentAlignment = Alignment.CenterStart
@@ -702,17 +697,13 @@ fun IosMessageComposerBar(
                                         .bouncyPressScale(0.88f)
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
-                                            )
-                                        )
+                                        .background(tokens.accentBlue)
                                         .clickable(enabled = canSendText && !isSending) {
                                             if (!reduceMotion) {
                                                 scope.launch {
                                                     sendLaunchProgress.snapTo(0f)
                                                     sendLaunchProgress.animateTo(1f, tween(160, easing = UniversMotion.FluidOutEasing))
-                                                    sendLaunchProgress.animateTo(0f, Motion.defaultSpring())
+                                                    sendLaunchProgress.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 400f))
                                                 }
                                             }
                                             onSend()
@@ -721,7 +712,7 @@ fun IosMessageComposerBar(
                                 ) {
                                     if (isSending) {
                                         CircularProgressIndicator(
-                                            color = Color.White,
+                                            color = tokens.onAccent,
                                             strokeWidth = 2.dp,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -730,7 +721,7 @@ fun IosMessageComposerBar(
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Rounded.Send,
                                             contentDescription = "Send message",
-                                            tint = Color.White,
+                                            tint = tokens.onAccent,
                                             modifier = Modifier
                                                 .size(19.dp)
                                                 .graphicsLayer {
@@ -831,61 +822,54 @@ fun JumpToLatestButton(
 fun ChatRoomEmptyState(
     isSearchFiltered: Boolean,
     searchQuery: String,
+    flyToConversation: Boolean = false,
+    onFlyFinished: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(28.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        GlassSurface(
-            shape = RoundedCornerShape(28.dp),
-            blurRadius = 20.dp,
-            shadowElevation = 12.dp,
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 26.dp)
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                GlassSurface(
-                    shape = CircleShape,
-                    enableBlur = false,
-                    highlighted = true,
-                    highlightColor = tokens.accentCyan,
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(62.dp)
-                        .cinematicBreathing(minScale = 0.96f, maxScale = 1.04f)
-                ) {
-                    Icon(
-                        imageVector = if (isSearchFiltered) Icons.Rounded.Search else Icons.Rounded.WavingHand,
-                        contentDescription = null,
-                        tint = tokens.textPrimary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = if (isSearchFiltered) "No messages found" else "No messages yet",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (isSearchFiltered) {
-                        "Nothing matched \"$searchQuery\" in this chat."
-                    } else {
-                        "Send a message, photo, or voice note below."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary,
-                    textAlign = TextAlign.Center
-                )
-            }
+        if (isSearchFiltered) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = tokens.textSecondary,
+                modifier = Modifier.size(36.dp)
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+        } else {
+            com.example.ui.components.EmptyStateBubblesIllustration(
+                flyToConversation = flyToConversation,
+                onFlyFinished = onFlyFinished,
+                modifier = Modifier.size(width = 210.dp, height = 148.dp)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
         }
+        Text(
+            text = if (isSearchFiltered) "No matches" else "Start the conversation",
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontSize = androidx.compose.ui.unit.TextUnit(30f, androidx.compose.ui.unit.TextUnitType.Sp),
+                lineHeight = androidx.compose.ui.unit.TextUnit(36f, androidx.compose.ui.unit.TextUnitType.Sp)
+            ),
+            color = tokens.textPrimary,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = if (isSearchFiltered) {
+                "Nothing matched \"$searchQuery\" in this chat."
+            } else {
+                "Send a note, photo, or voice message below."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.textSecondary,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -895,23 +879,19 @@ fun DayDividerPill(label: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp),
+            .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = CircleShape,
-            color = if (tokens.isDark) Color(0xCC111A27) else Color(0xD9FFFFFF),
-            shadowElevation = if (tokens.isDark) 2.dp else 3.dp,
-            modifier = Modifier.border(0.6.dp, tokens.borderMid, CircleShape)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = if (tokens.isDark) Color.White.copy(alpha = 0.86f) else Color(0xFF334155),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = tokens.textSecondary,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (tokens.isDark) Color(0xFF171718) else Color(0xFFF1EDE7))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+        )
     }
 }
 
@@ -1032,9 +1012,9 @@ fun TypingIndicatorBubble(
         Spacer(modifier = Modifier.width(6.dp))
         Surface(
             shape = bubbleShape,
-            color = if (tokens.isDark) Color(0xFF182232) else Color.White,
-            shadowElevation = if (tokens.isDark) 1.dp else 2.dp,
-            modifier = Modifier.border(0.6.dp, tokens.borderMid, bubbleShape)
+            color = if (tokens.isDark) Color(0xFF171718) else Color.White,
+            shadowElevation = 0.dp,
+            modifier = if (tokens.isDark) Modifier else Modifier.border(0.5.dp, tokens.borderMid, bubbleShape)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

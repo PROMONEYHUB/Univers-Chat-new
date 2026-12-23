@@ -200,8 +200,8 @@ fun MessageBubble(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = if (tokens.isDark) Color(0xFF161B25) else Color(0xFFE8EEF7),
-                    modifier = Modifier.border(0.5.dp, tokens.borderMid, CircleShape)
+                    color = if (tokens.isDark) Color(0xFF171718) else Color(0xFFF1EDE7),
+                    modifier = if (tokens.isDark) Modifier else Modifier.border(0.5.dp, tokens.borderMid, CircleShape)
                 ) {
                     Text(
                         text = systemText,
@@ -239,8 +239,8 @@ fun MessageBubble(
         LaunchedEffect(messageId) {
             launch { enterAlpha.animateTo(1f, Motion.fadeTween()) }
             if (!reduceMotion) {
-                launch { enterScale.animateTo(1f, Motion.Card) }
-                launch { enterTranslationY.animateTo(0f, Motion.Card) }
+                launch { enterScale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 400f)) }
+                launch { enterTranslationY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 400f)) }
             }
         }
         Modifier.graphicsLayer {
@@ -304,27 +304,25 @@ fun MessageBubble(
 
     val bubbleBgBrush = remember(isOwnMessage, isDark, tokens) {
         when {
-            isOwnMessage -> Brush.verticalGradient(
-                listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
-            )
-            isDark -> SolidColor(com.example.ui.theme.TelegramIncomingBubbleDark)
+            isOwnMessage -> SolidColor(tokens.accentBlue)
+            isDark -> SolidColor(tokens.fallbackGlassTop)
             else -> SolidColor(Color.White)
         }
     }
     val textColor = when {
-        isOwnMessage -> Color.White
+        isOwnMessage -> tokens.onAccent
         else -> tokens.textPrimary
     }
     val subtleColor = when {
-        isOwnMessage -> Color.White.copy(alpha = 0.82f)
+        isOwnMessage -> tokens.onAccent.copy(alpha = 0.80f)
         else -> tokens.textSecondary
     }
     val tickColor = when {
-        isOwnMessage -> Color(0xFFE0E7FF)
+        isOwnMessage -> tokens.onAccent
         else -> tokens.accentCyan
     }
     val accentBarColor = when {
-        isOwnMessage -> Color.White.copy(alpha = 0.90f)
+        isOwnMessage -> tokens.onAccent.copy(alpha = 0.90f)
         else -> tokens.accentCyan
     }
 
@@ -336,10 +334,10 @@ fun MessageBubble(
     }
 
     val bubbleBorderModifier = remember(isOwnMessage, isDark, bubbleShape, tokens) {
-        if (isOwnMessage) {
+        if (isOwnMessage || isDark) {
             Modifier
         } else {
-            Modifier.border(0.6.dp, tokens.borderMid, bubbleShape)
+            Modifier.border(0.5.dp, tokens.borderMid, bubbleShape)
         }
     }
 
@@ -464,8 +462,8 @@ fun MessageBubble(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isDark) Color(0xFF152540).copy(alpha = 0.85f)
-                                    else Color(0xFF0F172A).copy(alpha = 0.45f)
+                                    if (isDark) Color(0xFF171718).copy(alpha = 0.88f)
+                                    else Color(0xFF161616).copy(alpha = 0.56f)
                                 )
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
@@ -776,7 +774,7 @@ fun MessageBubble(
                                                 .fillMaxWidth()
                                                 .height(182.dp)
                                                 .clip(RoundedCornerShape(15.dp))
-                                                .background(if (isDark) Color(0xFF0B1424) else Color(0xFFE6ECF6))
+                                                .background(if (isDark) Color(0xFF141415) else Color(0xFFF1EDE7))
                                                 .border(
                                                     width = 0.75.dp,
                                                     color = Color.White.copy(alpha = 0.14f),
@@ -963,7 +961,7 @@ fun MessageBubble(
                                         message.syncStatus == com.example.data.model.Message.SYNC_FAILED ->
                                             Triple(Icons.Rounded.ErrorOutline, Color(0xFFFF453A), "Failed to send")
                                         isRead ->
-                                            Triple(Icons.Rounded.DoneAll, if (isDark) Color.White else Color(0xFF2563EB), "Read")
+                                            Triple(Icons.Rounded.DoneAll, if (isDark) tokens.onAccent else tokens.accentBlue, "Read")
                                         isDelivered ->
                                             Triple(Icons.Rounded.DoneAll, subtleColor, "Delivered")
                                         else ->
@@ -1147,9 +1145,9 @@ private fun LinkPreviewSkeletonCard(
     val bg = if (isOwnMessage) {
         Color.White.copy(alpha = 0.14f)
     } else if (tokens.isDark) {
-        Color(0xFF1F2633)
+        Color(0xFF212123)
     } else {
-        Color(0xFFF3F6FB)
+        Color(0xFFF1EDE7)
     }
     val borderColor = if (isOwnMessage) Color.White.copy(alpha = 0.22f) else tokens.borderMid
 
@@ -1250,9 +1248,9 @@ private fun LinkPreviewCard(
     val bg = if (isOwnMessage) {
         Color.White.copy(alpha = 0.14f)
     } else if (tokens.isDark) {
-        Color(0xFF1F2633)
+        Color(0xFF212123)
     } else {
-        Color(0xFFF3F6FB)
+        Color(0xFFF1EDE7)
     }
     val borderColor = if (isOwnMessage) Color.White.copy(alpha = 0.22f) else tokens.borderMid
 
@@ -1717,8 +1715,8 @@ private fun TapbackEmojiPill(
     }
     val countColor = when {
         summary.reactedByCurrentUser -> Color.White
-        isDark -> Color(0xFFE2E8F0)
-        else -> Color(0xFF1E293B)
+        isDark -> Color(0xFFF4F1EC)
+        else -> Color(0xFF212123)
     }
 
     Surface(
@@ -1942,10 +1940,9 @@ private fun VoiceMessageBubbleContent(
         )
     }
     val inactiveWaveColor = Color(0xFF52525B)
-    val playButtonBrush = remember {
-        Brush.linearGradient(
-            colors = listOf(Color(0xFF2563EB), Color(0xFF1D4ED8))
-        )
+    val tokens = LocalGlassTokens.current
+    val playButtonBrush = remember(tokens.accentBlue) {
+        androidx.compose.ui.graphics.SolidColor(tokens.accentBlue)
     }
 
     Row(
@@ -2224,9 +2221,9 @@ fun MessageActionsDialog(
                 tailWidth = 6.dp
             )
             val previewBgBrush = if (isOwnMessage) {
-                Brush.verticalGradient(listOf(previewTokens.outgoingBubbleTop, previewTokens.outgoingBubbleBottom))
+                SolidColor(previewTokens.accentBlue)
             } else {
-                SolidColor(if (previewTokens.isDark) Color(0xFF182232) else Color.White)
+                SolidColor(if (previewTokens.isDark) Color(0xFF171718) else Color.White)
             }
             Box(
                 modifier = Modifier

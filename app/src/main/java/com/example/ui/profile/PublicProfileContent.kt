@@ -147,16 +147,19 @@ fun PublicProfileScaffold(
                 val mainAnimatedScope = this
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    containerColor = Color.Transparent,
+                    containerColor = tokens.canvasBase,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
-                        Surface(color = headerTint, modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(tokens.canvasBase)
+                                .statusBarsPadding()
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .statusBarsPadding()
-                                    .height(56.dp)
-                                    .padding(horizontal = 6.dp),
+                                    .padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 IconButton(
@@ -169,20 +172,22 @@ fun PublicProfileScaffold(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                         contentDescription = "Back",
-                                        tint = Color.White
+                                        tint = tokens.textPrimary
                                     )
                                 }
                                 Text(
                                     text = topBarTitle,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    ),
+                                    color = tokens.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 topActions()
                             }
+                            androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
                         }
                     }
                 ) { innerPadding ->

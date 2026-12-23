@@ -430,14 +430,36 @@ fun Modifier.iosSwipeBack(
 }
 
 /**
- * Staggered fade-and-slide-up entrance for list items on first load.
- * Caps stagger delay to initial visible items (index <= 7) so fast scrolling stays razor-sharp.
- * Bypasses translation when accessibility Reduce Motion is active.
+ * Staggered fade-and-slide-up entrance for list items (30ms stagger capped at first 10 rows).
+ * Uses graphicsLayer strictly so scrolling stays crisp; skipped when Reduce Motion is enabled.
  */
 fun Modifier.staggeredEntrance(
-    @Suppress("UNUSED_PARAMETER") index: Int,
-    @Suppress("UNUSED_PARAMETER") baseDelayMs: Int = 24
-): Modifier = this
+    index: Int,
+    baseDelayMs: Int = 30
+): Modifier = composed {
+    val reduceMotion = useReduceMotion()
+    if (reduceMotion || index > 10) return@composed this
+    val progress = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val slideDistancePx = with(density) { 14.dp.toPx() }
+    LaunchedEffect(Unit) {
+        if (index > 0) {
+            kotlinx.coroutines.delay((index * baseDelayMs).toLong())
+        }
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.80f,
+                stiffness = 400f
+            )
+        )
+    }
+    this.graphicsLayer {
+        val p = progress.value
+        alpha = p.coerceIn(0f, 1f)
+        translationY = (1f - p) * slideDistancePx
+    }
+}
 
 /**
  * Zero-overhead passthrough replacing offscreen DstIn blending layers on scrolling lists.

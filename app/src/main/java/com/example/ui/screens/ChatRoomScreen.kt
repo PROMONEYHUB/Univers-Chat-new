@@ -255,6 +255,7 @@ fun ChatRoomScreen(
         }
     }
     var isTrayOpen by remember { mutableStateOf(false) }
+    var firstMessageFlying by remember(viewModel.conversationId) { mutableStateOf(false) }
     var pendingGroupCallVideo by remember { mutableStateOf<Boolean?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
 
@@ -712,7 +713,7 @@ fun ChatRoomScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             ) {
-                val topBarBg = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else Color(0xFFFFFFFF)
+                val topBarBg = tokens.canvasBase
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1143,10 +1144,12 @@ fun ChatRoomScreen(
                         }
 
                         is UiState.Success -> {
-                            if (preparedRows.isEmpty()) {
+                            if (preparedRows.isEmpty() || firstMessageFlying) {
                                 ChatRoomEmptyState(
                                     isSearchFiltered = showSearchBar && inChatSearchQuery.isNotBlank(),
-                                    searchQuery = inChatSearchQuery
+                                    searchQuery = inChatSearchQuery,
+                                    flyToConversation = firstMessageFlying,
+                                    onFlyFinished = { firstMessageFlying = false }
                                 )
                             } else {
                                 val onSelectMessageAction = remember { { msg: Message -> if (msg.type != Message.TYPE_SYSTEM) selectedMessageForActions = msg } }
@@ -1320,7 +1323,7 @@ fun ChatRoomScreen(
                 }
 
                 val blockedOtherId = otherId
-                if (isOtherBlocked && blockedOtherId != null) {
+                if (isOtherBlocked) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxWidth()
@@ -1436,6 +1439,9 @@ fun ChatRoomScreen(
                             draftText = ""
                             onDraftTextChanged("")
                             isTrayOpen = false
+                            if (preparedRows.isEmpty() && !showSearchBar) {
+                                firstMessageFlying = true
+                            }
                             viewModel.sendOrEditText(
                                 conversation = conv,
                                 senderProfile = profile,
@@ -1817,7 +1823,7 @@ fun ChatRoomScreen(
     }
 
     val activePeerKey = peerE2eeKey
-    if (showE2eeSafetyDialog && isE2eeActive && activePeerKey != null) {
+    if (showE2eeSafetyDialog && isE2eeActive) {
         val localPubKey by produceState<String?>(
             initialValue = null,
             key1 = viewModel.currentUserId

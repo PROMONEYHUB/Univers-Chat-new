@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -102,6 +103,7 @@ import com.example.ui.components.Motion
 import com.example.ui.components.UniversChatsSkeletonLoading
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.viewmodel.ChatFilter
 import kotlinx.coroutines.async
@@ -402,7 +404,7 @@ fun ChatsScreen(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            val topBarBg = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else Color(0xFFFFFFFF)
+            val topBarBg = tokens.canvasBase
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -412,8 +414,7 @@ fun ChatsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp)
-                        .padding(start = 12.dp, end = 10.dp),
+                        .padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isLockedFolderOpen) {
@@ -506,8 +507,11 @@ fun ChatsScreen(
                                         } else {
                                             "Chats"
                                         },
-                                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
-                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.displayMedium.copy(
+                                            fontSize = 38.sp,
+                                            lineHeight = 40.sp,
+                                            letterSpacing = (-0.5).sp
+                                        ),
                                         color = tokens.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -549,45 +553,6 @@ fun ChatsScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (onOpenNotifications != null) {
-                                HeaderCircleIconButton(
-                                    icon = Icons.Rounded.NotificationsNone,
-                                    contentDescription = "Notifications center",
-                                    showBadgeDot = unreadConvCount > 0 || hasMissedCallAlert,
-                                    badgeColor = tokens.errorRed,
-                                    iconTint = tokens.textPrimary,
-                                    testTag = "header_notifications_button",
-                                    onClick = {
-                                        haptics.lightTap()
-                                        onOpenNotifications()
-                                    }
-                                )
-                            } else {
-                                currentUserProfile?.let { me ->
-                                    HeaderCircleIconButton(
-                                        icon = Icons.Rounded.BookmarkBorder,
-                                        contentDescription = "Saved Messages",
-                                        iconTint = tokens.textPrimary,
-                                        testTag = "header_saved_messages_button",
-                                        onClick = {
-                                            haptics.lightTap()
-                                            onStartDirectChat(me)
-                                        }
-                                    )
-                                }
-                            }
-
-                            HeaderCircleIconButton(
-                                icon = Icons.Rounded.History,
-                                contentDescription = "Call history",
-                                iconTint = tokens.textPrimary,
-                                testTag = "header_call_history_button",
-                                onClick = {
-                                    haptics.lightTap()
-                                    showCallHistoryDialog = true
-                                }
-                            )
-
                             HeaderCircleIconButton(
                                 icon = Icons.Rounded.Search,
                                 contentDescription = "Search chats",
@@ -598,14 +563,41 @@ fun ChatsScreen(
                                     isSearchExpanded = true
                                 }
                             )
+
+                            if (onOpenNotifications != null) {
+                                HeaderCircleIconButton(
+                                    icon = Icons.Rounded.NotificationsNone,
+                                    contentDescription = "Notifications center",
+                                    showBadgeDot = unreadConvCount > 0 || hasMissedCallAlert,
+                                    badgeColor = tokens.accentBlue,
+                                    iconTint = tokens.textPrimary,
+                                    testTag = "header_notifications_button",
+                                    onClick = {
+                                        haptics.lightTap()
+                                        onOpenNotifications()
+                                    }
+                                )
+                            }
+
+                            HeaderCircleIconButton(
+                                icon = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.new_chat),
+                                iconTint = tokens.accentBlue,
+                                testTag = "header_new_chat_button",
+                                onClick = {
+                                    haptics.lightTap()
+                                    openDialogInGroupMode = false
+                                    showNewChatDialog = true
+                                }
+                            )
                         }
                     } else {
-                        val searchBg = if (tokens.isDark) Color(0xFF151A24) else Color(0xFFF1F5F9)
+                        val searchBg = tokens.fallbackGlassTop
                         val searchShape = RoundedCornerShape(14.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
+                                .height(44.dp)
                                 .clip(searchShape)
                                 .background(searchBg)
                                 .border(
@@ -695,40 +687,7 @@ fun ChatsScreen(
                     )
                 }
 
-                HorizontalDivider(
-                    thickness = 0.6.dp,
-                    color = tokens.borderMid
-                )
-            }
-        },
-        floatingActionButton = {
-            // Only show standalone FAB when FloatingTabBar isn't already displaying its circular compose button
-            if (!isLockedFolderOpen && !hasFloatingBottomBar) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = tokens.accentBlue,
-                    contentColor = Color.White,
-                    shadowElevation = 6.dp,
-                    onClick = {
-                        haptics.lightTap()
-                        openDialogInGroupMode = false
-                        showNewChatDialog = true
-                    },
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(bottom = if (hasFloatingBottomBar) 78.dp else 4.dp)
-                        .size(56.dp)
-                        .testTag("new_chat_fab")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = stringResource(R.string.new_chat),
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(2.dp))
             }
         }
     ) { innerPadding ->
@@ -742,39 +701,55 @@ fun ChatsScreen(
                     UniversChatsSkeletonLoading()
                 }
                 is UiState.Error -> {
-                    GlassSurface(
-                        shape = RoundedCornerShape(28.dp),
-                        contentPadding = PaddingValues(24.dp),
+                    Column(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .fillMaxWidth()
-                            .padding(24.dp)
+                            .padding(horizontal = 36.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = tokens.errorRed,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "Couldn't load chats",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
+                            color = tokens.textPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = conversationsState.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(22.dp))
+                        Button(
+                            onClick = {
+                                haptics.lightTap()
+                                onRetry()
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = tokens.accentBlue,
+                                contentColor = tokens.onAccent
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("retry_conversations_button")
                         ) {
                             Text(
-                                text = conversationsState.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.errorRed,
-                                textAlign = TextAlign.Center
+                                text = "Try again",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            TextButton(
-                                onClick = {
-                                    haptics.lightTap()
-                                    onRetry()
-                                },
-                                modifier = Modifier.testTag("retry_conversations_button")
-                            ) {
-                                Text(
-                                    text = "Retry",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.accentCyan
-                                )
-                            }
                         }
                     }
                 }
@@ -922,12 +897,12 @@ fun ChatsScreen(
                                 bottom = if (hasFloatingBottomBar) 128.dp else 104.dp
                             )
                         ) {
-                            // App-wide offline outbox queue status card
+                            // App-wide offline outbox queue banner (flat hairline surface, zero glow)
                             if (pendingOutboxCount > 0) {
                                 item(key = "pending_outbox_banner", contentType = "outbox_banner") {
-                                    val bannerShape = RoundedCornerShape(18.dp)
-                                    val bannerBg = if (tokens.isDark) Color(0xFF1B3054) else Color(0xFFEAF2FF)
-                                    val bannerBorder = tokens.accentCyan.copy(alpha = if (tokens.isDark) 0.42f else 0.28f)
+                                    val bannerShape = RoundedCornerShape(12.dp)
+                                    val bannerBg = tokens.fallbackGlassTop
+                                    val bannerBorder = tokens.borderMid
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
@@ -1071,16 +1046,19 @@ fun ChatsScreen(
                                     val isPendingDelete = convId in pendingDeleteIds
 
                                     Box(
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = Motion.fadeTween(),
-                                            fadeOutSpec = Motion.fadeTween(),
-                                            placementSpec = androidx.compose.animation.core.tween(
-                                                durationMillis = 150,
-                                                easing = com.example.ui.components.UniversMotion.FluidOutEasing
+                                        modifier = Modifier
+                                            .animateItem(
+                                                fadeInSpec = Motion.fadeTween(),
+                                                fadeOutSpec = Motion.fadeTween(),
+                                                placementSpec = androidx.compose.animation.core.spring(
+                                                    dampingRatio = 0.80f,
+                                                    stiffness = 400f
+                                                )
                                             )
-                                        )
+                                            .staggeredEntrance(idx)
                                     ) {
                                         SwipeToDeleteConversationItem(
+                                            modifier = Modifier,
                                             conversation = conversation,
                                             currentUserId = currentUserId,
                                             otherProfile = otherProfile,

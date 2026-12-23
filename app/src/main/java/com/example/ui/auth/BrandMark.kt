@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.TelegramDarkCardSurface
 
 /**
  * Ensures the Hero intro sequence runs only once per app launch.
@@ -213,7 +214,7 @@ fun AuthLegalSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (tokens.isDark) Color(0xFF141A26) else Color.White,
+        containerColor = if (tokens.isDark) TelegramDarkCardSurface else Color.White,
         contentColor = tokens.textPrimary
     ) {
         Column(

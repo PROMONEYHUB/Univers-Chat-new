@@ -1,14 +1,14 @@
 package com.example.ui.components
 
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,11 +25,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,13 +35,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,17 +65,16 @@ data class FloatingTabItem(
 )
 
 /**
- * Floating translucent capsule tab bar with a sliding accent pill,
- * icon squash on selection, popping unread badges, soft bottom fade gradient,
- * and a detached 62dp circular "New message" button on the right.
+ * Simple editorial 4-item bottom tab bar with a sliding accent indicator bar
+ * and subtle spring feedback on press. Zero floating action buttons, zero glow.
  */
 @Composable
 fun FloatingTabBar(
     items: List<FloatingTabItem>,
     selectedRoute: String?,
     onSelectRoute: (String) -> Unit,
-    onNewMessageClick: () -> Unit,
-    reduceEffectsEnabled: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") onNewMessageClick: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") reduceEffectsEnabled: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
@@ -91,182 +86,83 @@ fun FloatingTabBar(
         items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
     }
 
-    val fadeBaseColor = tokens.canvasBase
-    val capsuleFillTop = if (tokens.isDark) {
-        if (reduceEffectsEnabled) Color(0xF5151C28) else Color(0xEC1B2434)
-    } else {
-        if (reduceEffectsEnabled) Color(0xF8FFFFFF) else Color(0xF2FFFFFF)
-    }
-    val capsuleFillBottom = if (tokens.isDark) {
-        if (reduceEffectsEnabled) Color(0xF5121822) else Color(0xE8131A26)
-    } else {
-        if (reduceEffectsEnabled) Color(0xF8F7F9FC) else Color(0xEDF4F7FB)
-    }
-    val edgeColor = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.08f)
-    val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
-    val pillColor = activeAccent.copy(alpha = if (tokens.isDark) 0.18f else 0.14f)
-
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .drawBehind {
-                val gradientHeight = 100.dp.toPx()
-                val startY = (size.height - gradientHeight).coerceAtLeast(0f)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, fadeBaseColor.copy(alpha = 0.92f), fadeBaseColor),
-                        startY = startY,
-                        endY = size.height
-                    )
-                )
-            }
+            .background(tokens.canvasBase)
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp, top = 8.dp),
-        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = tokens.borderMid
+        )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(horizontal = 8.dp)
         ) {
-            // Capsule Tab Bar (max 340dp wide, 62dp tall, 4dp inner padding)
+            val tabCount = items.size.coerceAtLeast(1)
+            val tabWidthDp = maxWidth / tabCount
+            val tabWidthPx = with(density) { tabWidthDp.toPx() }
+            val indicatorWidthDp = 28.dp
+            val indicatorOffsetCenterPx = with(density) { ((tabWidthDp - indicatorWidthDp) / 2f).toPx() }
+
+            val animatedIndex = animateFloatAsState(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = if (reduceMotion) Motion.fadeTween() else spring(
+                    dampingRatio = 0.80f,
+                    stiffness = 400f
+                ),
+                label = "bottom_tab_indicator_index"
+            )
+
+            // Crisp sliding accent indicator aligned to top edge
             Box(
                 modifier = Modifier
-                    .weight(1f, fill = false)
-                    .widthIn(max = 340.dp)
-                    .fillMaxWidth()
-                    .height(62.dp)
-                    .shadow(
-                        elevation = if (tokens.isDark) 14.dp else 12.dp,
-                        shape = CircleShape,
-                        ambientColor = tokens.shadowColor,
-                        spotColor = tokens.shadowColor
-                    )
-                    .clip(CircleShape)
-            ) {
-                // Layered frosted-style vertical sheen (sharp, fast, zero flat self-blur artifacts)
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            brush = Brush.verticalGradient(listOf(capsuleFillTop, capsuleFillBottom)),
-                            shape = CircleShape
+                    .offset {
+                        IntOffset(
+                            (animatedIndex.value * tabWidthPx + indicatorOffsetCenterPx).roundToInt(),
+                            0
                         )
-                )
-
-                // Specular top inner highlight rim
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .border(
-                            width = 1.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    edgeColor,
-                                    edgeColor.copy(alpha = if (tokens.isDark) 0.06f else 0.04f)
-                                )
-                            ),
-                            shape = CircleShape
-                        )
-                )
-
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(4.dp)
-                ) {
-                    val tabCount = items.size.coerceAtLeast(1)
-                    val tabWidthPx = with(density) { (maxWidth / tabCount).toPx() }
-                    val tabWidthDp = maxWidth / tabCount
-
-                    val animatedIndex = animateFloatAsState(
-                        targetValue = selectedIndex.toFloat(),
-                        animationSpec = if (reduceMotion) Motion.fadeTween() else Motion.Pill,
-                        label = "floating_tab_pill_index"
-                    )
-
-                    // Sliding selection pill
-                    Box(
-                        modifier = Modifier
-                            .offset {
-                                IntOffset((animatedIndex.value * tabWidthPx).roundToInt(), 0)
-                            }
-                            .width(tabWidthDp)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(pillColor)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        items.forEachIndexed { index, item ->
-                            val isSelected = index == selectedIndex
-                            FloatingTabButton(
-                                item = item,
-                                selected = isSelected,
-                                activeAccent = activeAccent,
-                                inactiveColor = tokens.textSecondary,
-                                reduceMotion = reduceMotion,
-                                onClick = {
-                                    if (item.route != selectedRoute) {
-                                        haptics.tick()
-                                    }
-                                    onSelectRoute(item.route)
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                        }
                     }
-                }
-            }
+                    .width(indicatorWidthDp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
+                    .background(tokens.accentBlue)
+            )
 
-            Spacer(modifier = Modifier.width(10.dp))
-
-            // Separate 62dp circular "New message" button
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(62.dp)
-                    .pressScale(targetScale = 0.90f)
-                    .shadow(
-                        elevation = if (tokens.isDark) 12.dp else 10.dp,
-                        shape = CircleShape,
-                        ambientColor = tokens.accentBlue.copy(alpha = 0.45f),
-                        spotColor = tokens.accentBlue.copy(alpha = 0.45f)
-                    )
-                    .clip(CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
-                        )
-                    )
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                    .clickable(
-                        role = Role.Button,
-                        onClick = {
-                            haptics.tick()
-                            onNewMessageClick()
-                        }
-                    )
-                    .testTag("floating_new_message_button")
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "New message",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
+                items.forEachIndexed { index, item ->
+                    val isSelected = index == selectedIndex
+                    EditorialTabButton(
+                        item = item,
+                        selected = isSelected,
+                        activeAccent = tokens.accentBlue,
+                        inactiveColor = tokens.textSecondary,
+                        reduceMotion = reduceMotion,
+                        onClick = {
+                            if (item.route != selectedRoute) {
+                                haptics.tick()
+                            }
+                            onSelectRoute(item.route)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun FloatingTabButton(
+private fun EditorialTabButton(
     item: FloatingTabItem,
     selected: Boolean,
     activeAccent: Color,
@@ -277,32 +173,27 @@ private fun FloatingTabButton(
 ) {
     val tokens = LocalGlassTokens.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && !reduceMotion) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+        label = "tab_press_scale"
+    )
 
     val contentColor by animateColorAsState(
         targetValue = if (selected) activeAccent else inactiveColor,
-        animationSpec = Motion.fadeTween(),
-        label = "floating_tab_color"
+        animationSpec = tween(durationMillis = 160),
+        label = "tab_content_color"
     )
 
-    // Selected icon squash: 1 -> 0.82 (120ms) -> 1 (Release spring)
-    val iconScale = remember { Animatable(1f) }
-    LaunchedEffect(selected, reduceMotion) {
-        if (selected && !reduceMotion) {
-            iconScale.animateTo(0.82f, animationSpec = tween(durationMillis = Motion.DURATION_FADE))
-            iconScale.animateTo(1f, animationSpec = Motion.Release)
-        } else {
-            iconScale.snapTo(1f)
-        }
-    }
-
-    // Badge pop when count changes: 1 -> 1.25 -> 1
+    // Subtle badge pop on increment
     val badgeScale = remember { Animatable(1f) }
-    val previousBadge = remember { androidx.compose.runtime.mutableLongStateOf(item.badgeCount) }
+    val previousBadge = remember { mutableLongStateOf(item.badgeCount) }
     LaunchedEffect(item.badgeCount, reduceMotion) {
         if (item.badgeCount > 0L && item.badgeCount != previousBadge.longValue && !reduceMotion) {
-            badgeScale.snapTo(1f)
-            badgeScale.animateTo(1.25f, animationSpec = tween(durationMillis = 100))
-            badgeScale.animateTo(1f, animationSpec = Motion.Pop)
+            badgeScale.snapTo(0.8f)
+            badgeScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f))
         }
         previousBadge.longValue = item.badgeCount
     }
@@ -310,13 +201,16 @@ private fun FloatingTabButton(
     Column(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Tab,
                 onClick = onClick
             )
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .testTag(item.testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -329,28 +223,21 @@ private fun FloatingTabButton(
                 imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                 contentDescription = item.label,
                 tint = contentColor,
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer {
-                        val s = iconScale.value
-                        scaleX = s
-                        scaleY = s
-                    }
+                modifier = Modifier.size(22.dp)
             )
             if (item.badgeCount > 0L) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 7.dp, y = (-4).dp)
+                        .offset(x = 8.dp, y = (-3).dp)
                         .graphicsLayer {
-                            val s = badgeScale.value
-                            scaleX = s
-                            scaleY = s
+                            scaleX = badgeScale.value
+                            scaleY = badgeScale.value
                         }
-                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                        .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
                         .clip(CircleShape)
-                        .background(tokens.errorRed)
+                        .background(tokens.accentBlue)
                         .padding(horizontal = 4.dp)
                 ) {
                     Text(
@@ -360,15 +247,16 @@ private fun FloatingTabButton(
                             lineHeight = 11.sp
                         ),
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = tokens.onAccent,
                         maxLines = 1
                     )
                 }
             }
         }
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = item.label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = contentColor,
             maxLines = 1,

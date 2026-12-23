@@ -123,10 +123,10 @@ private val FallbackDominantTones = listOf(
     AvatarToneTeal
 )
 
-val CallDarkStageBottom = Color(0xFF090C12)
-val CallButtonNeutralDark = Color(0xFF232834)
-val CallButtonActiveSurface = Color(0xFFF8FAFC)
-val CallButtonActiveContent = Color(0xFF0F172A)
+val CallDarkStageBottom = Color(0xFF0E0E0F)
+val CallButtonNeutralDark = Color(0xFF262628)
+val CallButtonActiveSurface = Color(0xFFF4F1EC)
+val CallButtonActiveContent = Color(0xFF161616)
 val CallButtonEndRed = Color(0xFFE53935)
 val CallButtonAcceptGreen = Color(0xFF22C55E)
 val CallBannerPoorAmber = Color(0xFFF59E0B)
@@ -746,7 +746,7 @@ fun DraggableCornerPipPreview(
                 }
                 .size(width = cardWidth, height = cardHeight)
                 .clip(cardShape)
-                .background(Color(0xFF121620))
+                .background(Color(0xFF171718))
                 .border(1.2.dp, Color.White.copy(alpha = 0.28f), cardShape)
                 .pointerInput(minX, maxX, minY, maxY) {
                     detectDragGestures(

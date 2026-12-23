@@ -246,10 +246,10 @@ fun StickerGifPickerSheet(
     var gifError by remember { mutableStateOf<String?>(null) }
     var gifRetryTrigger by remember { mutableIntStateOf(0) }
 
-    val sheetBg = if (tokens.isDark) TelegramDarkBackground else Color(0xFFF6F8FC)
+    val sheetBg = if (tokens.isDark) TelegramDarkBackground else Color(0xFFFAF8F5)
     val tileBg = if (tokens.isDark) TelegramDarkCardSurface else Color.White
-    val elevatedBg = if (tokens.isDark) TelegramDarkElevatedSurface else Color(0xFFEAEFF7)
-    val tileBorder = if (tokens.isDark) Color(0xFFA9C8F5).copy(alpha = 0.09f) else Color(0xFF0F172A).copy(alpha = 0.06f)
+    val elevatedBg = if (tokens.isDark) TelegramDarkElevatedSurface else Color(0xFFF1EDE7)
+    val tileBorder = tokens.borderMid
     val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
 
     val filteredStickers = remember(searchQuery, selectedCategory) {

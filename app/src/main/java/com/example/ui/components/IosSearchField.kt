@@ -69,9 +69,9 @@ fun IosSearchField(
     var isFocused by remember { mutableStateOf(false) }
     val isActive = isFocused || query.isNotEmpty()
     val containerShape = RoundedCornerShape(14.dp)
-    val containerBg = if (tokens.isDark) Color(0xFF151A24) else Color.White
+    val containerBg = if (tokens.isDark) Color(0xFF171718) else Color(0xFFFFFFFF)
     val borderColor = if (isFocused) tokens.accentBlue else tokens.borderMid
-    val borderWidth = if (isFocused) 1.5.dp else 0.75.dp
+    val borderWidth = if (isFocused) 1.25.dp else 0.75.dp
 
     Row(
         modifier = modifier.fillMaxWidth(),

@@ -93,16 +93,19 @@ fun ProfileQrScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
+        containerColor = tokens.canvasBase,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Surface(color = headerTint, modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(tokens.canvasBase)
+                    .statusBarsPadding()
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(56.dp)
-                        .padding(horizontal = 6.dp),
+                        .padding(start = 6.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -115,17 +118,19 @@ fun ProfileQrScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color.White
+                            tint = tokens.textPrimary
                         )
                     }
                     Text(
                         text = "My QR and link",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        ),
+                        color = tokens.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                 }
+                androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
             }
         }
     ) { innerPadding ->

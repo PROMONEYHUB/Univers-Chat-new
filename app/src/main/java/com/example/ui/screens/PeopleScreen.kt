@@ -147,25 +147,25 @@ fun PeopleScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
+        containerColor = tokens.canvasBase,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            val topBarBg = if (tokens.isDark) TelegramDarkBar else Color(0xFFFFFFFF)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(topBarBg)
+                    .background(tokens.canvasBase)
                     .statusBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp)
                         .padding(
-                            start = if (showBackButton) 4.dp else 16.dp,
-                            end = 16.dp
+                            start = if (showBackButton) 6.dp else 20.dp,
+                            end = 20.dp,
+                            top = 12.dp,
+                            bottom = 10.dp
                         ),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Bottom
                 ) {
                     if (showBackButton) {
                         IconButton(
@@ -179,24 +179,26 @@ fun PeopleScreen(
                             )
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Contacts",
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(38f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            lineHeight = androidx.compose.ui.unit.TextUnit(42f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        ),
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (contactCount > 0) {
                         Text(
-                            text = "Contacts",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.textPrimary
+                            text = "$contactCount",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.textSecondary,
+                            modifier = Modifier.padding(bottom = 8.dp)
                         )
-                        if (contactCount > 0) {
-                            Text(
-                                text = "$contactCount contact${if (contactCount == 1) "" else "s"}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.textSecondary
-                            )
-                        }
                     }
                 }
                 HorizontalDivider(
-                    thickness = 0.6.dp,
+                    thickness = 0.5.dp,
                     color = tokens.borderMid
                 )
             }
@@ -371,48 +373,34 @@ fun PeopleScreen(
 
                             if (connectedMatches.isEmpty()) {
                                 item(key = "empty_search_people", contentType = "empty_state") {
-                                    GlassSurface(
-                                        shape = RoundedCornerShape(28.dp),
-                                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 18.dp, vertical = 24.dp)
+                                            .padding(horizontal = 32.dp, vertical = 48.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            GlassSurface(
-                                                shape = CircleShape,
-                                                enableBlur = false,
-                                                highlighted = true,
-                                                highlightColor = tokens.accentCyan,
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier.size(58.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.PersonSearch,
-                                                    contentDescription = null,
-                                                    tint = tokens.accentCyan,
-                                                    modifier = Modifier.size(26.dp)
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(14.dp))
-                                            Text(
-                                                text = "No results for \"$trimmedQuery\"",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = tokens.textPrimary,
-                                                textAlign = TextAlign.Center
-                                            )
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Text(
-                                                text = "Clear search and add a new contact using their phone number.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = tokens.textSecondary,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Outlined.PersonSearch,
+                                            contentDescription = null,
+                                            tint = tokens.textSecondary.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(34.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Text(
+                                            text = "No results for \"$trimmedQuery\"",
+                                            style = MaterialTheme.typography.headlineSmall.copy(
+                                                fontSize = androidx.compose.ui.unit.TextUnit(26f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                            ),
+                                            color = tokens.textPrimary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Clear search and add a contact by phone number.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = tokens.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
                                 }
                             }
@@ -442,19 +430,13 @@ private fun SyncContactsInlineRow(
     onSyncClick: () -> Unit
 ) {
     val tokens = LocalGlassTokens.current
-    GlassSurface(
-        shape = RoundedCornerShape(18.dp),
-        highlighted = false,
-        pressScale = 0.98f,
-        onClick = if (!isSyncing) onSyncClick else null,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .testTag("sync_contacts_cta_button")
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !isSyncing, onClick = onSyncClick)
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .testTag("sync_contacts_cta_button"),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -493,6 +475,7 @@ private fun SyncContactsInlineRow(
                 }
             }
         }
+        HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
     }
 }
 
@@ -503,83 +486,63 @@ private fun PrivateContactsEmptyState(
     onRequestContactsSync: () -> Unit = {}
 ) {
     val tokens = LocalGlassTokens.current
-    GlassSurface(
-        shape = RoundedCornerShape(28.dp),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 24.dp)
+            .padding(horizontal = 32.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            GlassSurface(
-                shape = CircleShape,
-                enableBlur = false,
-                highlighted = true,
-                highlightColor = tokens.accentCyan,
+        Icon(
+            imageVector = Icons.Outlined.Contacts,
+            contentDescription = null,
+            tint = tokens.accentCyan,
+            modifier = Modifier.size(34.dp)
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = if (hasContactsPermission) "No contacts yet" else "Find your contacts",
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp)
+            ),
+            color = tokens.textPrimary,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = if (hasContactsPermission) {
+                "Contacts are synced. Add friends by phone number above."
+            } else {
+                "Sync your phone contacts or add a number above to start chatting."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.textSecondary,
+            textAlign = TextAlign.Center
+        )
+        if (!hasContactsPermission) {
+            Spacer(modifier = Modifier.height(22.dp))
+            Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(62.dp)
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .background(tokens.accentBlue)
+                    .clickable(enabled = !isSyncing, onClick = onRequestContactsSync)
+                    .padding(horizontal = 28.dp)
+                    .testTag("sync_contacts_cta_button")
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Contacts,
-                    contentDescription = null,
-                    tint = tokens.accentCyan,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = if (hasContactsPermission) "No contacts on Bubble Chat yet" else "Find your contacts",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.textPrimary,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = if (hasContactsPermission) {
-                    "Contacts are synced. Add friends using their phone number above."
-                } else {
-                    "Sync your phone contacts or enter a friend's phone number above to start chatting."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textSecondary,
-                textAlign = TextAlign.Center
-            )
-            if (!hasContactsPermission) {
-                Spacer(modifier = Modifier.height(20.dp))
-                GlassSurface(
-                    shape = RoundedCornerShape(16.dp),
-                    tintColor = tokens.accentBlue,
-                    tintAlpha = 1f,
-                    highlighted = false,
-                    borderWidth = 0.dp,
-                    enableBlur = false,
-                    pressScale = 0.96f,
-                    enabled = !isSyncing,
-                    onClick = onRequestContactsSync,
-                    contentAlignment = Alignment.Center,
-                    contentPadding = PaddingValues(horizontal = 24.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("sync_contacts_cta_button")
-                ) {
-                    if (isSyncing) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
+                if (isSyncing) {
+                    CircularProgressIndicator(
+                        color = tokens.onAccent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
                     } else {
                         Text(
                             text = "Sync contacts",
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = tokens.onAccent
                         )
                     }
-                }
             }
         }
     }
@@ -617,24 +580,13 @@ private fun ContactListRow(
         }
     }
 
-    val cardShape = RoundedCornerShape(20.dp)
-    val cardBg = if (tokens.isDark) Color(0xFF152540) else Color(0xFFFFFFFF)
-    val cardBorderColor = when {
-        isOnline -> tokens.successGreen.copy(alpha = if (tokens.isDark) 0.40f else 0.28f)
-        tokens.isDark -> Color(0xFFA9C8F5).copy(alpha = 0.12f)
-        else -> Color(0xFF0F172A).copy(alpha = 0.055f)
-    }
-    val secondaryCircleBg = if (tokens.isDark) Color(0xFF1E3256) else Color(0xFFEEF2F8)
-    val messageAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
-    val messageCircleBg = messageAccent.copy(alpha = if (tokens.isDark) 0.18f else 0.11f)
+    val secondaryCircleBg = if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
+    val messageAccent = tokens.accentCyan
+    val messageCircleBg = messageAccent.copy(alpha = if (tokens.isDark) 0.14f else 0.10f)
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.5.dp)
-            .clip(cardShape)
-            .background(cardBg)
-            .border(width = 0.75.dp, color = cardBorderColor, shape = cardShape)
             .clickable {
                 haptics.lightTap()
                 onRowClick()
@@ -644,7 +596,7 @@ private fun ContactListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(
@@ -654,7 +606,7 @@ private fun ContactListRow(
                 showPresence = true,
                 isOnline = isOnline,
                 showStoryRing = false,
-                showGlassRing = true
+                showGlassRing = false
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -752,6 +704,11 @@ private fun ContactListRow(
                 }
             }
         }
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = tokens.borderMid,
+            modifier = Modifier.padding(start = 80.dp, end = 20.dp)
+        )
     }
 }
 
@@ -766,16 +723,11 @@ private fun AddByPhoneCard(
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
     val hasMinDigits = phoneInput.count { it.isDigit() } >= 7
-    GlassSurface(
-        shape = RoundedCornerShape(18.dp),
-        blurRadius = 16.dp,
-        shadowElevation = 2.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -823,28 +775,22 @@ private fun AddByPhoneCard(
                         .weight(1f)
                         .testTag("add_contact_phone_input")
                 )
-                GlassSurface(
-                    shape = RoundedCornerShape(14.dp),
-                    tintColor = tokens.accentBlue,
-                    tintAlpha = if (hasMinDigits) 1f else 0.25f,
-                    highlighted = false,
-                    borderWidth = 0.dp,
-                    enableBlur = false,
-                    enabled = hasMinDigits && !isSearching,
-                    pressScale = 0.95f,
-                    onClick = {
-                        haptics.lightTap()
-                        onSubmit()
-                    },
+                Box(
                     contentAlignment = Alignment.Center,
-                    contentPadding = PaddingValues(horizontal = 18.dp),
                     modifier = Modifier
                         .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (hasMinDigits) tokens.accentBlue else tokens.accentBlue.copy(alpha = 0.30f))
+                        .clickable(enabled = hasMinDigits && !isSearching) {
+                            haptics.lightTap()
+                            onSubmit()
+                        }
+                        .padding(horizontal = 20.dp)
                         .testTag("add_contact_phone_button")
                 ) {
                     if (isSearching) {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = tokens.onAccent,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(18.dp)
                         )
@@ -853,7 +799,7 @@ private fun AddByPhoneCard(
                             text = "Add",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = tokens.onAccent
                         )
                     }
                 }
@@ -867,6 +813,7 @@ private fun AddByPhoneCard(
                     modifier = Modifier.testTag("add_contact_phone_error")
                 )
             }
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
         }
     }
-}

@@ -160,14 +160,14 @@ fun ProfileSetupScreen(
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = tokens.accentBlue,
-        unfocusedBorderColor = if (tokens.isDark) Color(0xFF263044) else Color(0xFFD5DCE6),
+        unfocusedBorderColor = if (tokens.isDark) Color(0xFF2E2E31) else Color(0xFFE2DBD0),
         errorBorderColor = tokens.errorRed,
         focusedLabelColor = tokens.accentBlue,
         unfocusedLabelColor = tokens.textSecondary,
         focusedTextColor = tokens.textPrimary,
         unfocusedTextColor = tokens.textPrimary,
-        focusedContainerColor = if (tokens.isDark) Color(0xFF141A26) else Color.White,
-        unfocusedContainerColor = if (tokens.isDark) Color(0xFF141A26) else Color.White,
+        focusedContainerColor = if (tokens.isDark) Color(0xFF171718) else Color.White,
+        unfocusedContainerColor = if (tokens.isDark) Color(0xFF171718) else Color.White,
         cursorColor = tokens.accentBlue
     )
 
@@ -394,7 +394,7 @@ fun ProfileSetupScreen(
     }
 }
 
-@Preview(name = "Profile Setup - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Profile Setup - Dark", showBackground = true, backgroundColor = 0xFF0E0E0F)
 @Composable
 fun PreviewProfileSetupDark() {
     PulseChatTheme(darkTheme = true) {
@@ -413,7 +413,7 @@ fun PreviewProfileSetupDark() {
     }
 }
 
-@Preview(name = "Profile Setup - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
+@Preview(name = "Profile Setup - Light", showBackground = true, backgroundColor = 0xFFFAF8F5)
 @Composable
 fun PreviewProfileSetupLight() {
     PulseChatTheme(darkTheme = false) {

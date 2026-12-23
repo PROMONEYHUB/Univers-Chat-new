@@ -302,7 +302,7 @@ private fun AvatarFullPhotoContent(
         }
     }
     Box(
-        modifier = modifier.background(Color(0xFF1A1F28)),
+        modifier = modifier.background(Color(0xFF171718)),
         contentAlignment = Alignment.Center
     ) {
         if (isDataUri) {

@@ -35,6 +35,7 @@ object DeviceLockAuthenticator {
         context: Context,
         title: String,
         subtitle: String,
+        cancellationSignal: CancellationSignal? = null,
         onResult: (DeviceLockAuthResult) -> Unit
     ) {
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -52,7 +53,7 @@ object DeviceLockAuthenticator {
                 return
             }
             runCatching {
-                val cancellationSignal = CancellationSignal()
+                val activeSignal = cancellationSignal ?: CancellationSignal()
                 val builder = BiometricPrompt.Builder(activity)
                     .setTitle(title)
                     .setSubtitle(subtitle)
@@ -73,7 +74,7 @@ object DeviceLockAuthenticator {
                 }
 
                 builder.build().authenticate(
-                    cancellationSignal,
+                    activeSignal,
                     ContextCompat.getMainExecutor(activity),
                     object : BiometricPrompt.AuthenticationCallback() {
                         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {

@@ -115,10 +115,10 @@ fun GlassSurface(
                 tintColor.copy(alpha = alpha).compositeOver(tokens.fallbackGlassTop)
             }
             effectivePressed -> {
-                if (tokens.isDark) Color(0xFF1B2333) else Color(0xFFF0F2F8)
+                if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
             }
             effectiveHighlighted -> {
-                if (tokens.isDark) Color(0xFF192131) else Color(0xFFFFFFFF)
+                if (tokens.isDark) Color(0xFF1D1D1F) else Color(0xFFFFFFFF)
             }
             tintAlpha != null && tintAlpha > 0.3f && !tokens.isDark -> Color.White
             else -> tokens.fallbackGlassTop

@@ -246,7 +246,8 @@ class MainActivity : ComponentActivity() {
 
             AppTheme(
                 darkTheme = resolvedDark,
-                fontScaleMultiplier = themePrefs.fontScaleMultiplier
+                fontScaleMultiplier = themePrefs.fontScaleMultiplier,
+                accentTheme = com.example.ui.theme.UniversAccentTheme.fromKey(themePrefs.accentThemeKey)
             ) {
                 if (BuildConfig.DEBUG) {
                     DebugCrashDialogHost()
@@ -485,6 +486,17 @@ fun PulseChatApp(
             DebugJankMonitor.setScreenState(view, "AuthScreen")
         }
     }
+    var hadSignedOutState by remember { mutableStateOf(user == null) }
+    var showSignInWaveReveal by remember { mutableStateOf(false) }
+    LaunchedEffect(user == null) {
+        if (user == null) {
+            hadSignedOutState = true
+            showSignInWaveReveal = false
+        } else if (hadSignedOutState) {
+            hadSignedOutState = false
+            showSignInWaveReveal = true
+        }
+    }
     CompositionLocalProvider(
         LocalReduceMotion provides (isReduceMotion || resolvedPrefs.reduceMotionEnabled),
         LocalHapticsEnabled provides resolvedPrefs.hapticsEnabled
@@ -504,6 +516,14 @@ fun PulseChatApp(
                         isInPipMode = isInPipMode
                     )
                 }
+            }
+
+            if (showSignInWaveReveal) {
+                com.example.ui.components.BubbleWaveTransitionOverlay(
+                    visible = true,
+                    showBrandOrb = true,
+                    onFinished = { showSignInWaveReveal = false }
+                )
             }
         }
     }
@@ -906,29 +926,59 @@ private fun AuthenticatedShell(
         mutableStateOf(enabled && com.example.privacy.DeviceLockAuthenticator.isDeviceSecure(context))
     }
     var appLockError by remember { mutableStateOf<String?>(null) }
+    var appLockPhase by remember { mutableStateOf(com.example.ui.components.BubbleUnlockPhase.IDLE) }
+    var activeUnlockCancelSignal by remember { mutableStateOf<android.os.CancellationSignal?>(null) }
+    val isReduceMotionForLock = com.example.ui.components.useReduceMotion()
     val tiltSensorMonitor = remember(context) { TiltSensorMonitor(context) }
     val tiltAngleFilter = remember { AngleLowPassFilter() }
     val tiltHysteresis = remember { TiltHysteresisStateMachine() }
 
+    val cancelAppUnlock: () -> Unit = {
+        runCatching { activeUnlockCancelSignal?.cancel() }
+        activeUnlockCancelSignal = null
+        appLockPhase = com.example.ui.components.BubbleUnlockPhase.IDLE
+    }
+
     val triggerAppUnlock: () -> Unit = {
-        appLockError = null
-        com.example.privacy.DeviceLockAuthenticator.authenticate(
-            context = context,
-            title = "Unlock Bubble Chat",
-            subtitle = "Verify your identity to continue"
-        ) { result ->
-            when (result) {
-                com.example.privacy.DeviceLockAuthResult.Success -> {
-                    isAppLocked = false
-                    appLockError = null
-                }
-                com.example.privacy.DeviceLockAuthResult.UnavailableNoLockScreen -> {
-                    isAppLocked = false
-                    themePrefs.updateAppLockEnabled(false)
-                }
-                com.example.privacy.DeviceLockAuthResult.Cancelled -> Unit
-                is com.example.privacy.DeviceLockAuthResult.Error -> {
-                    appLockError = result.message
+        if (appLockPhase == com.example.ui.components.BubbleUnlockPhase.IDLE) {
+            appLockError = null
+            val signal = android.os.CancellationSignal()
+            activeUnlockCancelSignal = signal
+            appLockPhase = com.example.ui.components.BubbleUnlockPhase.SCANNING
+            com.example.privacy.DeviceLockAuthenticator.authenticate(
+                context = context,
+                title = "Unlock Bubble Chat",
+                subtitle = "Verify your identity to continue",
+                cancellationSignal = signal
+            ) { result ->
+                activeUnlockCancelSignal = null
+                when (result) {
+                    com.example.privacy.DeviceLockAuthResult.Success -> {
+                        appLockError = null
+                        if (isReduceMotionForLock) {
+                            appLockPhase = com.example.ui.components.BubbleUnlockPhase.WAVE_REVEAL
+                        } else {
+                            coroutineScope.launch {
+                                appLockPhase = com.example.ui.components.BubbleUnlockPhase.PROCESSING
+                                kotlinx.coroutines.delay(com.example.ui.components.BubbleUnlockTimings.PROCESSING_MS)
+                                appLockPhase = com.example.ui.components.BubbleUnlockPhase.UNLOCKED
+                                kotlinx.coroutines.delay(com.example.ui.components.BubbleUnlockTimings.UNLOCKED_MS)
+                                appLockPhase = com.example.ui.components.BubbleUnlockPhase.WAVE_REVEAL
+                            }
+                        }
+                    }
+                    com.example.privacy.DeviceLockAuthResult.UnavailableNoLockScreen -> {
+                        appLockPhase = com.example.ui.components.BubbleUnlockPhase.IDLE
+                        isAppLocked = false
+                        themePrefs.updateAppLockEnabled(false)
+                    }
+                    com.example.privacy.DeviceLockAuthResult.Cancelled -> {
+                        appLockPhase = com.example.ui.components.BubbleUnlockPhase.IDLE
+                    }
+                    is com.example.privacy.DeviceLockAuthResult.Error -> {
+                        appLockPhase = com.example.ui.components.BubbleUnlockPhase.IDLE
+                        appLockError = result.message
+                    }
                 }
             }
         }
@@ -1461,6 +1511,8 @@ private fun AuthenticatedShell(
                             onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
                             themeMode = themePrefs.currentThemeMode(),
                             onSelectThemeMode = themePrefs::setThemeMode,
+                            selectedAccentKey = themePrefs.accentThemeKey,
+                            onSelectAccentTheme = themePrefs::updateAccentTheme,
                             fontSizeMode = themePrefs.fontSizeMode,
                             onSelectFontSizeMode = themePrefs::updateFontSizeMode,
                             hapticsEnabled = themePrefs.hapticsEnabled,
@@ -1824,6 +1876,8 @@ private fun AuthenticatedShell(
                                                     onToggleNightMode = { themePrefs.toggleNightMode(isDark) },
                                                     themeMode = themePrefs.currentThemeMode(),
                                                     onSelectThemeMode = themePrefs::setThemeMode,
+                                                    selectedAccentKey = themePrefs.accentThemeKey,
+                                                    onSelectAccentTheme = themePrefs::updateAccentTheme,
                                                     fontSizeMode = themePrefs.fontSizeMode,
                                                     onSelectFontSizeMode = themePrefs::updateFontSizeMode,
                                                     hapticsEnabled = themePrefs.hapticsEnabled,
@@ -2202,15 +2256,30 @@ private fun AuthenticatedShell(
             visible = isTiltOverlayVisible && isTiltProtectedScreenVisible && !isAppLocked
         )
 
-        val shouldShowAppLockOverlay = isAppLocked && themePrefs.appLockEnabled && !isCallActiveOrIncoming
-        LaunchedEffect(shouldShowAppLockOverlay, isAppResumed) {
-            if (shouldShowAppLockOverlay && isAppResumed) {
+        val shouldShowAppLockOverlay =
+            (isAppLocked && themePrefs.appLockEnabled && !isCallActiveOrIncoming) ||
+                appLockPhase.isOverlayBlocking
+        LaunchedEffect(isAppLocked, themePrefs.appLockEnabled, isCallActiveOrIncoming, isAppResumed) {
+            if (isAppLocked && themePrefs.appLockEnabled && !isCallActiveOrIncoming && isAppResumed &&
+                appLockPhase == com.example.ui.components.BubbleUnlockPhase.IDLE
+            ) {
                 triggerAppUnlock()
             }
         }
         if (shouldShowAppLockOverlay) {
             com.example.privacy.AppLockOverlay(
                 onUnlockClick = triggerAppUnlock,
+                unlockPhase = appLockPhase,
+                onCancelUnlock = cancelAppUnlock,
+                onWaveMidpoint = {
+                    isAppLocked = false
+                    appLockError = null
+                },
+                onWaveFinished = {
+                    isAppLocked = false
+                    appLockError = null
+                    appLockPhase = com.example.ui.components.BubbleUnlockPhase.IDLE
+                },
                 errorMessage = appLockError
             )
         }

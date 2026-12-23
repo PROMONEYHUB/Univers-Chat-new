@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,9 +33,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,8 +54,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -75,12 +82,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.example.R
+import com.example.ui.components.BubbleAmbientField
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.Motion
 import com.example.ui.components.rememberMotionHaptics
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.PulseChatTheme
 import com.example.ui.theme.TelegramDarkBackground
+import com.example.ui.theme.TelegramDarkCardSurface
+import com.example.ui.theme.UniversPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -90,9 +100,9 @@ private enum class AuthStep {
     CODE
 }
 
-private val HeroBackground = TelegramDarkBackground
-private val HeroPrimaryText = Color.White
-private val HeroSecondaryText = Color(0xFF94A3B8)
+private val HeroBackground = Color(0xFF0E0E0F)
+private val HeroPrimaryText = Color(0xFFF4F1EC)
+private val HeroSecondaryText = Color(0xFF9A958C)
 
 private fun isNetworkOnline(context: Context): Boolean {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
@@ -504,10 +514,10 @@ fun AuthHeroScreen(
         }
     }
 
-    val legalText = remember(tokens.accentBlue, onOpenTerms, onOpenPrivacy) {
+    val legalText = remember(onOpenTerms, onOpenPrivacy) {
         val linkStyle = TextLinkStyles(
             style = SpanStyle(
-                color = tokens.accentBlue,
+                color = Color(0xFFFF5A36),
                 fontWeight = FontWeight.Medium,
                 textDecoration = TextDecoration.Underline
             )
@@ -539,39 +549,65 @@ fun AuthHeroScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(HeroBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF141312),
+                        HeroBackground,
+                        Color(0xFF0B0B0C)
+                    )
+                )
+            )
     ) {
         val minHeight = maxHeight
+        BubbleAmbientField(modifier = Modifier.fillMaxSize())
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = minHeight)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(modifier = Modifier.weight(0.95f))
-
+            // Upper midnight-navy hero stage with glowing BrandMark orb
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.widthIn(max = 420.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 56.dp, start = 24.dp, end = 24.dp, bottom = 28.dp)
             ) {
-                BrandMark(
-                    size = 140.dp,
-                    animateDrawIntro = false,
-                    enableIdleFloat = markDrawProgress.value >= 0.99f,
-                    drawProgressOverride = markDrawProgress.value,
-                    contentDescription = stringResource(R.string.app_name),
-                    modifier = Modifier.sharedAuthBrandMark(
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        reduceMotion = reduceMotion
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(188.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFFFF5A36).copy(alpha = 0.24f),
+                                        UniversPrimary.copy(alpha = 0.14f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
                     )
-                )
+                    BrandMark(
+                        size = 132.dp,
+                        animateDrawIntro = false,
+                        enableIdleFloat = markDrawProgress.value >= 0.99f,
+                        drawProgressOverride = markDrawProgress.value,
+                        contentDescription = stringResource(R.string.app_name),
+                        modifier = Modifier.sharedAuthBrandMark(
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            reduceMotion = reduceMotion
+                        )
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -583,16 +619,18 @@ fun AuthHeroScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.app_name),
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = 44.sp,
+                            lineHeight = 48.sp
+                        ),
                         color = HeroPrimaryText,
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Simple, private messaging.",
+                        text = "Instant, private messaging.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = HeroSecondaryText,
                         maxLines = 1,
@@ -602,44 +640,119 @@ fun AuthHeroScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1.25f))
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            // Curved swooping bottom action panel matching AppLockOverlay
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 440.dp)
-                    .graphicsLayer {
-                        val p = buttonSlideProgress.value
-                        alpha = p
-                        translationY = (1f - p) * 24.dp.toPx()
-                    }
             ) {
-                AuthContinueButton(
-                    text = "Start messaging",
-                    onClick = onStartMessaging,
-                    enabled = true,
-                    isLoading = false,
-                    forceDarkSurfaceContrast = true,
-                    testTag = "hero_start_messaging_button"
-                )
+                Canvas(
+                    modifier = Modifier
+                        .matchParentSize()
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val sheetPath = Path().apply {
+                        moveTo(0f, 44.dp.toPx())
+                        cubicTo(
+                            w * 0.28f, -10.dp.toPx(),
+                            w * 0.68f, 76.dp.toPx(),
+                            w, 16.dp.toPx()
+                        )
+                        lineTo(w, h)
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(
+                        path = sheetPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF171718),
+                                Color(0xFF141415),
+                                Color(0xFF0E0E0F)
+                            )
+                        )
+                    )
+                    val rimPath = Path().apply {
+                        moveTo(0f, 44.dp.toPx())
+                        cubicTo(
+                            w * 0.28f, -10.dp.toPx(),
+                            w * 0.68f, 76.dp.toPx(),
+                            w, 16.dp.toPx()
+                        )
+                    }
+                    drawPath(
+                        path = rimPath,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFFFF5A36).copy(alpha = 0.42f),
+                                Color(0xFFF4F1EC).copy(alpha = 0.14f),
+                                Color(0xFFFF5A36).copy(alpha = 0.20f)
+                            )
+                        ),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .widthIn(max = 460.dp)
+                        .navigationBarsPadding()
+                        .padding(top = 74.dp, start = 24.dp, end = 24.dp, bottom = 28.dp)
+                        .graphicsLayer {
+                            val p = buttonSlideProgress.value
+                            alpha = p
+                            translationY = (1f - p) * 20.dp.toPx()
+                        }
+                ) {
+                    Text(
+                        text = "Conversations that feel alive",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.2).sp
+                        ),
+                        color = HeroPrimaryText,
+                        textAlign = TextAlign.Center
+                    )
 
-                Text(
-                    text = legalText,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "Fast chats, crisp voice & video calls, and private device lock.",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = HeroSecondaryText,
                         textAlign = TextAlign.Center
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
-                        .testTag("hero_legal_caption")
-                )
+                    )
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    AuthContinueButton(
+                        text = "Start messaging",
+                        onClick = onStartMessaging,
+                        enabled = true,
+                        isLoading = false,
+                        forceDarkSurfaceContrast = true,
+                        testTag = "hero_start_messaging_button"
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = legalText,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = HeroSecondaryText,
+                            textAlign = TextAlign.Center
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                            .testTag("hero_legal_caption")
+                    )
+                }
             }
         }
     }
@@ -994,7 +1107,7 @@ fun AuthCodeScreen(
 // ==========================================
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Hero - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Hero - Dark", showBackground = true, backgroundColor = 0xFF0E0E0F)
 @Composable
 fun PreviewAuthHeroDark() {
     PulseChatTheme(darkTheme = true) {
@@ -1007,7 +1120,7 @@ fun PreviewAuthHeroDark() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Hero - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
+@Preview(name = "Hero - Light", showBackground = true, backgroundColor = 0xFFFAF8F5)
 @Composable
 fun PreviewAuthHeroLight() {
     PulseChatTheme(darkTheme = false) {
@@ -1020,7 +1133,7 @@ fun PreviewAuthHeroLight() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Phone - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Phone - Dark", showBackground = true, backgroundColor = 0xFF0E0E0F)
 @Composable
 fun PreviewAuthPhoneDark() {
     PulseChatTheme(darkTheme = true) {
@@ -1040,7 +1153,7 @@ fun PreviewAuthPhoneDark() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Phone - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
+@Preview(name = "Phone - Light", showBackground = true, backgroundColor = 0xFFFAF8F5)
 @Composable
 fun PreviewAuthPhoneLight() {
     PulseChatTheme(darkTheme = false) {
@@ -1060,7 +1173,7 @@ fun PreviewAuthPhoneLight() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Code - Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
+@Preview(name = "Code - Dark", showBackground = true, backgroundColor = 0xFF0E0E0F)
 @Composable
 fun PreviewAuthCodeDark() {
     PulseChatTheme(darkTheme = true) {
@@ -1081,7 +1194,7 @@ fun PreviewAuthCodeDark() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Code - Light", showBackground = true, backgroundColor = 0xFFF6F7FB)
+@Preview(name = "Code - Light", showBackground = true, backgroundColor = 0xFFFAF8F5)
 @Composable
 fun PreviewAuthCodeLight() {
     PulseChatTheme(darkTheme = false) {

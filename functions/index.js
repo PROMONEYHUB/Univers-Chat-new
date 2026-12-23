@@ -15,8 +15,7 @@ const INVALID_TOKEN_CODES = new Set([
 ]);
 
 /**
- * Helper: Merges FCM tokens from both private_users and users collections for a given user.
- * Even if private_users exists without fcmTokens, it also queries users and combines all tokens.
+ * Helper: Merges FCM tokens from users/{userId}/private/settings and users/{userId}.
  */
 async function getMergedUserTokens(db, userId) {
   const tokenSet = new Set();
@@ -24,8 +23,8 @@ async function getMergedUserTokens(db, userId) {
   let notificationsEnabled = true;
   let blockedUserIds = [];
 
-  // 1. Check private_users document
-  const privateDoc = await db.collection("private_users").doc(userId).get();
+  // 1. Check canonical private settings document
+  const privateDoc = await db.collection("users").doc(userId).collection("private").doc("settings").get();
   if (privateDoc.exists) {
     const pData = privateDoc.data() || {};
     if (pData.notificationsEnabled === false) notificationsEnabled = false;
@@ -84,14 +83,14 @@ async function pruneStaleTokens(staleTokensByRefMap) {
  */
 exports.notifyContactsOnUserJoined = onDocumentCreated(
   {
-    document: "user_profiles/{userId}",
+    document: "users/{userId}",
     database: DATABASE_ID,
     region: FUNCTION_REGION,
   },
   async (event) => {
     const snapshot = event.data;
     if (!snapshot) {
-      logger.warn("No snapshot payload in user_profiles create event.");
+      logger.warn("No snapshot payload in users create event.");
       return;
     }
 
@@ -112,12 +111,15 @@ exports.notifyContactsOnUserJoined = onDocumentCreated(
     const db = getFirestore(DATABASE_ID);
 
     const [matchingPrivateSnap, matchingUsersSnap] = await Promise.all([
-      db.collection("private_users").where("contactHashes", "array-contains", phoneHash).get(),
+      db.collectionGroup("private").where("contactHashes", "array-contains", phoneHash).get(),
       db.collection("users").where("contactHashes", "array-contains", phoneHash).get(),
     ]);
 
     const recipientUidSet = new Set();
-    matchingPrivateSnap.docs.forEach((doc) => recipientUidSet.add(doc.id));
+    matchingPrivateSnap.docs.forEach((doc) => {
+      const parentUserRef = doc.ref.parent && doc.ref.parent.parent;
+      if (parentUserRef && parentUserRef.id) recipientUidSet.add(parentUserRef.id);
+    });
     matchingUsersSnap.docs.forEach((doc) => recipientUidSet.add(doc.id));
 
     if (recipientUidSet.size === 0) {
@@ -208,7 +210,7 @@ exports.notifyContactsOnUserJoined = onDocumentCreated(
 
 /**
  * 2. Real-Time Message Created Trigger:
- * Fired whenever a new message document is created in conversations/{conversationId}/messages/{messageId}.
+ * Fired whenever a new message document is created in chats/{conversationId}/messages/{messageId}.
  *
  * Requirements:
  * - Checks conversation.mutedBy[uid] === true (map, not mutedUserIds array). Skips muted users completely.
@@ -218,7 +220,7 @@ exports.notifyContactsOnUserJoined = onDocumentCreated(
  */
 exports.notifyOnMessageCreated = onDocumentCreated(
   {
-    document: "conversations/{conversationId}/messages/{messageId}",
+    document: "chats/{conversationId}/messages/{messageId}",
     database: DATABASE_ID,
     region: FUNCTION_REGION,
   },
@@ -236,13 +238,17 @@ exports.notifyOnMessageCreated = onDocumentCreated(
     const db = getFirestore(DATABASE_ID);
 
     // 1. Fetch conversation metadata
-    const convDoc = await db.collection("conversations").doc(conversationId).get();
+    const convDoc = await db.collection("chats").doc(conversationId).get();
     if (!convDoc.exists) return;
 
     const convData = convDoc.data() || {};
-    const participantIds = Array.isArray(convData.participantIds) ? convData.participantIds : [];
+    const participantIds = Array.isArray(convData.members)
+      ? convData.members
+      : Array.isArray(convData.participantIds)
+        ? convData.participantIds
+        : [];
     const isGroup = convData.type === "group";
-    const convTitle = convData.title || "Group Chat";
+    const convTitle = convData.name || convData.title || "Group Chat";
 
     // Muted users map: mutedBy[uid] === true
     const mutedBy = (convData.mutedBy && typeof convData.mutedBy === "object") ? convData.mutedBy : {};

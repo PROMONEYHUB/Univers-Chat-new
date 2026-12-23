@@ -159,6 +159,8 @@ fun ProfileScreen(
         val wantDark = mode == "dark"
         if (wantDark != isNightMode) onToggleNightMode()
     },
+    selectedAccentKey: String = "CORAL",
+    onSelectAccentTheme: (String) -> Unit = {},
     fontSizeMode: String = UniversPreferencesState.FONT_SIZE_DEFAULT,
     onSelectFontSizeMode: (String) -> Unit = {},
     hapticsEnabled: Boolean = true,
@@ -343,6 +345,8 @@ fun ProfileScreen(
                     onOpenMyQr = { activeSubscreen = SettingsSubscreen.MY_QR },
                     themeMode = themeMode,
                     onSelectThemeMode = onSelectThemeMode,
+                    selectedAccentKey = selectedAccentKey,
+                    onSelectAccentTheme = onSelectAccentTheme,
                     fontSizeMode = fontSizeMode,
                     onSelectFontSizeMode = onSelectFontSizeMode,
                     hapticsEnabled = hapticsEnabled,
@@ -399,6 +403,8 @@ private fun SettingsMainContent(
     onOpenMyQr: () -> Unit,
     themeMode: String,
     onSelectThemeMode: (String) -> Unit,
+    selectedAccentKey: String,
+    onSelectAccentTheme: (String) -> Unit,
     fontSizeMode: String,
     onSelectFontSizeMode: (String) -> Unit,
     hapticsEnabled: Boolean,
@@ -509,25 +515,25 @@ private fun SettingsMainContent(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
+        containerColor = tokens.canvasBase,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            val topBarBg = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else Color(0xFFFFFFFF)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(topBarBg)
+                    .background(tokens.canvasBase)
                     .statusBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp)
                         .padding(
-                            start = if (showBackButton) 4.dp else 16.dp,
-                            end = 8.dp
+                            start = if (showBackButton) 6.dp else 20.dp,
+                            end = 10.dp,
+                            top = 12.dp,
+                            bottom = 10.dp
                         ),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Bottom
                 ) {
                     if (showBackButton) {
                         IconButton(
@@ -546,8 +552,10 @@ private fun SettingsMainContent(
                     }
                     Text(
                         text = stringResource(R.string.my_profile_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(38f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            lineHeight = androidx.compose.ui.unit.TextUnit(42f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        ),
                         color = tokens.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
@@ -582,7 +590,7 @@ private fun SettingsMainContent(
                     }
                 }
                 HorizontalDivider(
-                    thickness = 0.6.dp,
+                    thickness = 0.5.dp,
                     color = tokens.borderMid
                 )
             }
@@ -594,104 +602,89 @@ private fun SettingsMainContent(
                 .padding(innerPadding)
                 .navigationBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(top = 12.dp, bottom = 114.dp)
+                .padding(top = 18.dp, bottom = 114.dp)
         ) {
-            // Profile Hero Card
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                blurRadius = 18.dp,
-                shadowElevation = 2.dp,
-                pressScale = 0.98f,
-                onClick = {
-                    haptics.lightTap()
-                    onOpenEditProfile()
-                },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
+            // Editorial Profile Hero Header
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .testTag("settings_profile_card")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(66.dp)
-                            .clip(CircleShape)
-                    ) {
-                        UserAvatar(
-                            name = displayName.ifBlank { userProfile?.displayName ?: "You" },
-                            photoUrl = mainAvatarUri,
-                            size = 66.dp,
-                            showPresence = false,
-                            isOnline = isOnline,
-                            showGlassRing = true
-                        )
+                    .clickable {
+                        haptics.lightTap()
+                        onOpenEditProfile()
                     }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .testTag("settings_profile_card"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                UserAvatar(
+                    name = displayName.ifBlank { userProfile?.displayName ?: "You" },
+                    photoUrl = mainAvatarUri,
+                    size = 72.dp,
+                    showPresence = false,
+                    isOnline = isOnline,
+                    showGlassRing = false
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = displayName.ifBlank { "Member" },
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            lineHeight = androidx.compose.ui.unit.TextUnit(32f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        ),
+                        color = tokens.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (handle.isNotBlank()) {
                         Text(
-                            text = displayName.ifBlank { "Member" },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary,
+                            text = "@$handle",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.accentCyan,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (handle.isNotBlank()) {
-                            Text(
-                                text = "@$handle",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.accentCyan,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (!summaryStatus.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = summaryStatus,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textPrimary.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else if (summaryBio.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = summaryBio,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
-
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = "Edit profile",
-                        tint = tokens.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    if (!summaryStatus.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = summaryStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (summaryBio.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = summaryBio,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Edit profile",
+                    tint = tokens.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = tokens.borderMid,
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
+            // Skip old card below by matching until Appearance & Feel
+
 
             // Appearance & Feel
             SettingsSectionLabel("Appearance & Feel")
 
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
@@ -718,6 +711,22 @@ private fun SettingsMainContent(
                             options = themeOptions,
                             selectedValue = themeMode,
                             onSelect = onSelectThemeMode
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Accent color",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        AccentColorPickerRow(
+                            selectedKey = selectedAccentKey,
+                            isDark = tokens.isDark,
+                            onSelect = { key ->
+                                haptics.selectionTick()
+                                onSelectAccentTheme(key)
+                            }
                         )
                     }
 
@@ -788,16 +797,12 @@ private fun SettingsMainContent(
                 }
             }
 
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
+
             // Chats
             SettingsSectionLabel("Chats")
 
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (onOpenSavedMessages != null) {
                         SettingsNavigationRow(
@@ -847,16 +852,12 @@ private fun SettingsMainContent(
                 }
             }
 
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
+
             // Notifications
             SettingsSectionLabel("Notifications")
 
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (onOpenNotifications != null) {
                         SettingsNavigationRow(
@@ -916,16 +917,12 @@ private fun SettingsMainContent(
                 }
             }
 
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
+
             // Privacy & Contacts
             SettingsSectionLabel("Privacy & Contacts")
 
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingsSwitchRow(
                         icon = Icons.Outlined.DoneAll,
@@ -1152,15 +1149,12 @@ private fun SettingsMainContent(
                 )
             }
 
-            GlassSurface(
-                shape = RoundedCornerShape(18.dp),
-                enableBlur = false,
-                contentPadding = PaddingValues(14.dp),
+            Row(
+                verticalAlignment = Alignment.Top,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                Row(verticalAlignment = Alignment.Top) {
                     Icon(
                         imageVector = Icons.Outlined.Info,
                         contentDescription = null,
@@ -1173,19 +1167,14 @@ private fun SettingsMainContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
-                }
             }
+
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
 
             // Storage
             SettingsSectionLabel("Storage")
 
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 val formattedCache = when {
                     isClearingCache -> "Clearing…"
                     cacheBytes == null -> "Calculating…"
@@ -1212,16 +1201,12 @@ private fun SettingsMainContent(
                 )
             }
 
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
+
             // Account
             SettingsSectionLabel("Account")
 
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingsNavigationRow(
                         icon = Icons.Outlined.AlternateEmail,

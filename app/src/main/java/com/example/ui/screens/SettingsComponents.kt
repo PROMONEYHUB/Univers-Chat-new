@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -212,7 +214,7 @@ internal fun SettingsSwitchRow(
                 checkedTrackColor = tokens.accentBlue,
                 checkedBorderColor = Color.Transparent,
                 uncheckedThumbColor = tokens.textSecondary,
-                uncheckedTrackColor = if (tokens.isDark) Color(0xFF1F2633) else Color(0xFFE2E8F0),
+                uncheckedTrackColor = if (tokens.isDark) Color(0xFF28282A) else Color(0xFFE6E0D7),
                 uncheckedBorderColor = tokens.borderMid
             )
         )
@@ -241,8 +243,8 @@ internal fun <T> IosSegmentedControl(
     val reduceMotion = com.example.ui.components.LocalReduceMotion.current
 
     val selectedIndex = options.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
-    val trackColor = if (tokens.isDark) Color(0xFF171D28) else Color(0xFFEAEEF5)
-    val thumbColor = if (tokens.isDark) Color(0xFF283244) else Color.White
+    val trackColor = if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
+    val thumbColor = if (tokens.isDark) Color(0xFF2E2E31) else Color.White
 
     BoxWithConstraints(
         modifier = modifier
@@ -324,14 +326,14 @@ internal fun TextSizePreviewBubbles(
     modifier: Modifier = Modifier
 ) {
     val tokens = com.example.ui.theme.LocalGlassTokens.current
-    val incomingBg = if (tokens.isDark) Color(0xFF1A2230) else Color(0xFFF0F4FA)
+    val incomingBg = if (tokens.isDark) Color(0xFF212123) else Color.White
     val outgoingBg = tokens.accentBlue
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (tokens.isDark) Color(0xFF0E131D) else Color(0xFFF7F9FC))
+            .background(if (tokens.isDark) Color(0xFF0E0E0F) else Color(0xFFF1EDE7))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Box(
@@ -356,8 +358,81 @@ internal fun TextSizePreviewBubbles(
             Text(
                 text = "Crisp and super smooth.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White
+                color = com.example.ui.theme.LocalGlassTokens.current.onAccent
             )
+        }
+    }
+}
+
+@Composable
+internal fun AccentColorPickerRow(
+    selectedKey: String,
+    isDark: Boolean,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = com.example.ui.theme.LocalGlassTokens.current
+    val options = remember {
+        listOf(
+            com.example.ui.theme.UniversAccentTheme.CORAL to "Coral",
+            com.example.ui.theme.UniversAccentTheme.AMBER to "Amber",
+            com.example.ui.theme.UniversAccentTheme.SAGE to "Sage",
+            com.example.ui.theme.UniversAccentTheme.ROSE to "Rose",
+            com.example.ui.theme.UniversAccentTheme.INK to "Ink"
+        )
+    }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEach { (theme, label) ->
+            val selected = theme.name.equals(selectedKey, ignoreCase = true)
+            val swatchColor = theme.primary(isDark)
+            val iconColor = theme.onPrimary(isDark)
+            val scale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (selected) 1.08f else 1f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                label = "accent_swatch_scale_${theme.name}"
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onSelect(theme.name) }
+                    .testTag("accent_swatch_${theme.name.lowercase()}")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(CircleShape)
+                        .background(swatchColor)
+                ) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "$label selected",
+                            tint = iconColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) tokens.textPrimary else tokens.textSecondary
+                )
+            }
         }
     }
 }

@@ -53,6 +53,10 @@ class UniversPreferencesState(context: Context) {
     var fontSizeMode by mutableStateOf(FONT_SIZE_DEFAULT)
         private set
 
+    // Accent color: "CORAL" | "AMBER" | "SAGE" | "ROSE" | "INK"
+    var accentThemeKey by mutableStateOf(DEFAULT_ACCENT_KEY)
+        private set
+
     val fontScaleMultiplier: Float
         get() = when (fontSizeMode) {
             FONT_SIZE_SMALL -> 0.88f
@@ -190,6 +194,7 @@ class UniversPreferencesState(context: Context) {
             LoadedPrefs(
                 nightMode = night,
                 fontSizeMode = prefs.getString(KEY_FONT_SIZE_MODE, FONT_SIZE_DEFAULT) ?: FONT_SIZE_DEFAULT,
+                accentThemeKey = prefs.getString(KEY_ACCENT_THEME, DEFAULT_ACCENT_KEY) ?: DEFAULT_ACCENT_KEY,
                 enterKeySends = prefs.getBoolean(KEY_ENTER_KEY_SENDS, false),
                 saveReceivedPhotos = prefs.getBoolean(KEY_SAVE_RECEIVED_PHOTOS, false),
                 mediaAutoDownload = prefs.getString(KEY_MEDIA_AUTO_DOWNLOAD, MEDIA_WIFI) ?: MEDIA_WIFI,
@@ -252,6 +257,7 @@ class UniversPreferencesState(context: Context) {
         }
         nightModeOverride = loaded.nightMode
         fontSizeMode = loaded.fontSizeMode
+        accentThemeKey = loaded.accentThemeKey
         enterKeySends = loaded.enterKeySends
         saveReceivedPhotos = loaded.saveReceivedPhotos
         mediaAutoDownload = loaded.mediaAutoDownload
@@ -329,6 +335,14 @@ class UniversPreferencesState(context: Context) {
         fontSizeMode = normalized
         ioScope.launch {
             prefs.edit().putString(KEY_FONT_SIZE_MODE, normalized).apply()
+        }
+    }
+
+    fun updateAccentTheme(key: String) {
+        val normalized = com.example.ui.theme.UniversAccentTheme.fromKey(key).name
+        accentThemeKey = normalized
+        ioScope.launch {
+            prefs.edit().putString(KEY_ACCENT_THEME, normalized).apply()
         }
     }
 
@@ -659,6 +673,7 @@ class UniversPreferencesState(context: Context) {
     private data class LoadedPrefs(
         val nightMode: Boolean?,
         val fontSizeMode: String,
+        val accentThemeKey: String,
         val enterKeySends: Boolean,
         val saveReceivedPhotos: Boolean,
         val mediaAutoDownload: String,
@@ -709,8 +724,11 @@ class UniversPreferencesState(context: Context) {
         const val VISIBILITY_EVERYONE = "everyone"
         const val VISIBILITY_NOBODY = "nobody"
 
+        const val DEFAULT_ACCENT_KEY = "CORAL"
+
         private const val KEY_NIGHT_MODE = "night_mode_override"
         private const val KEY_FONT_SIZE_MODE = "font_size_mode"
+        private const val KEY_ACCENT_THEME = "accent_theme_key"
         private const val KEY_ENTER_KEY_SENDS = "enter_key_sends"
         private const val KEY_SAVE_RECEIVED_PHOTOS = "save_received_photos"
         private const val KEY_MEDIA_AUTO_DOWNLOAD = "media_auto_download"
@@ -760,9 +778,9 @@ fun UniversChatWallpaper(
 ) {
     val tokens = com.example.ui.theme.LocalGlassTokens.current
     val gradientColors = if (tokens.isDark) {
-        listOf(Color(0xFF0A1220), Color(0xFF0D1727), Color(0xFF09101C))
+        listOf(Color(0xFF0E0E0F), Color(0xFF111113), Color(0xFF0E0E0F))
     } else {
-        listOf(Color(0xFFE7EFFA), Color(0xFFDCE8F6), Color(0xFFE4ECF7))
+        listOf(Color(0xFFFAF8F5), Color(0xFFF6F2EC), Color(0xFFFAF8F5))
     }
     Box(
         modifier = modifier
@@ -770,7 +788,7 @@ fun UniversChatWallpaper(
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(gradientColors))
     ) {
         TelegramDoodlePattern(
-            color = if (tokens.isDark) Color.White.copy(alpha = 0.055f) else Color(0xFF2B5278).copy(alpha = 0.08f),
+            color = if (tokens.isDark) Color(0xFFF4F1EC).copy(alpha = 0.032f) else Color(0xFF161616).copy(alpha = 0.042f),
             modifier = Modifier.matchParentSize()
         )
     }

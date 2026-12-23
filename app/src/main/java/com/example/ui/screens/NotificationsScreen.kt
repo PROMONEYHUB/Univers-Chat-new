@@ -169,65 +169,61 @@ fun NotificationsScreen(
         modifier = modifier
             .fillMaxSize()
             .iosSwipeBack(onBack = onBack),
-        containerColor = Color.Transparent,
+        containerColor = tokens.canvasBase,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(tokens.canvasBase)
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
-                GlassSurface(
-                    shape = RoundedCornerShape(26.dp),
-                    blurRadius = 20.dp,
-                    shadowElevation = 12.dp,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    IconButton(
+                        onClick = {
+                            haptics.lightTap()
+                            onBack()
+                        },
+                        modifier = Modifier.testTag("notifications_back_button")
                     ) {
-                        IconButton(
-                            onClick = {
-                                haptics.lightTap()
-                                onBack()
-                            },
-                            modifier = Modifier.testTag("notifications_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = tokens.textPrimary
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = "Notifications",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (totalUnreadMessages > 0L) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(tokens.accentBlue)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = tokens.textPrimary
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "Notifications",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = androidx.compose.ui.unit.TextUnit(30f, androidx.compose.ui.unit.TextUnitType.Sp)
+                            ),
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (totalUnreadMessages > 0L) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(tokens.accentBlue)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                     Text(
                                         text = if (totalUnreadMessages > 99L) "99+" else totalUnreadMessages.toString(),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
+                                        color = tokens.onAccent
                                     )
                                 }
                             }
@@ -271,9 +267,9 @@ fun NotificationsScreen(
                             }
                         }
                     }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
                 }
             }
-        }
     ) { innerPadding ->
         val listState = rememberLazyListState()
         LazyColumn(

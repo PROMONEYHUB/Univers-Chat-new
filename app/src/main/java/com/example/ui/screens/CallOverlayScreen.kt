@@ -385,9 +385,9 @@ internal fun ActiveCallFullScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    lerp(dominantColor, Color(0xFF1F3252), 0.55f),
-                                    Color(0xFF132036),
-                                    Color(0xFF0B1424)
+                                    lerp(dominantColor, Color(0xFF1C1B1A), 0.65f),
+                                    Color(0xFF141415),
+                                    Color(0xFF0E0E0F)
                                 )
                             )
                         ),
@@ -496,7 +496,7 @@ internal fun ActiveCallFullScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(Color(0xFF283449), Color(0xFF161D2B))
+                                        colors = listOf(Color(0xFF212123), Color(0xFF141415))
                                     )
                                 ),
                             contentAlignment = Alignment.Center

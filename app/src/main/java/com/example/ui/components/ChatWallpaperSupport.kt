@@ -35,14 +35,14 @@ enum class ChatWallpaperPreset(
     DEFAULT(
         id = "default",
         label = "Default",
-        darkColors = listOf(0xFF0A1220, 0xFF0D1727, 0xFF09101C),
-        lightColors = listOf(0xFFF6F7FB, 0xFFECEFF6)
+        darkColors = listOf(0xFF0E0E0F, 0xFF111113, 0xFF0E0E0F),
+        lightColors = listOf(0xFFFAF8F5, 0xFFF4EFE8)
     ),
     MIDNIGHT_AURORA(
         id = "midnight_aurora",
-        label = "Aurora",
-        darkColors = listOf(0xFF081426, 0xFF12263F, 0xFF0B1E2E),
-        lightColors = listOf(0xFFE6F0FF, 0xFFDCF5F2, 0xFFE9ECFF)
+        label = "Terracotta",
+        darkColors = listOf(0xFF171110, 0xFF241714, 0xFF120F0E),
+        lightColors = listOf(0xFFFDF3EE, 0xFFF7E7DE, 0xFFFAF5F0)
     ),
     DEEP_OCEAN(
         id = "deep_ocean",

@@ -97,6 +97,7 @@ import com.example.data.model.EditProfileDraft
 import com.example.data.model.PrivateUser
 import com.example.data.model.StatusDurationPreset
 import com.example.data.model.UserAvatarDoc
+import com.example.ui.theme.InstrumentSerifFontFamily
 import com.example.data.model.UserProfile
 import com.example.data.model.UsernameAvailabilityState
 import com.example.data.model.UsernameCheckUiState
@@ -342,7 +343,7 @@ fun EditProfileScreen(
                     val avatarSizeDp = (88f - 54f * collapseFraction + 28f * pullFraction * (1f - collapseFraction)).dp
 
                     Surface(
-                        color = headerTint,
+                        color = tokens.canvasBase,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -368,7 +369,7 @@ fun EditProfileScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                         contentDescription = "Back",
-                                        tint = Color.White
+                                        tint = tokens.textPrimary
                                     )
                                 }
 
@@ -385,9 +386,11 @@ fun EditProfileScreen(
 
                                 Text(
                                     text = "Edit profile",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = InstrumentSerifFontFamily
+                                    ),
+                                    fontWeight = FontWeight.Normal,
+                                    color = tokens.textPrimary,
                                     modifier = Modifier.weight(1f)
                                 )
 
@@ -401,7 +404,7 @@ fun EditProfileScreen(
                                     Icon(
                                         imageVector = Icons.Outlined.QrCode2,
                                         contentDescription = "My QR and link",
-                                        tint = Color.White
+                                        tint = tokens.textPrimary
                                     )
                                 }
 
@@ -434,14 +437,14 @@ fun EditProfileScreen(
                                         if (isBusy) {
                                             CircularProgressIndicator(
                                                 strokeWidth = 2.dp,
-                                                color = Color.White,
+                                                color = tokens.accentBlue,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         } else {
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
                                                 contentDescription = "Save profile changes",
-                                                tint = Color.White
+                                                tint = tokens.accentBlue
                                             )
                                         }
                                     }
@@ -457,12 +460,12 @@ fun EditProfileScreen(
                                         .alpha(expandedAlpha),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val avatarRingBrush = remember(headerTint) {
+                                    val avatarRingBrush = remember(tokens.accentBlue, tokens.borderMid) {
                                         Brush.sweepGradient(
                                             listOf(
-                                                Color.White.copy(alpha = 0.92f),
-                                                headerTint.copy(alpha = 0.55f),
-                                                Color.White.copy(alpha = 0.92f)
+                                                tokens.accentBlue.copy(alpha = 0.9f),
+                                                tokens.borderMid,
+                                                tokens.accentBlue.copy(alpha = 0.9f)
                                             )
                                         )
                                     }
@@ -470,7 +473,7 @@ fun EditProfileScreen(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .size(avatarSizeDp + 6.dp)
-                                            .border(2.5.dp, avatarRingBrush, CircleShape)
+                                            .border(2.dp, avatarRingBrush, CircleShape)
                                             .padding(3.dp)
                                             .clip(CircleShape)
                                             .clickable {
@@ -498,7 +501,7 @@ fun EditProfileScreen(
                                             text = draft.displayName.ifBlank { "Your Name" },
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            color = tokens.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -506,7 +509,7 @@ fun EditProfileScreen(
                                             Text(
                                                 text = "@${draft.handle}",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = Color.White.copy(alpha = 0.85f),
+                                                color = tokens.textSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -519,7 +522,7 @@ fun EditProfileScreen(
                                             Text(
                                                 text = if (draft.statusVisible) activeStatus else "$activeStatus (Hidden)",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = Color.White.copy(alpha = 0.9f),
+                                                color = tokens.textSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -527,6 +530,8 @@ fun EditProfileScreen(
                                     }
                                 }
                             }
+                            Spacer(modifier = Modifier.weight(1f, fill = false))
+                            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
                         }
                     }
                 }

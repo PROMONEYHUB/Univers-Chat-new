@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +56,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.InstrumentSerifFontFamily
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -345,11 +348,15 @@ internal fun TiltProtectionScreen(
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = stringResource(R.string.tilt_protection_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = InstrumentSerifFontFamily,
+                        fontSize = 28.sp
+                    ),
+                    fontWeight = FontWeight.Normal,
                     color = tokens.textPrimary
                 )
             }
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
 
             if (!sensorMonitor.isAvailable) {
                 GlassSurface(

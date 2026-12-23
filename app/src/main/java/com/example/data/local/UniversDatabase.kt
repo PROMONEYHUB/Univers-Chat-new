@@ -30,7 +30,7 @@ abstract class UniversDatabase : RoomDatabase() {
                     UniversDatabase::class.java,
                     "univers_messenger.db"
                 )
-                .fallbackToDestructiveMigration()
+                .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
                 .also { INSTANCE = it }
             }

@@ -45,6 +45,8 @@ object FcmTokenManager {
         return getPrefs(context).getString(KEY_LAST_SYNCED_TOKEN, null)
     }
 
+    // Preserved until the Push Worker backend migrates from FCM registration tokens to FIDs.
+    @Suppress("DEPRECATION")
     suspend fun fetchCurrentToken(): String? {
         return runCatching {
             FirebaseMessaging.getInstance().token.await()
@@ -54,6 +56,7 @@ object FcmTokenManager {
     /**
      * Synchronizes current FCM device token to Firestore `users/{userId}` document.
      */
+    @Suppress("DEPRECATION")
     fun syncDeviceToken(context: Context, userId: String) {
         if (userId.isBlank()) return
         isSigningOut = false
@@ -116,6 +119,7 @@ object FcmTokenManager {
      * Uses arrayRemove in Firestore. Setting deleteToken=true also clears the local FCM instance.
      * Sets isSigningOut=true to block race conditions with onNewToken/onTokenRefreshed.
      */
+    @Suppress("DEPRECATION")
     suspend fun removeDeviceToken(context: Context, userId: String, deleteToken: Boolean = false) {
         if (userId.isBlank()) return
         isSigningOut = true

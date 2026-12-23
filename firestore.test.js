@@ -650,7 +650,7 @@ test("Messages enforce senderId == auth.uid, membership, receiver-only delivery/
     charlieDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").get()
   );
 
-  // Receiver (Bob) CANNOT update message text or reactions
+  // Receiver (Bob) CANNOT update message text or spoof Alice's reaction
   await assertFails(
     bobDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
       text: "Tampered text",
@@ -659,21 +659,121 @@ test("Messages enforce senderId == auth.uid, membership, receiver-only delivery/
   );
   await assertFails(
     bobDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
-      reactions: { [BOB_UID]: "🔥" },
+      reactions: { [ALICE_UID]: "🔥" },
+      updatedAt: ts(),
+    })
+  );
+  // Receiver (Bob) CANNOT vote on a non-poll message
+  await assertFails(
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      pollVotes: { [BOB_UID]: "0" },
       updatedAt: ts(),
     })
   );
 
-  // Sender (Alice) CANNOT update delivery/read status fields or text
+  // Receiver (Bob) and Sender (Alice) CAN toggle their own reaction
+  await assertSucceeds(
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      [`reactions.${BOB_UID}`]: "🔥",
+      updatedAt: ts(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      [`reactions.${ALICE_UID}`]: "❤️",
+      updatedAt: ts(),
+    })
+  );
+
+  // Sender (Alice) CANNOT update delivery/read status fields
   await assertFails(
     aliceDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
       deliveredTo: { [BOB_UID]: ts() },
       updatedAt: ts(),
     })
   );
+  // Sender (Alice) CANNOT edit without setting isEdited: true
   await assertFails(
     aliceDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      text: "Edited silently",
+      updatedAt: ts(),
+    })
+  );
+  // Sender (Alice) CAN edit her own text message (including a subsequent edit)
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
       text: "Edited",
+      isEdited: true,
+      updatedAt: ts(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").update({
+      text: "Edited again",
+      isEdited: true,
+      updatedAt: ts(),
+    })
+  );
+
+  // Poll voting: self-only valid option index ("0"-"5")
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("poll_1").set({
+      conversationId: "chat_1",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      members: [ALICE_UID, BOB_UID],
+      type: "poll",
+      text: "Lunch?",
+      pollQuestion: "Lunch?",
+      pollOptions: ["Pizza", "Tacos"],
+      pollVotes: {},
+      isEdited: false,
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("poll_1").update({
+      [`pollVotes.${BOB_UID}`]: "0",
+      updatedAt: ts(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("poll_1").update({
+      [`pollVotes.${ALICE_UID}`]: "1",
+      updatedAt: ts(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("poll_1").update({
+      [`pollVotes.${ALICE_UID}`]: "0",
+      updatedAt: ts(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("chats").doc("chat_1").collection("messages").doc("poll_1").update({
+      [`pollVotes.${BOB_UID}`]: "9",
+      updatedAt: ts(),
+    })
+  );
+
+  // System messages cannot be edited even by sender
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("sys_1").set({
+      conversationId: "chat_1",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      members: [ALICE_UID, BOB_UID],
+      type: "system",
+      text: "Created chat",
+      isEdited: false,
+      createdAt: ts(),
+      updatedAt: ts(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("chats").doc("chat_1").collection("messages").doc("sys_1").update({
+      text: "Tampered system",
       isEdited: true,
       updatedAt: ts(),
     })

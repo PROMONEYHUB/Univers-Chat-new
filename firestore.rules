@@ -402,15 +402,59 @@ service cloud.firestore {
              isValidTimestamp(request.resource.data.readBy[request.auth.uid]);
     }
 
+    function isValidSelfPollVotePatch() {
+      return resource.data.type == 'poll' &&
+             request.resource.data.pollVotes is map &&
+             request.resource.data.pollVotes.size() <= 256 &&
+             (
+               ((!('pollVotes' in resource.data) || resource.data.pollVotes == null) &&
+                request.resource.data.pollVotes.keys().hasOnly([request.auth.uid])) ||
+               (('pollVotes' in resource.data && resource.data.pollVotes != null) &&
+                request.resource.data.pollVotes.diff(resource.data.pollVotes).affectedKeys().hasOnly([request.auth.uid]))
+             ) &&
+             (!(request.auth.uid in request.resource.data.pollVotes) ||
+              (request.resource.data.pollVotes[request.auth.uid] is string &&
+               request.resource.data.pollVotes[request.auth.uid].matches('^[0-5]$')));
+    }
+
+    function canEditOwnMessage(changed) {
+      return request.auth.uid == resource.data.senderId &&
+             resource.data.type != 'system' &&
+             changed.hasAll(['text']) &&
+             changed.hasOnly([
+               'text', 'isEdited', 'isEncrypted', 'e2eeVersion',
+               'ephemeralPublicKey', 'encryptionIv', 'senderIdentityKey', 'updatedAt'
+             ]) &&
+             request.resource.data.isEdited == true &&
+             request.resource.data.text is string &&
+             request.resource.data.text.size() >= 1 &&
+             request.resource.data.text.size() <= 4000;
+    }
+
     function canUpdateMessage(changed) {
-      return changed.size() >= 1 &&
-             changed.hasAny(['deliveredTo', 'delivered', 'deliveredAt', 'readBy', 'readAt']) &&
-             changed.hasOnly(['deliveredTo', 'delivered', 'deliveredAt', 'readBy', 'readAt', 'updatedAt']) &&
-             (!('deliveredTo' in changed) || isValidSelfDeliveredToPatch()) &&
-             (!('readBy' in changed) || isValidSelfReadByPatch()) &&
-             (!('delivered' in changed) || request.resource.data.delivered == true) &&
-             (!('deliveredAt' in changed) || isValidTimestamp(request.resource.data.deliveredAt)) &&
-             (!('readAt' in changed) || isValidTimestamp(request.resource.data.readAt));
+      return changed.size() >= 1 && (
+        (
+          request.auth.uid != resource.data.senderId &&
+          changed.hasAny(['deliveredTo', 'delivered', 'deliveredAt', 'readBy', 'readAt']) &&
+          changed.hasOnly(['deliveredTo', 'delivered', 'deliveredAt', 'readBy', 'readAt', 'updatedAt']) &&
+          (!('deliveredTo' in changed) || isValidSelfDeliveredToPatch()) &&
+          (!('readBy' in changed) || isValidSelfReadByPatch()) &&
+          (!('delivered' in changed) || request.resource.data.delivered == true) &&
+          (!('deliveredAt' in changed) || isValidTimestamp(request.resource.data.deliveredAt)) &&
+          (!('readAt' in changed) || isValidTimestamp(request.resource.data.readAt))
+        ) ||
+        (
+          'reactions' in changed &&
+          changed.hasOnly(['reactions', 'updatedAt']) &&
+          isValidSelfReactionPatch()
+        ) ||
+        (
+          'pollVotes' in changed &&
+          changed.hasOnly(['pollVotes', 'updatedAt']) &&
+          isValidSelfPollVotePatch()
+        ) ||
+        canEditOwnMessage(changed)
+      );
     }
 
     function isValidHttpUrl(val, maxLen) {
@@ -744,7 +788,6 @@ service cloud.firestore {
                          isValidId(messageId) &&
                          resource != null &&
                          request.auth.uid in existing().members &&
-                         request.auth.uid != existing().senderId &&
                          incoming().conversationId == existing().conversationId &&
                          incoming().senderId == existing().senderId &&
                          incoming().members == existing().members &&

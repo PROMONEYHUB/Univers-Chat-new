@@ -76,86 +76,77 @@ fun UniversDrawerContent(
     val tokens = LocalGlassTokens.current
 
     ModalDrawerSheet(
-        drawerContainerColor = Color.Transparent,
+        drawerContainerColor = tokens.fallbackGlassTop,
         drawerTonalElevation = 0.dp,
-        modifier = modifier
-            .width(308.dp)
-            .padding(vertical = 8.dp)
+        modifier = modifier.width(304.dp)
     ) {
-        GlassSurface(
-            shape = RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp),
-            blurRadius = 22.dp,
-            tintAlpha = if (tokens.isDark) 0.14f else 0.72f,
-            shadowElevation = 20.dp,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
+                .background(tokens.fallbackGlassTop)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.White.copy(alpha = if (tokens.isDark) 0.05f else 0.18f))
-                        .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    haptics.lightTap()
+                                    onSettingsClick()
+                                }
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        haptics.lightTap()
-                                        onSettingsClick()
-                                    }
-                            ) {
-                                UserAvatar(
-                                    name = currentUserProfile?.displayName ?: "You",
-                                    photoUrl = currentUserProfile?.photoUrl,
-                                    size = 58.dp,
-                                    showPresence = false,
-                                    showGlassRing = true
-                                )
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    haptics.selectionTick()
-                                    onToggleNightMode()
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("drawer_night_mode_toggle")
-                            ) {
-                                Icon(
-                                    imageVector = if (isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                                    contentDescription = if (isDark) "Switch to Light mode" else "Switch to Dark mode",
-                                    tint = tokens.textPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            UserAvatar(
+                                name = currentUserProfile?.displayName ?: "You",
+                                photoUrl = currentUserProfile?.photoUrl,
+                                size = 58.dp,
+                                showPresence = false,
+                                showGlassRing = false
+                            )
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        IconButton(
+                            onClick = {
+                                haptics.selectionTick()
+                                onToggleNightMode()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("drawer_night_mode_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                                contentDescription = if (isDark) "Switch to Light mode" else "Switch to Dark mode",
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
 
-                        Text(
-                            text = currentUserProfile?.displayName?.ifBlank { "Member" } ?: "Member",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = currentUserProfile?.displayName?.ifBlank { "Member" } ?: "Member",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        ),
+                        color = tokens.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
                         val secondaryLine = buildString {
                             val handle = currentUserProfile?.handle.orEmpty()
                             if (handle.isNotBlank()) {
@@ -278,7 +269,6 @@ fun UniversDrawerContent(
                     color = tokens.textSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                 )
-            }
         }
     }
 }

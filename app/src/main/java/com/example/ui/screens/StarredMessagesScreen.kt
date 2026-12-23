@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,12 +50,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Message
 import com.example.privacy.StarredMessagesStore
 import com.example.privacy.filterStarredMessages
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.theme.InstrumentSerifFontFamily
 import com.example.ui.theme.LocalGlassTokens
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -112,8 +114,11 @@ fun StarredMessagesScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Starred messages",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = InstrumentSerifFontFamily,
+                        fontSize = 28.sp
+                    ),
+                    fontWeight = FontWeight.Normal,
                     color = tokens.textPrimary
                 )
                 Text(
@@ -124,9 +129,10 @@ fun StarredMessagesScreen(
                 )
             }
         }
+        HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
 
         if (allStarred.isNotEmpty()) {
-            val searchBg = if (tokens.isDark) Color(0xFF151A24) else Color(0xFFF1F5F9)
+            val searchBg = if (tokens.isDark) Color(0xFF171718) else Color(0xFFF1EDE7)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -229,10 +235,7 @@ fun StarredMessagesScreen(
                         record.messageType == Message.TYPE_POLL -> "📊 Poll"
                         else -> "Message"
                     }
-                    GlassSurface(
-                        shape = RoundedCornerShape(16.dp),
-                        enableBlur = false,
-                        contentPadding = PaddingValues(14.dp),
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -240,7 +243,12 @@ fun StarredMessagesScreen(
                                 onOpenConversation(record.conversationId)
                             }
                     ) {
-                        Row(verticalAlignment = Alignment.Top) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 12.dp)
+                        ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -299,6 +307,7 @@ fun StarredMessagesScreen(
                                 )
                             }
                         }
+                        HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
                     }
                 }
             }

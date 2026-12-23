@@ -28,6 +28,8 @@ open class MyFirebaseMessagingService : FirebaseMessagingService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // Preserved until the Push Worker backend migrates from FCM registration tokens to FIDs.
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         Log.i(TAG, "New FCM registration token received")

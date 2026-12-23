@@ -138,116 +138,115 @@ fun UniversFolderTabsBar(
         filters.indexOf(selectedFilter).coerceAtLeast(0)
     }
 
-    val trackBg = if (tokens.isDark) Color(0xFF131B28) else Color(0xFFE9EEF6)
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .height(40.dp)
-            .clip(CircleShape)
-            .background(trackBg)
-            .border(0.6.dp, tokens.borderMid, CircleShape)
-            .padding(3.dp)
-    ) {
-        val tabCount = filters.size
-        val tabWidthDp = maxWidth / tabCount
-        val tabWidthPx = with(density) { tabWidthDp.toPx() }
-        val animatedIndex = animateFloatAsState(
-            targetValue = selectedIndex.toFloat(),
-            animationSpec = if (reduceMotion) Motion.fadeTween() else Motion.Pill,
-            label = "chats_filter_pill_index"
-        )
-
-        // Sliding selection pill
-        Box(
+    Column(modifier = modifier.fillMaxWidth()) {
+        BoxWithConstraints(
             modifier = Modifier
-                .offset { IntOffset((animatedIndex.value * tabWidthPx).roundToInt(), 0) }
-                .width(tabWidthDp)
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
-                    )
-                )
-        )
-
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .height(44.dp)
         ) {
-            filters.forEach { filter ->
-                val isSelected = filter == selectedFilter
-                val label = when (filter) {
-                    ChatFilter.ALL -> "All"
-                    ChatFilter.UNREAD -> "Unread"
-                    ChatFilter.GROUPS -> "Groups"
-                    ChatFilter.DIRECT -> "Direct"
-                }
-                val count = if (filter == ChatFilter.UNREAD) {
-                    tabCounts[ChatFilter.UNREAD] ?: unreadConvCount
-                } else {
-                    0
-                }
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) Color.White else tokens.textSecondary,
-                    animationSpec = Motion.fadeTween(),
-                    label = "tab_text_color_${filter.name}"
-                )
+            val tabCount = filters.size
+            val tabWidthDp = maxWidth / tabCount
+            val tabWidthPx = with(density) { tabWidthDp.toPx() }
+            val indicatorWidthDp = 42.dp
+            val indicatorCenterPx = with(density) { ((tabWidthDp - indicatorWidthDp) / 2f).toPx() }
+            val animatedIndex = animateFloatAsState(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = if (reduceMotion) Motion.fadeTween() else androidx.compose.animation.core.spring(
+                    dampingRatio = 0.80f,
+                    stiffness = 400f
+                ),
+                label = "chats_filter_indicator_index"
+            )
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .clickable {
-                            if (filter != selectedFilter) {
-                                haptics.tick()
-                            }
-                            onSelectFilter(filter)
-                        }
-                        .testTag("filter_chip_${filter.name.lowercase()}")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = textColor,
-                            maxLines = 1
-                        )
-                        if (count > 0) {
-                            val badgeBg = if (isSelected) {
-                                Color.White.copy(alpha = 0.24f)
-                            } else {
-                                tokens.accentBlue
-                            }
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                                    .clip(CircleShape)
-                                    .background(badgeBg)
-                                    .padding(horizontal = 5.dp)
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                filters.forEach { filter ->
+                    val isSelected = filter == selectedFilter
+                    val label = when (filter) {
+                        ChatFilter.ALL -> "All"
+                        ChatFilter.UNREAD -> "Unread"
+                        ChatFilter.GROUPS -> "Groups"
+                        ChatFilter.DIRECT -> "Direct"
+                    }
+                    val count = if (filter == ChatFilter.UNREAD) {
+                        tabCounts[ChatFilter.UNREAD] ?: unreadConvCount
+                    } else {
+                        0
+                    }
+                    val textColor by animateColorAsState(
+                        targetValue = if (isSelected) tokens.textPrimary else tokens.textSecondary,
+                        animationSpec = Motion.fadeTween(),
+                        label = "tab_text_color_${filter.name}"
+                    )
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .defaultMinSize(minHeight = 44.dp)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
                             ) {
-                                Text(
-                                    text = if (count > 99) "99+" else count.toString(),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1
-                                )
+                                if (filter != selectedFilter) {
+                                    haptics.tick()
+                                }
+                                onSelectFilter(filter)
+                            }
+                            .testTag("filter_chip_${filter.name.lowercase()}")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = textColor,
+                                maxLines = 1
+                            )
+                            if (count > 0) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 19.dp, minHeight = 18.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) tokens.accentBlue else tokens.textSecondary.copy(alpha = 0.22f))
+                                        .padding(horizontal = 5.dp)
+                                ) {
+                                    Text(
+                                        text = if (count > 99) "99+" else count.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) tokens.onAccent else tokens.textPrimary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+
+            // Sliding coral underline indicator
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .offset {
+                        IntOffset((animatedIndex.value * tabWidthPx + indicatorCenterPx).roundToInt(), 0)
+                    }
+                    .width(indicatorWidthDp)
+                    .height(2.dp)
+                    .clip(CircleShape)
+                    .background(tokens.accentBlue)
+            )
         }
+        HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
     }
 }
 
@@ -265,21 +264,19 @@ fun PinnedConversationsRow(
     if (pinnedConversations.isEmpty()) return
     val tokens = LocalGlassTokens.current
     val haptics = com.example.ui.components.rememberMotionHaptics()
-    val ringBrush = remember(tokens.accentBlue, tokens.accentCyan) {
-        Brush.sweepGradient(listOf(tokens.accentBlue, tokens.accentCyan, tokens.accentBlue))
-    }
+    val ringColor = tokens.accentBlue
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = "Pinned",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
             color = tokens.textSecondary,
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp)
+            modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 2.dp)
         )
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items(
@@ -325,18 +322,22 @@ fun PinnedConversationsRow(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(62.dp)
-                                .border(2.dp, ringBrush, CircleShape)
+                                .size(60.dp)
+                                .border(
+                                    width = if (unreadCount > 0L) 2.dp else 1.dp,
+                                    color = if (unreadCount > 0L) ringColor else tokens.borderMid,
+                                    shape = CircleShape
+                                )
                                 .padding(3.dp)
                         ) {
                             UserAvatar(
                                 name = title,
                                 photoUrl = photoUrl,
-                                size = 56.dp,
+                                size = 54.dp,
                                 isGroup = isGroup,
                                 isSavedMessages = isSelfChat,
                                 showPresence = false,
-                                showGlassRing = true
+                                showGlassRing = false
                             )
                         }
                         if (unreadCount > 0L) {
@@ -375,8 +376,8 @@ fun PinnedConversationsRow(
         }
         HorizontalDivider(
             thickness = 0.5.dp,
-            color = tokens.borderMid.copy(alpha = 0.55f),
-            modifier = Modifier.padding(horizontal = 16.dp)
+            color = tokens.borderMid,
+            modifier = Modifier.padding(horizontal = 20.dp)
         )
     }
 }
@@ -409,8 +410,8 @@ fun UniversStoriesRow(
 
     Column(modifier = modifier.fillMaxWidth()) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onNewChatClick != null) {
@@ -418,8 +419,8 @@ fun UniversStoriesRow(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .width(56.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .width(58.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable {
                                 haptics.lightTap()
                                 onNewChatClick()
@@ -430,21 +431,21 @@ fun UniversStoriesRow(
                             modifier = Modifier
                                 .size(50.dp)
                                 .clip(CircleShape)
-                                .background(tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.18f else 0.12f))
-                                .border(0.75.dp, tokens.accentBlue.copy(alpha = 0.35f), CircleShape),
+                                .background(tokens.fallbackGlassTop)
+                                .border(1.dp, tokens.borderMid, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = "New chat",
-                                tint = tokens.accentCyan,
+                                tint = tokens.accentBlue,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.height(5.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "New",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
                             color = tokens.textSecondary,
                             maxLines = 1
@@ -555,7 +556,7 @@ fun UniversConversationRow(
         convTitle.contains("System Bot", ignoreCase = true)
 
     val title = when {
-        isOfficialBot -> "Univers Verification Bot"
+        isOfficialBot -> "Bubble Verification Bot"
         isGroup -> conversation.displayTitleFor(currentUserId)
         isSelfChat -> "Saved Messages"
         else -> otherProfile?.displayName?.takeIf { it.isNotBlank() }
@@ -654,33 +655,15 @@ fun UniversConversationRow(
         )
     }
 
-    val cardShape = RoundedCornerShape(20.dp)
-    val cardBg = when {
-        isSelected -> tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.25f else 0.11f)
-        unreadCount > 0L && !isMuted -> if (tokens.isDark) Color(0xFF1B3054) else Color(0xFFEEF4FF)
-        isPinned -> if (tokens.isDark) Color(0xFF172947) else Color(0xFFF4F7FC)
-        else -> if (tokens.isDark) Color(0xFF152540) else Color(0xFFFFFFFF)
-    }
-    val cardBorderColor = when {
-        isSelected -> tokens.accentCyan.copy(alpha = 0.65f)
-        unreadCount > 0L && !isMuted -> tokens.accentCyan.copy(alpha = if (tokens.isDark) 0.42f else 0.24f)
-        isPinned -> tokens.borderMid.copy(alpha = 1.0f)
-        else -> if (tokens.isDark) Color(0xFFA9C8F5).copy(alpha = 0.12f) else Color(0xFF0F172A).copy(alpha = 0.055f)
-    }
+    val isUnread = unreadCount > 0L
     val isOnline = !isGroup && !isSelfChat && otherProfile?.isCurrentlyOnline() == true
-    val avatarOuterBorderColor = when {
-        unreadCount > 0L && !isMuted -> tokens.accentCyan.copy(alpha = 0.72f)
-        isOnline -> tokens.successGreen.copy(alpha = 0.55f)
-        else -> Color.Transparent
-    }
+    val rowBg = if (isSelected) tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.12f else 0.08f) else tokens.canvasBase
+    val hasStoryUnreadRing = isUnread && !isMuted
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.5.dp)
-            .clip(cardShape)
-            .background(cardBg)
-            .border(width = 0.75.dp, color = cardBorderColor, shape = cardShape)
+            .background(rowBg)
             .combinedClickable(
                 onClick = {
                     haptics.lightTap()
@@ -696,7 +679,7 @@ fun UniversConversationRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -705,11 +688,11 @@ fun UniversConversationRow(
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = if (avatarOuterBorderColor != Color.Transparent) {
+                    modifier = if (hasStoryUnreadRing) {
                         Modifier
                             .size(58.dp)
-                            .border(1.75.dp, avatarOuterBorderColor, CircleShape)
-                            .padding(2.5.dp)
+                            .border(2.dp, tokens.accentBlue, CircleShape)
+                            .padding(3.dp)
                     } else {
                         Modifier.size(54.dp)
                     }
@@ -717,11 +700,11 @@ fun UniversConversationRow(
                     UserAvatar(
                         name = title,
                         photoUrl = avatarUrl,
-                        size = if (avatarOuterBorderColor != Color.Transparent) 52.dp else 54.dp,
+                        size = if (hasStoryUnreadRing) 52.dp else 54.dp,
                         isGroup = isGroup,
                         isSavedMessages = isSelfChat,
                         showPresence = false,
-                        showGlassRing = true
+                        showGlassRing = false
                     )
                 }
 
@@ -730,8 +713,8 @@ fun UniversConversationRow(
                         modifier = Modifier
                             .size(18.dp)
                             .clip(CircleShape)
-                            .background(cardBg)
-                            .padding(1.5.dp)
+                            .background(rowBg)
+                            .padding(2.dp)
                             .clip(CircleShape)
                             .background(tokens.accentBlue),
                         contentAlignment = Alignment.Center
@@ -739,7 +722,7 @@ fun UniversConversationRow(
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = "Official bot",
-                            tint = Color.White,
+                            tint = tokens.onAccent,
                             modifier = Modifier.size(12.dp)
                         )
                     }
@@ -748,15 +731,15 @@ fun UniversConversationRow(
                         modifier = Modifier
                             .size(14.dp)
                             .clip(CircleShape)
-                            .background(cardBg)
-                            .padding(2.dp)
+                            .background(rowBg)
+                            .padding(2.5.dp)
                             .clip(CircleShape)
                             .background(tokens.successGreen)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(13.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -780,29 +763,22 @@ fun UniversConversationRow(
 
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
-                            fontWeight = if (unreadCount > 0L) FontWeight.Bold else FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                            fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold,
                             color = tokens.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.sharedChatTitle(convId)
                         )
 
-                        if (isOfficialBot) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(tokens.accentBlue.copy(alpha = 0.16f))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "OFFICIAL",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = tokens.accentCyan
-                                )
-                            }
+                        if (isPinned) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = "Pinned",
+                                tint = tokens.accentBlue,
+                                modifier = Modifier.size(13.dp)
+                            )
                         }
 
                         if (isMuted) {
@@ -810,7 +786,7 @@ fun UniversConversationRow(
                             Icon(
                                 imageVector = Icons.Rounded.NotificationsOff,
                                 contentDescription = "Muted",
-                                tint = tokens.textSecondary.copy(alpha = 0.72f),
+                                tint = tokens.textSecondary.copy(alpha = 0.7f),
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -834,9 +810,9 @@ fun UniversConversationRow(
                         if (timeText.isNotBlank()) {
                             Text(
                                 text = timeText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                fontWeight = if (unreadCount > 0L && !isMuted) FontWeight.Bold else FontWeight.Medium,
-                                color = if (unreadCount > 0L && !isMuted) accentPrimary else tokens.textSecondary
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                                fontWeight = if (hasStoryUnreadRing) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (hasStoryUnreadRing) accentPrimary else tokens.textSecondary
                             )
                         }
                     }
@@ -861,61 +837,48 @@ fun UniversConversationRow(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = resolvedTypingText,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                                fontWeight = FontWeight.Medium,
                                 color = accentPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         } else if (draftText.isNotBlank()) {
-                            val draftAnnotated = remember(draftText, tokens.errorRed, tokens.textSecondary) {
+                            val draftAnnotated = remember(draftText, accentPrimary, tokens.textSecondary) {
                                 buildAnnotatedString {
                                     withStyle(
                                         SpanStyle(
-                                            color = tokens.errorRed,
+                                            color = accentPrimary,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     ) {
                                         append("Draft: ")
                                     }
-                                    withStyle(
-                                        SpanStyle(
-                                            color = tokens.textSecondary,
-                                            fontWeight = FontWeight.Normal
-                                        )
-                                    ) {
+                                    withStyle(SpanStyle(color = tokens.textSecondary)) {
                                         append(draftText.trim())
                                     }
                                 }
                             }
                             Text(
                                 text = draftAnnotated,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         } else {
                             if (isImagePreview || isPollPreview || isVoicePreview || isEncryptedPlaceholderPreview) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(accentPrimary.copy(alpha = if (tokens.isDark) 0.16f else 0.12f))
-                                ) {
-                                    Icon(
-                                        imageVector = when {
-                                            isImagePreview -> Icons.Rounded.PhotoCamera
-                                            isVoicePreview -> Icons.Rounded.Mic
-                                            isPollPreview -> Icons.Rounded.Poll
-                                            else -> Icons.Rounded.Lock
-                                        },
-                                        contentDescription = null,
-                                        tint = accentPrimary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = when {
+                                        isImagePreview -> Icons.Rounded.PhotoCamera
+                                        isVoicePreview -> Icons.Rounded.Mic
+                                        isPollPreview -> Icons.Rounded.Poll
+                                        else -> Icons.Rounded.Lock
+                                    },
+                                    contentDescription = null,
+                                    tint = if (isUnread) tokens.textPrimary else tokens.textSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
                             }
 
                             val senderPrefix = when {
@@ -924,14 +887,14 @@ fun UniversConversationRow(
                                     "${lastSenderName.substringBefore(" ")}: "
                                 else -> ""
                             }
-                            val senderPrefixColor = tokens.textPrimary.copy(alpha = 0.88f)
+                            val senderPrefixColor = tokens.textPrimary
                             val formattedPreview = remember(senderPrefix, previewText, senderPrefixColor) {
                                 buildAnnotatedString {
                                     if (senderPrefix.isNotEmpty()) {
                                         withStyle(
                                             SpanStyle(
                                                 color = senderPrefixColor,
-                                                fontWeight = FontWeight.SemiBold
+                                                fontWeight = FontWeight.Medium
                                             )
                                         ) {
                                             append(senderPrefix)
@@ -943,64 +906,47 @@ fun UniversConversationRow(
 
                             Text(
                                 text = formattedPreview,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
-                                fontWeight = if (unreadCount > 0L) FontWeight.Medium else FontWeight.Normal,
-                                color = if (unreadCount > 0L) tokens.textPrimary else tokens.textSecondary,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                                fontWeight = if (isUnread) FontWeight.Medium else FontWeight.Normal,
+                                color = if (isUnread) tokens.textPrimary else tokens.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
-
                     if (unreadCount > 0L) {
-                        val badgeBrush = if (isMuted) {
-                            Brush.horizontalGradient(
-                                listOf(
-                                    tokens.textSecondary.copy(alpha = 0.42f),
-                                    tokens.textSecondary.copy(alpha = 0.32f)
-                                )
-                            )
-                        } else {
-                            Brush.horizontalGradient(
-                                listOf(tokens.outgoingBubbleTop, tokens.accentCyan)
-                            )
-                        }
+                        Spacer(modifier = Modifier.width(10.dp))
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .defaultMinSize(minWidth = 22.dp, minHeight = 20.dp)
+                                .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
                                 .clip(CircleShape)
-                                .background(badgeBrush)
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .background(
+                                    if (isMuted) tokens.textSecondary.copy(alpha = 0.35f)
+                                    else tokens.accentBlue
+                                )
+                                .padding(horizontal = 7.dp)
                         ) {
                             Text(
                                 text = if (unreadCount > 99L) "99+" else unreadCount.toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = if (isMuted) tokens.textPrimary else tokens.onAccent,
                                 textAlign = TextAlign.Center
-                            )
-                        }
-                    } else if (isPinned) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.14f else 0.10f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PushPin,
-                                contentDescription = "Pinned",
-                                tint = tokens.accentCyan,
-                                modifier = Modifier.size(12.dp)
                             )
                         }
                     }
                 }
             }
+        }
+
+        if (showBottomDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = tokens.borderMid,
+                modifier = Modifier.padding(start = 88.dp, end = 20.dp)
+            )
         }
     }
 }
@@ -1066,25 +1012,16 @@ fun SwipeToDeleteConversationItem(
 
     val isLeaveGroup = conversation.type == Conversation.TYPE_GROUP
     val isPinned = conversation.isPinnedBy(currentUserId)
-    val isMuted = conversation.isMutedBy(currentUserId)
-    val actionWidthDp = 72.dp
-    val maxOpenPx = with(density) { (actionWidthDp * 3).toPx() }
+    val triggerPx = with(density) { 84.dp.toPx() }
     val slopPx = with(density) { 12.dp.toPx() }
     val offsetX = remember(conversation.id) { Animatable(0f) }
     var isDraggingRow by remember(conversation.id) { mutableStateOf(false) }
     var activeDragX by remember(conversation.id) { mutableFloatStateOf(0f) }
+    val springSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.78f, stiffness = 400f)
 
     LaunchedEffect(isPendingDelete) {
-        if (!isPendingDelete && offsetX.value < -1f) {
-            offsetX.animateTo(0f, animationSpec = if (reduceMotion) Motion.fadeTween() else Motion.Card)
-        }
-    }
-
-    val closeActions: () -> Unit = {
-        scope.launch {
-            isDraggingRow = false
-            if (reduceMotion) offsetX.snapTo(0f)
-            else offsetX.animateTo(0f, animationSpec = Motion.Card)
+        if (!isPendingDelete && offsetX.value != 0f) {
+            offsetX.animateTo(0f, animationSpec = if (reduceMotion) Motion.fadeTween() else springSpec)
         }
     }
 
@@ -1093,119 +1030,68 @@ fun SwipeToDeleteConversationItem(
             .fillMaxWidth()
             .testTag("swipe_conversation_${conversation.id}")
     ) {
-        // Revealed rounded action buttons behind the floating card
-        Row(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 12.dp, top = 3.5.dp, bottom = 3.5.dp)
-                .fillMaxHeight()
-                .width(actionWidthDp * 3)
-                .clip(RoundedCornerShape(20.dp))
-                .graphicsLayer {
-                    val currentX = if (isDraggingRow) activeDragX else offsetX.value
-                    val revealed = (-currentX).coerceAtLeast(0f)
-                    alpha = (revealed / (maxOpenPx * 0.2f)).coerceIn(0f, 1f)
-                },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Pin / Unpin
-            Box(
-                contentAlignment = Alignment.Center,
+        val currentX = if (isDraggingRow) activeDragX else offsetX.value
+        val rightRevealed = currentX > 4f
+        val leftRevealed = currentX < -4f
+
+        // Swipe RIGHT background: Pin / Unpin (coral accent)
+        if (rightRevealed) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
+                    .matchParentSize()
                     .background(tokens.accentBlue)
-                    .clickable {
-                        haptics.tick()
-                        onTogglePin()
-                        closeActions()
-                    }
-                    .testTag("swipe_pin_${conversation.id}")
+                    .padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Start
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.PushPin,
-                        contentDescription = if (isPinned) "Unpin" else "Pin",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = if (isPinned) "Unpin" else "Pin",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                }
-            }
-            // Mute / Unmute
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(Color(0xFFFF9500))
-                    .clickable {
-                        haptics.tick()
-                        onToggleMute()
-                        closeActions()
-                    }
-                    .testTag("swipe_mute_${conversation.id}")
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
-                        contentDescription = if (isMuted) "Unmute" else "Mute",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = if (isMuted) "Unmute" else "Mute",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                }
-            }
-            // Delete / Leave
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(IosRed)
-                    .clickable {
-                        haptics.tick()
-                        closeActions()
-                        onDeleteOrLeave()
-                    }
-                    .testTag("swipe_delete_${conversation.id}")
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = if (isLeaveGroup) Icons.AutoMirrored.Rounded.ExitToApp else Icons.Rounded.DeleteOutline,
-                        contentDescription = if (isLeaveGroup) "Leave group" else "Delete chat",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = if (isLeaveGroup) "Leave" else "Delete",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.PushPin,
+                    contentDescription = if (isPinned) "Unpin" else "Pin",
+                    tint = tokens.onAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isPinned) "Unpin" else "Pin",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.onAccent
+                )
             }
         }
 
-        // Foreground row tracking finger with rubber-band resistance past maxOpenPx
+        // Swipe LEFT background: Delete / Archive / Leave
+        if (leftRevealed) {
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(IosRed)
+                    .padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    text = if (isLeaveGroup) "Leave" else "Delete",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = if (isLeaveGroup) Icons.AutoMirrored.Rounded.ExitToApp else Icons.Rounded.DeleteOutline,
+                    contentDescription = if (isLeaveGroup) "Leave group" else "Delete chat",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(tokens.canvasBase)
-                .graphicsLayer {
-                    translationX = if (isDraggingRow) activeDragX else offsetX.value
-                }
-                .pointerInput(conversation.id, maxOpenPx, reduceMotion) {
+                .graphicsLayer { translationX = currentX }
+                .pointerInput(conversation.id, triggerPx, reduceMotion) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startOffset = offsetX.value
@@ -1213,6 +1099,7 @@ fun SwipeToDeleteConversationItem(
                         var totalDx = 0f
                         var totalDy = 0f
                         var dragging = false
+                        var crossedThreshold = false
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -1224,36 +1111,38 @@ fun SwipeToDeleteConversationItem(
                             if (!dragging) {
                                 if (abs(totalDy) > slopPx) break
                                 if (abs(totalDx) > slopPx) {
-                                    // Only drag left from closed, or either way from open
-                                    if (startOffset < -1f || totalDx < 0f) {
-                                        dragging = true
-                                        isDraggingRow = true
-                                    } else {
-                                        break
-                                    }
+                                    dragging = true
+                                    isDraggingRow = true
                                 }
                             }
                             if (dragging) {
                                 change.consume()
                                 val raw = startOffset + totalDx
-                                val damped = when {
-                                    raw > 0f -> Motion.rubberband(raw, dimension = 120f)
-                                    raw < -maxOpenPx -> -maxOpenPx + Motion.rubberband(raw + maxOpenPx, dimension = 180f)
-                                    else -> raw
-                                }
+                                val damped = if (abs(raw) > triggerPx * 1.15f) {
+                                    val signDir = if (raw > 0f) 1f else -1f
+                                    signDir * (triggerPx * 1.15f + Motion.rubberband(abs(raw) - triggerPx * 1.15f, 120f))
+                                } else raw
                                 activeDragX = damped
+                                val nowCrossed = abs(damped) >= triggerPx
+                                if (nowCrossed && !crossedThreshold) {
+                                    haptics.tick()
+                                }
+                                crossedThreshold = nowCrossed
                             }
                         }
 
                         if (dragging) {
                             val endX = activeDragX
-                            val shouldOpen = endX < -(maxOpenPx * 0.42f)
-                            val target = if (shouldOpen) -maxOpenPx else 0f
                             scope.launch {
                                 offsetX.snapTo(endX)
                                 isDraggingRow = false
-                                if (reduceMotion) offsetX.snapTo(target)
-                                else offsetX.animateTo(target, animationSpec = Motion.Card)
+                                if (endX >= triggerPx) {
+                                    onTogglePin()
+                                } else if (endX <= -triggerPx) {
+                                    onDeleteOrLeave()
+                                }
+                                if (reduceMotion) offsetX.snapTo(0f)
+                                else offsetX.animateTo(0f, animationSpec = springSpec)
                             }
                         }
                     }
@@ -1270,137 +1159,83 @@ fun SwipeToDeleteConversationItem(
                 previewOverride = previewOverride,
                 blockedUserIds = blockedUserIds,
                 peopleNames = peopleNames,
-                onClick = {
-                    if (offsetX.value < -8f) closeActions() else onOpen()
-                },
-                onLongClick = {
-                    if (offsetX.value < -8f) closeActions() else onLongPress()
-                }
+                onClick = onOpen,
+                onLongClick = onLongPress
             )
         }
     }
 }
 
 /**
- * Floating Liquid Glass Empty State card.
+ * Boxless editorial empty state with custom animated floating bubbles illustration,
+ * Instrument Serif headline, and ONE primary coral button.
  */
 @Composable
 fun EmptyChatsView(
     isFiltered: Boolean,
     onStartDirect: () -> Unit,
-    onCreateGroup: () -> Unit
+    @Suppress("UNUSED_PARAMETER") onCreateGroup: () -> Unit
 ) {
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
 
-    GlassSurface(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 24.dp),
-        shape = RoundedCornerShape(28.dp),
-        blurRadius = 18.dp,
-        shadowElevation = 12.dp,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp)
+            .padding(horizontal = 36.dp, vertical = 56.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            GlassSurface(
-                modifier = Modifier
-                    .size(78.dp)
-                    .cinematicBreathing(minScale = 0.96f, maxScale = 1.04f),
-                shape = CircleShape,
-                highlighted = true,
-                highlightColor = tokens.accentCyan,
-                enableBlur = false,
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isFiltered) Icons.Rounded.PhotoCamera else Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = null,
-                    tint = tokens.accentCyan,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
+        com.example.ui.components.EmptyStateBubblesIllustration(
+            size = 176.dp
+        )
 
-            Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-            Text(
-                text = if (isFiltered) "No matching chats" else "No Conversations Yet",
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-                fontWeight = FontWeight.Bold,
-                color = tokens.textPrimary,
-                textAlign = TextAlign.Center
-            )
+        Text(
+            text = if (isFiltered) "Nothing here yet" else "Quiet for now",
+            style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp),
+            color = tokens.textPrimary,
+            textAlign = TextAlign.Center
+        )
 
-            Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-            Text(
-                text = if (isFiltered) {
-                    "Check your search term or switch folders to see other conversations."
-                } else {
-                    "Start messaging your contacts or create a group to chat, share photos, and place calls."
+        Text(
+            text = if (isFiltered) {
+                "Try a different search or switch tabs to see your other conversations."
+            } else {
+                "Send a note to someone you care about to get the conversation going."
+            },
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+            color = tokens.textSecondary,
+            textAlign = TextAlign.Center,
+            lineHeight = 22.sp
+        )
+
+        if (!isFiltered) {
+            Spacer(modifier = Modifier.height(28.dp))
+
+            androidx.compose.material3.Button(
+                onClick = {
+                    haptics.lightTap()
+                    onStartDirect()
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.textSecondary,
-                textAlign = TextAlign.Center,
-                lineHeight = 20.sp
-            )
-
-            if (!isFiltered) {
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    GlassSurface(
-                        shape = RoundedCornerShape(16.dp),
-                        tintColor = tokens.accentBlue,
-                        tintAlpha = 1f,
-                        highlighted = false,
-                        borderWidth = 0.dp,
-                        enableBlur = false,
-                        pressScale = 0.96f,
-                        contentAlignment = Alignment.Center,
-                        onClick = {
-                            haptics.lightTap()
-                            onStartDirect()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth(0.84f)
-                            .height(48.dp)
-                    ) {
-                        Text(
-                            text = "Start Direct Chat",
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                    }
-
-                    GlassSurface(
-                        shape = RoundedCornerShape(16.dp),
-                        enableBlur = false,
-                        pressScale = 0.96f,
-                        contentAlignment = Alignment.Center,
-                        onClick = {
-                            haptics.lightTap()
-                            onCreateGroup()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth(0.84f)
-                            .height(48.dp)
-                    ) {
-                        Text(
-                            text = "Create Group",
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary
-                        )
-                    }
-                }
+                shape = CircleShape,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = tokens.accentBlue,
+                    contentColor = tokens.onAccent
+                ),
+                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("empty_state_start_chat_button")
+            ) {
+                Text(
+                    text = "Start a chat",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }

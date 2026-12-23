@@ -122,7 +122,7 @@ fun AuthContinueButton(
     val contentColor = when {
         enabled || isLoading -> Color.White
         isDark -> Color.White.copy(alpha = 0.88f)
-        else -> Color(0xFF0F172A).copy(alpha = 0.88f)
+        else -> Color(0xFF161616).copy(alpha = 0.88f)
     }
 
     BoxWithConstraints(
@@ -197,8 +197,8 @@ fun AuthCountryRow(
     val tokens = LocalGlassTokens.current
     val haptics = rememberMotionHaptics()
     val shape = RoundedCornerShape(14.dp)
-    val surfaceColor = if (tokens.isDark) Color(0xFF141A26) else Color.White
-    val borderColor = if (tokens.isDark) Color(0xFF263044) else Color(0xFFD5DCE6)
+    val surfaceColor = if (tokens.isDark) Color(0xFF171718) else Color.White
+    val borderColor = if (tokens.isDark) Color(0xFF2A2A2D) else Color(0xFFE2DBD0)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -287,13 +287,13 @@ fun AuthPhoneNumberField(
     }
 
     val shape = RoundedCornerShape(14.dp)
-    val surfaceColor = if (tokens.isDark) Color(0xFF141A26) else Color.White
+    val surfaceColor = if (tokens.isDark) Color(0xFF171718) else Color.White
     val borderColor by animateColorAsState(
         targetValue = when {
             isError -> tokens.errorRed
             isFocused -> tokens.accentBlue
-            tokens.isDark -> Color(0xFF263044)
-            else -> Color(0xFFD5DCE6)
+            tokens.isDark -> Color(0xFF2A2A2D)
+            else -> Color(0xFFE2DBD0)
         },
         animationSpec = Motion.fastTween(),
         label = "phone_field_border"
@@ -321,7 +321,7 @@ fun AuthPhoneNumberField(
             modifier = Modifier
                 .width(1.dp)
                 .height(22.dp)
-                .background(if (tokens.isDark) Color(0xFF263044) else Color(0xFFD5DCE6))
+                .background(if (tokens.isDark) Color(0xFF2A2A2D) else Color(0xFFE2DBD0))
         )
         Spacer(modifier = Modifier.width(12.dp))
 
@@ -504,9 +504,9 @@ fun UniversOtpBoxes(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val cellShape = RoundedCornerShape(12.dp)
-                    val idleBg = if (tokens.isDark) Color(0xFF141A26) else Color.White
-                    val idleBorder = if (tokens.isDark) Color(0xFF283347) else Color(0xFFD5DCE6)
-                    val filledBorder = if (tokens.isDark) Color(0xFF475569) else Color(0xFF94A3B8)
+                    val idleBg = if (tokens.isDark) Color(0xFF171718) else Color.White
+                    val idleBorder = if (tokens.isDark) Color(0xFF2A2A2D) else Color(0xFFE2DBD0)
+                    val filledBorder = if (tokens.isDark) Color(0xFF5A5650) else Color(0xFF9A958C)
 
                     repeat(6) { index ->
                         val char = code.getOrNull(index)?.toString().orEmpty()
@@ -646,7 +646,7 @@ fun AuthCountryPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (tokens.isDark) Color(0xFF141A26) else Color.White,
+        containerColor = if (tokens.isDark) Color(0xFF171718) else Color.White,
         contentColor = tokens.textPrimary
     ) {
         Column(
@@ -695,7 +695,7 @@ fun AuthCountryPickerSheet(
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = tokens.accentBlue,
-                    unfocusedBorderColor = if (tokens.isDark) Color(0xFF263044) else Color(0xFFD5DCE6),
+                    unfocusedBorderColor = if (tokens.isDark) Color(0xFF2A2A2D) else Color(0xFFE2DBD0),
                     focusedTextColor = tokens.textPrimary,
                     unfocusedTextColor = tokens.textPrimary
                 ),
@@ -802,7 +802,7 @@ fun AuthOtpHelpSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (tokens.isDark) Color(0xFF141A26) else Color.White,
+        containerColor = if (tokens.isDark) Color(0xFF171718) else Color.White,
         contentColor = tokens.textPrimary
     ) {
         Column(

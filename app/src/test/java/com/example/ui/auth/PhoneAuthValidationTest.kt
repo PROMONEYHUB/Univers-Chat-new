@@ -50,9 +50,9 @@ class PhoneAuthValidationTest {
             assertFalse(country.flag == "🌐")
         }
 
-        assertEquals("+91", defaultCountryDialCode(Locale("en", "IN")).dialCode)
-        assertEquals("+82", defaultCountryDialCode(Locale("ko", "KR")).dialCode)
-        assertEquals("+91", defaultCountryDialCode(Locale("en", "ZZ")).dialCode)
+        assertEquals("+91", defaultCountryDialCode(Locale.forLanguageTag("en-IN")).dialCode)
+        assertEquals("+82", defaultCountryDialCode(Locale.forLanguageTag("ko-KR")).dialCode)
+        assertEquals("+91", defaultCountryDialCode(Locale.forLanguageTag("en-ZZ")).dialCode)
     }
 
     @Test
@@ -63,8 +63,8 @@ class PhoneAuthValidationTest {
         assertEquals("+919876543210", PhoneNumberHelper.toE164("IN", "+91", "98765 43210"))
         assertEquals("+91 98765 43210", PhoneNumberHelper.formatInternationalDisplay("+919876543210"))
         assertTrue(PhoneNumberHelper.examplePhoneHint("US", "201 555 0123").isNotBlank())
-        assertEquals("IN", PhoneNumberHelper.resolveDefaultCountryDialCode(null, Locale("en", "ZZ")).iso)
-        assertEquals("US", PhoneNumberHelper.resolveDefaultCountryDialCode(null, Locale("en", "US")).iso)
+        assertEquals("IN", PhoneNumberHelper.resolveDefaultCountryDialCode(null, Locale.forLanguageTag("en-ZZ")).iso)
+        assertEquals("US", PhoneNumberHelper.resolveDefaultCountryDialCode(null, Locale.forLanguageTag("en-US")).iso)
     }
 }
 

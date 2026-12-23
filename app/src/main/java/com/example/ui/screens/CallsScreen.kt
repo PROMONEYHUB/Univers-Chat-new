@@ -86,13 +86,13 @@ fun CallsScreen(
             .distinctBy { it.id }
     }
 
-    val topBarBg = if (tokens.isDark) TelegramDarkBar else Color(0xFFFFFFFF)
-    val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
+    val topBarBg = tokens.canvasBase
+    val activeAccent = tokens.accentCyan
     val incomingColor = tokens.successGreen
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
+        containerColor = tokens.canvasBase,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(
@@ -104,14 +104,15 @@ fun CallsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp)
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.Bottom
                 ) {
                     Text(
                         text = "Calls",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(38f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            lineHeight = androidx.compose.ui.unit.TextUnit(42f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        ),
                         color = tokens.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
@@ -119,73 +120,53 @@ fun CallsScreen(
                         Text(
                             text = "${visibleCalls.size} recent",
                             style = MaterialTheme.typography.labelMedium,
-                            color = tokens.textSecondary
+                            color = tokens.textSecondary,
+                            modifier = Modifier.padding(bottom = 8.dp)
                         )
                     }
                 }
                 HorizontalDivider(
-                    thickness = 0.6.dp,
+                    thickness = 0.5.dp,
                     color = tokens.borderMid
                 )
             }
         }
     ) { innerPadding ->
         if (visibleCalls.isEmpty()) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .navigationBarsPadding()
-                    .padding(bottom = if (hasFloatingBottomBar) 96.dp else 24.dp, start = 24.dp, end = 24.dp),
-                contentAlignment = Alignment.Center
+                    .padding(bottom = if (hasFloatingBottomBar) 96.dp else 40.dp, start = 36.dp, end = 36.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                GlassSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 2.dp,
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(60.dp)
-                                .clip(CircleShape)
-                                .background(activeAccent.copy(alpha = 0.14f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Call,
-                                contentDescription = null,
-                                tint = activeAccent,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                        Text(
-                            text = "No recent calls",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary
-                        )
-                        Text(
-                            text = "Start a voice or video call from any chat or contact.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Call,
+                    contentDescription = null,
+                    tint = tokens.textSecondary.copy(alpha = 0.65f),
+                    modifier = Modifier.size(34.dp)
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "No calls yet",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp)
+                    ),
+                    color = tokens.textPrimary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Voice and video calls will appear here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textSecondary,
+                    textAlign = TextAlign.Center
+                )
             }
         } else {
-            val cardShape = RoundedCornerShape(20.dp)
-            val baseCardBg = if (tokens.isDark) Color(0xFF152540) else Color(0xFFFFFFFF)
-            val missedCardBg = if (tokens.isDark) Color(0xFF281B31) else Color(0xFFFFF1F2)
-            val baseBorder = if (tokens.isDark) Color(0xFFA9C8F5).copy(alpha = 0.12f) else Color(0xFF0F172A).copy(alpha = 0.055f)
-            val missedBorder = tokens.errorRed.copy(alpha = if (tokens.isDark) 0.42f else 0.24f)
-            val actionPillBg = if (tokens.isDark) activeAccent.copy(alpha = 0.16f) else activeAccent.copy(alpha = 0.10f)
+            val actionPillBg = activeAccent.copy(alpha = if (tokens.isDark) 0.14f else 0.10f)
 
             LazyColumn(
                 modifier = Modifier
@@ -193,7 +174,7 @@ fun CallsScreen(
                     .padding(innerPadding)
                     .testTag("calls_list"),
                 contentPadding = PaddingValues(
-                    top = 10.dp,
+                    top = 4.dp,
                     bottom = if (hasFloatingBottomBar) 114.dp else 28.dp
                 )
             ) {
@@ -236,7 +217,7 @@ fun CallsScreen(
                         conversationId = session.conversationId.orEmpty()
                     )
 
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .animateItem(
@@ -247,26 +228,18 @@ fun CallsScreen(
                                 ),
                                 fadeOutSpec = Motion.fadeTween()
                             )
-                            .padding(horizontal = 12.dp, vertical = 3.5.dp)
-                            .clip(cardShape)
-                            .background(if (isMissed) missedCardBg else baseCardBg)
-                            .border(
-                                width = 0.75.dp,
-                                color = if (isMissed) missedBorder else baseBorder,
-                                shape = cardShape
-                            )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             UserAvatar(
                                 name = peerName,
                                 photoUrl = peerPhoto,
                                 size = 48.dp,
-                                showGlassRing = true
+                                showGlassRing = false
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -341,6 +314,11 @@ fun CallsScreen(
                                 }
                             }
                         }
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = tokens.borderMid,
+                            modifier = Modifier.padding(start = 80.dp, end = 20.dp)
+                        )
                     }
                 }
             }
