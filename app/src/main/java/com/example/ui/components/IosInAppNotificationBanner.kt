@@ -7,10 +7,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,22 +27,30 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.notifications.InAppMessageBanner
+import com.example.notifications.NotificationHelper
 import com.example.ui.theme.LocalGlassTokens
-import com.example.ui.theme.OnlinePresenceGreen
+import com.example.ui.theme.PlusJakartaSansFontFamily
 
 /**
- * Floating Liquid Glass heads-up banner for incoming messages while inside the app.
+ * Floating monochrome heads-up banner card for incoming messages while inside the app.
  */
 @Composable
 fun IosInAppNotificationBanner(
@@ -53,6 +62,10 @@ fun IosInAppNotificationBanner(
 ) {
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
+    val cardSurface = if (tokens.isOled) Color(0xFF0A0A0A)
+    else if (tokens.isDark) tokens.surfaceElevated
+    else Color(0xFFFFFFFF)
+    var dragOffsetY by remember(banner?.conversationId) { mutableFloatStateOf(0f) }
 
     Box(
         modifier = modifier
@@ -73,24 +86,38 @@ fun IosInAppNotificationBanner(
             exit = slideOutVertically(targetOffsetY = { -it - 40 }) + fadeOut()
         ) {
             banner?.let { active ->
-                GlassSurface(
-                    shape = RoundedCornerShape(26.dp),
-                    blurRadius = 22.dp,
-                    highlighted = true,
-                    highlightColor = tokens.accentCyan,
-                    shadowElevation = 16.dp,
-                    pressScale = 0.97f,
-                    contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = cardSurface,
+                    border = BorderStroke(1.dp, tokens.borderArchitectural),
+                    shadowElevation = 10.dp,
                     onClick = {
                         haptics.lightTap()
                         onOpenConversation(active.conversationId)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .graphicsLayer { translationY = dragOffsetY }
+                        .pointerInput(active.conversationId) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (dragOffsetY < -36.dp.toPx()) {
+                                        onDismiss()
+                                    }
+                                    dragOffsetY = 0f
+                                },
+                                onDragCancel = { dragOffsetY = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    dragOffsetY = (dragOffsetY + dragAmount).coerceAtMost(0f)
+                                }
+                            )
+                        }
                         .testTag("in_app_notification_banner")
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         UserAvatar(
@@ -100,15 +127,17 @@ fun IosInAppNotificationBanner(
                             isGroup = active.isGroup,
                             showPresence = true,
                             isOnline = true,
-                            showGlassRing = true
+                            showGlassRing = false
                         )
-                        Spacer(modifier = Modifier.width(11.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = active.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
                                     color = tokens.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -119,7 +148,7 @@ fun IosInAppNotificationBanner(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(OnlinePresenceGreen)
+                                        .background(tokens.textPrimary)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
@@ -131,7 +160,7 @@ fun IosInAppNotificationBanner(
                             Spacer(modifier = Modifier.height(2.dp))
                             val displayBody = when {
                                 !showMessagePreview -> if (active.isGroup) {
-                                    com.example.notifications.NotificationHelper.formatGroupNotificationText(
+                                    NotificationHelper.formatGroupNotificationText(
                                         senderName = active.senderName,
                                         groupName = active.title,
                                         messageText = "New message"
@@ -139,7 +168,7 @@ fun IosInAppNotificationBanner(
                                 } else {
                                     "New message"
                                 }
-                                active.isGroup -> com.example.notifications.NotificationHelper.formatGroupNotificationText(
+                                active.isGroup -> NotificationHelper.formatGroupNotificationText(
                                     senderName = active.senderName,
                                     groupName = active.title,
                                     messageText = active.previewText
@@ -155,17 +184,18 @@ fun IosInAppNotificationBanner(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(tokens.accentBlue)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = tokens.accentBlue
                         ) {
                             Text(
                                 text = "Reply",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = tokens.onAccent,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
                         IconButton(
@@ -179,7 +209,7 @@ fun IosInAppNotificationBanner(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Dismiss notification",
                                 tint = tokens.textSecondary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }

@@ -45,8 +45,12 @@ class UniversPreferencesState(context: Context) {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
-    // Theme: true = Dark, false = Light, null = System
+    // Theme: true = Dark/OLED, false = Light, null = System
     var nightModeOverride by mutableStateOf<Boolean?>(true)
+        private set
+
+    // True when the user selects pure pitch-black OLED dark mode
+    var oledDarkEnabled by mutableStateOf(false)
         private set
 
     // Font size: "small" | "default" | "large"
@@ -185,14 +189,17 @@ class UniversPreferencesState(context: Context) {
 
     suspend fun loadFromDisk() {
         val loaded = withContext(Dispatchers.IO) {
-            val night = when (prefs.getInt(KEY_NIGHT_MODE, 1)) {
-                1 -> true
+            val rawNight = prefs.getInt(KEY_NIGHT_MODE, 1)
+            val night = when (rawNight) {
+                1, 2 -> true
                 0 -> false
                 -1 -> null
                 else -> true
             }
+            val oled = rawNight == 2
             LoadedPrefs(
                 nightMode = night,
+                oledDark = oled,
                 fontSizeMode = prefs.getString(KEY_FONT_SIZE_MODE, FONT_SIZE_DEFAULT) ?: FONT_SIZE_DEFAULT,
                 accentThemeKey = prefs.getString(KEY_ACCENT_THEME, DEFAULT_ACCENT_KEY) ?: DEFAULT_ACCENT_KEY,
                 enterKeySends = prefs.getBoolean(KEY_ENTER_KEY_SENDS, false),
@@ -256,6 +263,7 @@ class UniversPreferencesState(context: Context) {
             )
         }
         nightModeOverride = loaded.nightMode
+        oledDarkEnabled = loaded.oledDark
         fontSizeMode = loaded.fontSizeMode
         accentThemeKey = loaded.accentThemeKey
         enterKeySends = loaded.enterKeySends
@@ -296,15 +304,18 @@ class UniversPreferencesState(context: Context) {
     }
 
     fun toggleNightMode(currentlyDark: Boolean) {
-        setNightMode(!currentlyDark)
+        setNightMode(night = !currentlyDark, oled = false)
     }
 
-    fun setNightMode(night: Boolean?) {
+    fun setNightMode(night: Boolean?, oled: Boolean = false) {
+        val effectiveOled = night == true && oled
         nightModeOverride = night
-        val stored = when (night) {
-            true -> 1
-            false -> 0
-            null -> -1
+        oledDarkEnabled = effectiveOled
+        val stored = when {
+            effectiveOled -> 2
+            night == true -> 1
+            night == false -> 0
+            else -> -1
         }
         ioScope.launch {
             prefs.edit().putInt(KEY_NIGHT_MODE, stored).apply()
@@ -312,18 +323,19 @@ class UniversPreferencesState(context: Context) {
     }
 
     fun setThemeMode(mode: String) {
-        val night = when (mode.lowercase()) {
-            "light" -> false
-            "dark" -> true
-            else -> null
+        when (mode.lowercase()) {
+            "light" -> setNightMode(night = false, oled = false)
+            "dark" -> setNightMode(night = true, oled = false)
+            "oled" -> setNightMode(night = true, oled = true)
+            else -> setNightMode(night = null, oled = false)
         }
-        setNightMode(night)
     }
 
-    fun currentThemeMode(): String = when (nightModeOverride) {
-        true -> "dark"
-        false -> "light"
-        null -> "system"
+    fun currentThemeMode(): String = when {
+        nightModeOverride == true && oledDarkEnabled -> "oled"
+        nightModeOverride == true -> "dark"
+        nightModeOverride == false -> "light"
+        else -> "system"
     }
 
     fun updateFontSizeMode(mode: String) {
@@ -672,6 +684,7 @@ class UniversPreferencesState(context: Context) {
 
     private data class LoadedPrefs(
         val nightMode: Boolean?,
+        val oledDark: Boolean,
         val fontSizeMode: String,
         val accentThemeKey: String,
         val enterKeySends: Boolean,
@@ -724,7 +737,7 @@ class UniversPreferencesState(context: Context) {
         const val VISIBILITY_EVERYONE = "everyone"
         const val VISIBILITY_NOBODY = "nobody"
 
-        const val DEFAULT_ACCENT_KEY = "CORAL"
+        const val DEFAULT_ACCENT_KEY = "NOIR"
 
         private const val KEY_NIGHT_MODE = "night_mode_override"
         private const val KEY_FONT_SIZE_MODE = "font_size_mode"
@@ -777,20 +790,28 @@ fun UniversChatWallpaper(
     modifier: Modifier = Modifier
 ) {
     val tokens = com.example.ui.theme.LocalGlassTokens.current
-    val gradientColors = if (tokens.isDark) {
-        listOf(Color(0xFF0E0E0F), Color(0xFF111113), Color(0xFF0E0E0F))
-    } else {
-        listOf(Color(0xFFFAF8F5), Color(0xFFF6F2EC), Color(0xFFFAF8F5))
-    }
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(gradientColors))
-    ) {
-        TelegramDoodlePattern(
-            color = if (tokens.isDark) Color(0xFFF4F1EC).copy(alpha = 0.032f) else Color(0xFF161616).copy(alpha = 0.042f),
-            modifier = Modifier.matchParentSize()
+    if (tokens.isOled) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color(0xFF000000))
         )
+    } else {
+        val gradientColors = if (tokens.isDark) {
+            listOf(Color(0xFF0A0A0A), Color(0xFF121212), Color(0xFF0A0A0A))
+        } else {
+            listOf(Color(0xFFF7F7F7), Color(0xFFF1F1F1), Color(0xFFF7F7F7))
+        }
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(gradientColors))
+        ) {
+            TelegramDoodlePattern(
+                color = if (tokens.isDark) Color.White.copy(alpha = 0.036f) else Color.Black.copy(alpha = 0.042f),
+                modifier = Modifier.matchParentSize()
+            )
+        }
     }
 }
 
@@ -835,7 +856,7 @@ fun SavedMessagesAvatar(
         Icon(
             imageVector = Icons.Rounded.Bookmark,
             contentDescription = "Saved Messages",
-            tint = Color.White,
+            tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(size * 0.46f)
         )
     }

@@ -7,7 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,18 +38,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription as semanticsContentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.TelegramDarkCardSurface
@@ -63,11 +71,9 @@ object AuthLaunchState {
 }
 
 /**
- * Renders the bespoke Univers Chat hero logo (res/drawable/img_hero_logo.png).
- * Supports:
- * - 700ms vertical reveal & scale settle on Hero (once per launch, skipped when Reduce Motion is active)
- * - Slow 6dp 4s vertical idle float on Hero
- * - Crisp 32dp render for Phone / Code / Profile top bar shared element transitions
+ * Renders the crisp monochrome Bubble Chat interlocking speech-bubble vector mark.
+ * Adapts seamlessly to Light (#111111), Dark (#FFFFFF), and OLED (#FFFFFF) surfaces
+ * with zero background box or color tint.
  */
 @Composable
 fun BrandMark(
@@ -76,8 +82,11 @@ fun BrandMark(
     animateDrawIntro: Boolean = false,
     enableIdleFloat: Boolean = false,
     drawProgressOverride: Float? = null,
+    tintOverride: Color? = null,
     contentDescription: String? = null
 ) {
+    val tokens = LocalGlassTokens.current
+    val fgColor = tintOverride ?: tokens.textPrimary
     val isPreview = LocalInspectionMode.current
     val reduceMotion = LocalReduceMotion.current
 
@@ -90,7 +99,7 @@ fun BrandMark(
         if (shouldAnimateDraw) {
             drawProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
             )
             AuthLaunchState.heroIntroCompleted = true
         }
@@ -101,10 +110,10 @@ fun BrandMark(
     val floatOffsetDp = if (enableIdleFloat && !reduceMotion && !isPreview && effectiveProgress >= 0.99f) {
         val infinite = rememberInfiniteTransition(label = "brand_mark_idle_float")
         val y by infinite.animateFloat(
-            initialValue = -3f,
-            targetValue = 3f,
+            initialValue = -2.5f,
+            targetValue = 2.5f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4000, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "brand_mark_float_y"
@@ -118,12 +127,22 @@ fun BrandMark(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
+            .then(
+                if (!contentDescription.isNullOrBlank()) {
+                    Modifier.semantics {
+                        semanticsContentDescription = contentDescription
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
                 translationY = floatOffsetDp.dp.toPx()
-                val scale = 0.92f + (0.08f * effectiveProgress)
+                val scale = 0.90f + (0.10f * effectiveProgress)
                 scaleX = scale
                 scaleY = scale
-                alpha = (0.15f + 0.85f * effectiveProgress).coerceIn(0f, 1f)
+                alpha = (0.20f + 0.80f * effectiveProgress).coerceIn(0f, 1f)
             }
             .drawWithContent {
                 if (effectiveProgress < 0.999f) {
@@ -135,12 +154,78 @@ fun BrandMark(
                 }
             }
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_hero_logo),
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize()
-        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val strokeW = (w * 0.065f).coerceAtLeast(1.6f)
+
+            // Back secondary bubble (top-right, clean monochrome outline)
+            val backW = w * 0.56f
+            val backH = h * 0.44f
+            val backLeft = w * 0.36f
+            val backTop = h * 0.14f
+            drawRoundRect(
+                color = fgColor.copy(alpha = 0.42f),
+                topLeft = Offset(backLeft, backTop),
+                size = Size(backW, backH),
+                cornerRadius = CornerRadius(backH * 0.46f, backH * 0.46f),
+                style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            // Back bubble subtle right tail
+            val backTail = Path().apply {
+                moveTo(backLeft + backW * 0.72f, backTop + backH - strokeW * 0.3f)
+                lineTo(backLeft + backW * 0.88f, backTop + backH + h * 0.085f)
+                lineTo(backLeft + backW * 0.54f, backTop + backH - strokeW * 0.3f)
+            }
+            drawPath(
+                path = backTail,
+                color = fgColor.copy(alpha = 0.42f),
+                style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+
+            // Clear halo around front bubble so the overlap reads cleanly on every background
+            val frontW = w * 0.64f
+            val frontH = h * 0.50f
+            val frontLeft = w * 0.08f
+            val frontTop = h * 0.30f
+            val haloPad = strokeW * 0.9f
+            drawRoundRect(
+                color = Color.Transparent,
+                topLeft = Offset(frontLeft - haloPad, frontTop - haloPad),
+                size = Size(frontW + haloPad * 2f, frontH + haloPad * 2f),
+                cornerRadius = CornerRadius((frontH + haloPad * 2f) * 0.46f, (frontH + haloPad * 2f) * 0.46f),
+                blendMode = BlendMode.Clear
+            )
+
+            // Front primary bubble (bottom-left, solid high-contrast monochrome)
+            drawRoundRect(
+                color = fgColor,
+                topLeft = Offset(frontLeft, frontTop),
+                size = Size(frontW, frontH),
+                cornerRadius = CornerRadius(frontH * 0.46f, frontH * 0.46f)
+            )
+            val frontTail = Path().apply {
+                moveTo(frontLeft + frontW * 0.16f, frontTop + frontH * 0.82f)
+                lineTo(frontLeft + frontW * 0.04f, frontTop + frontH + h * 0.11f)
+                lineTo(frontLeft + frontW * 0.40f, frontTop + frontH * 0.88f)
+                close()
+            }
+            drawPath(path = frontTail, color = fgColor)
+
+            // Three crisp transparent dots punched through the front bubble
+            val dotRadius = (w * 0.042f).coerceAtLeast(1.2f)
+            val dotY = frontTop + frontH * 0.50f
+            val dotCenterX = frontLeft + frontW * 0.50f
+            val dotSpacing = frontW * 0.22f
+            for (i in -1..1) {
+                drawCircle(
+                    color = Color.Transparent,
+                    radius = dotRadius,
+                    center = Offset(dotCenterX + i * dotSpacing, dotY),
+                    blendMode = BlendMode.Clear
+                )
+            }
+        }
     }
 }
 

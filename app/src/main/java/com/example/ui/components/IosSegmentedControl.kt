@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,7 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.IosRed
+import com.example.ui.theme.LocalGlassTokens
 
 @Immutable
 data class SegmentedTabItem<T>(
@@ -58,20 +57,27 @@ fun <T> IosSegmentedControl(
 ) {
     if (items.isEmpty()) return
     val haptics = rememberIosHaptics()
-    val isDark = isSystemInDarkTheme()
+    val tokens = LocalGlassTokens.current
     val selectedIndex = items.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
-    val rimBrush = rememberGlassRimBrush(highlighted = false)
-    val trackAlpha = if (isDark) 0.09f else 0.36f
-    val thumbAlpha = if (isDark) 0.20f else 0.74f
+    val trackBg = when {
+        tokens.isOled -> Color(0xFF0A0A0A)
+        tokens.isDark -> Color(0xFF141414)
+        else -> Color(0xFFF2F2F2)
+    }
+    val thumbBg = when {
+        tokens.isOled -> Color(0xFF1F1F1F)
+        tokens.isDark -> Color(0xFF262626)
+        else -> Color.White
+    }
     val density = LocalDensity.current
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = trackAlpha))
-            .border(width = 0.9.dp, brush = rimBrush, shape = RoundedCornerShape(14.dp))
+            .background(trackBg)
+            .border(width = 1.dp, color = tokens.borderArchitectural, shape = RoundedCornerShape(14.dp))
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -86,7 +92,6 @@ fun <T> IosSegmentedControl(
                 label = "ios_segment_thumb"
             )
 
-            // Animated translucent frosted sliding pill thumb via GPU graphicsLayer
             Box(
                 modifier = Modifier
                     .graphicsLayer {
@@ -95,10 +100,10 @@ fun <T> IosSegmentedControl(
                     .width(segmentWidth)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(11.dp))
-                    .background(Color.White.copy(alpha = thumbAlpha))
+                    .background(thumbBg)
                     .border(
-                        width = 0.75.dp,
-                        color = Color.White.copy(alpha = if (isDark) 0.28f else 0.9f),
+                        width = 1.dp,
+                        color = tokens.borderArchitectural,
                         shape = RoundedCornerShape(11.dp)
                     )
             )
@@ -145,15 +150,17 @@ fun <T> IosSegmentedControl(
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(IosRed)
+                                        .background(tokens.accentBlue)
                                         .padding(horizontal = 5.dp, vertical = 0.5.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = if (item.badgeCount > 99) "99+" else item.badgeCount.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = tokens.onAccent
                                     )
                                 }
                             }

@@ -117,12 +117,11 @@ fun AuthContinueButton(
 
     val bgColor = when {
         enabled || isLoading -> tokens.accentBlue
-        else -> tokens.accentBlue.copy(alpha = 0.38f)
+        else -> tokens.accentBlue.copy(alpha = 0.28f)
     }
     val contentColor = when {
-        enabled || isLoading -> Color.White
-        isDark -> Color.White.copy(alpha = 0.88f)
-        else -> Color(0xFF161616).copy(alpha = 0.88f)
+        enabled || isLoading -> tokens.onAccent
+        else -> tokens.textSecondary
     }
 
     BoxWithConstraints(
@@ -151,7 +150,7 @@ fun AuthContinueButton(
                     enabled = enabled && !isLoading,
                     role = Role.Button,
                     interactionSource = interactionSource,
-                    indication = ripple(color = Color.White.copy(alpha = 0.24f)),
+                    indication = ripple(color = tokens.onAccent.copy(alpha = 0.18f)),
                     onClick = {
                         haptics.light()
                         onClick()
@@ -166,7 +165,7 @@ fun AuthContinueButton(
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
-                    color = Color.White,
+                    color = tokens.onAccent,
                     strokeWidth = 2.4.dp,
                     modifier = Modifier.size(22.dp)
                 )
@@ -197,8 +196,12 @@ fun AuthCountryRow(
     val tokens = LocalGlassTokens.current
     val haptics = rememberMotionHaptics()
     val shape = RoundedCornerShape(14.dp)
-    val surfaceColor = if (tokens.isDark) Color(0xFF171718) else Color.White
-    val borderColor = if (tokens.isDark) Color(0xFF2A2A2D) else Color(0xFFE2DBD0)
+    val surfaceColor = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF0D0D0D)
+        else -> Color.White
+    }
+    val borderColor = if (tokens.isDark) Color(0xFF2E2E2E) else Color(0xFFD9D9D9)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -287,13 +290,16 @@ fun AuthPhoneNumberField(
     }
 
     val shape = RoundedCornerShape(14.dp)
-    val surfaceColor = if (tokens.isDark) Color(0xFF171718) else Color.White
+    val surfaceColor = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF0D0D0D)
+        else -> Color.White
+    }
     val borderColor by animateColorAsState(
         targetValue = when {
             isError -> tokens.errorRed
             isFocused -> tokens.accentBlue
-            tokens.isDark -> Color(0xFF2A2A2D)
-            else -> Color(0xFFE2DBD0)
+            else -> tokens.borderArchitectural
         },
         animationSpec = Motion.fastTween(),
         label = "phone_field_border"
@@ -321,7 +327,7 @@ fun AuthPhoneNumberField(
             modifier = Modifier
                 .width(1.dp)
                 .height(22.dp)
-                .background(if (tokens.isDark) Color(0xFF2A2A2D) else Color(0xFFE2DBD0))
+                .background(tokens.borderArchitectural)
         )
         Spacer(modifier = Modifier.width(12.dp))
 
@@ -504,9 +510,13 @@ fun UniversOtpBoxes(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val cellShape = RoundedCornerShape(12.dp)
-                    val idleBg = if (tokens.isDark) Color(0xFF171718) else Color.White
-                    val idleBorder = if (tokens.isDark) Color(0xFF2A2A2D) else Color(0xFFE2DBD0)
-                    val filledBorder = if (tokens.isDark) Color(0xFF5A5650) else Color(0xFF9A958C)
+                    val idleBg = when {
+                        tokens.isOled -> Color(0xFF000000)
+                        tokens.isDark -> Color(0xFF0D0D0D)
+                        else -> Color.White
+                    }
+                    val idleBorder = if (tokens.isDark) Color(0xFF2E2E2E) else Color(0xFFD9D9D9)
+                    val filledBorder = if (tokens.isDark) Color(0xFF666666) else Color(0xFF737373)
 
                     repeat(6) { index ->
                         val char = code.getOrNull(index)?.toString().orEmpty()
@@ -520,7 +530,7 @@ fun UniversOtpBoxes(
                         val cellBg = when {
                             successProgress > 0.05f -> lerp(
                                 idleBg,
-                                tokens.successGreen.copy(alpha = 0.16f),
+                                tokens.textPrimary.copy(alpha = 0.14f),
                                 successProgress
                             )
                             errorProgress > 0.05f -> lerp(
@@ -532,7 +542,7 @@ fun UniversOtpBoxes(
                         }
 
                         val cellBorderColor = when {
-                            successProgress > 0.05f -> lerp(idleBorder, tokens.successGreen, successProgress)
+                            successProgress > 0.05f -> lerp(idleBorder, tokens.textPrimary, successProgress)
                             errorProgress > 0.05f -> lerp(idleBorder, tokens.errorRed, errorProgress)
                             isCurrentActive -> tokens.accentBlue
                             isFilled -> filledBorder
@@ -646,7 +656,11 @@ fun AuthCountryPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (tokens.isDark) Color(0xFF171718) else Color.White,
+        containerColor = when {
+            tokens.isOled -> Color(0xFF000000)
+            tokens.isDark -> Color(0xFF0D0D0D)
+            else -> Color.White
+        },
         contentColor = tokens.textPrimary
     ) {
         Column(
@@ -695,7 +709,7 @@ fun AuthCountryPickerSheet(
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = tokens.accentBlue,
-                    unfocusedBorderColor = if (tokens.isDark) Color(0xFF2A2A2D) else Color(0xFFE2DBD0),
+                    unfocusedBorderColor = tokens.borderArchitectural,
                     focusedTextColor = tokens.textPrimary,
                     unfocusedTextColor = tokens.textPrimary
                 ),
@@ -802,7 +816,11 @@ fun AuthOtpHelpSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (tokens.isDark) Color(0xFF171718) else Color.White,
+        containerColor = when {
+            tokens.isOled -> Color(0xFF000000)
+            tokens.isDark -> Color(0xFF0D0D0D)
+            else -> Color.White
+        },
         contentColor = tokens.textPrimary
     ) {
         Column(

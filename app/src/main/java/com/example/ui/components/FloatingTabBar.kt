@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -25,9 +26,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,8 +70,8 @@ data class FloatingTabItem(
 )
 
 /**
- * Simple editorial 4-item bottom tab bar with a sliding accent indicator bar
- * and subtle spring feedback on press. Zero floating action buttons, zero glow.
+ * Floating pill bottom navigation bar with crisp 1.dp architectural border,
+ * sliding emerald active capsule, and subtle ambient mint glow under the active tab.
  */
 @Composable
 fun FloatingTabBar(
@@ -86,51 +91,107 @@ fun FloatingTabBar(
         items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
     }
 
-    Column(
+    val pillShape = RoundedCornerShape(32.dp)
+    val surfaceBrush = when {
+        tokens.isOled -> Brush.verticalGradient(
+            listOf(Color(0xFF000000), Color(0xFF000000))
+        )
+        tokens.isDark -> Brush.verticalGradient(
+            listOf(
+                Color(0xF0141414),
+                Color(0xF7080808)
+            )
+        )
+        else -> Brush.verticalGradient(
+            listOf(
+                Color(0xFCFFFFFF),
+                Color(0xF5F2F2F2)
+            )
+        )
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxWidth()
-            .background(tokens.canvasBase)
             .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = tokens.borderMid
-        )
-
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = 8.dp)
+                .widthIn(max = 460.dp)
+                .height(66.dp)
+                .shadow(
+                    elevation = when {
+                        tokens.isOled -> 0.dp
+                        tokens.isDark -> 18.dp
+                        else -> 14.dp
+                    },
+                    shape = pillShape,
+                    ambientColor = tokens.shadowColor,
+                    spotColor = tokens.accentBlue.copy(
+                        alpha = when {
+                            tokens.isOled -> 0f
+                            tokens.isDark -> 0.24f
+                            else -> 0.16f
+                        }
+                    )
+                )
+                .clip(pillShape)
+                .background(surfaceBrush)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            tokens.borderBrightTopLeft.copy(alpha = if (tokens.isDark) 0.36f else 0.30f),
+                            tokens.borderArchitectural
+                        )
+                    ),
+                    shape = pillShape
+                )
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
             val tabCount = items.size.coerceAtLeast(1)
             val tabWidthDp = maxWidth / tabCount
             val tabWidthPx = with(density) { tabWidthDp.toPx() }
-            val indicatorWidthDp = 28.dp
-            val indicatorOffsetCenterPx = with(density) { ((tabWidthDp - indicatorWidthDp) / 2f).toPx() }
+            val capsuleShape = RoundedCornerShape(26.dp)
 
             val animatedIndex = animateFloatAsState(
                 targetValue = selectedIndex.toFloat(),
                 animationSpec = if (reduceMotion) Motion.fadeTween() else spring(
-                    dampingRatio = 0.80f,
-                    stiffness = 400f
+                    dampingRatio = 0.78f,
+                    stiffness = 380f
                 ),
-                label = "bottom_tab_indicator_index"
+                label = "floating_pill_tab_index"
             )
 
-            // Crisp sliding accent indicator aligned to top edge
+            // Sleek monochrome active capsule with crisp hairline rim (no foggy white wash)
             Box(
                 modifier = Modifier
                     .offset {
-                        IntOffset(
-                            (animatedIndex.value * tabWidthPx + indicatorOffsetCenterPx).roundToInt(),
-                            0
-                        )
+                        IntOffset((animatedIndex.value * tabWidthPx).roundToInt(), 0)
                     }
-                    .width(indicatorWidthDp)
-                    .height(2.5.dp)
-                    .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
-                    .background(tokens.accentBlue)
+                    .width(tabWidthDp)
+                    .fillMaxHeight()
+                    .padding(horizontal = 2.dp)
+                    .clip(capsuleShape)
+                    .background(
+                        if (tokens.isDark) {
+                            Color.White.copy(alpha = if (tokens.isOled) 0.12f else 0.10f)
+                        } else {
+                            Color.Black.copy(alpha = 0.07f)
+                        }
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        color = if (tokens.isDark) {
+                            Color.White.copy(alpha = 0.16f)
+                        } else {
+                            Color.Black.copy(alpha = 0.09f)
+                        },
+                        shape = capsuleShape
+                    )
             )
 
             Row(
@@ -139,7 +200,7 @@ fun FloatingTabBar(
             ) {
                 items.forEachIndexed { index, item ->
                     val isSelected = index == selectedIndex
-                    EditorialTabButton(
+                    FloatingPillTabButton(
                         item = item,
                         selected = isSelected,
                         activeAccent = tokens.accentBlue,
@@ -162,7 +223,7 @@ fun FloatingTabBar(
 }
 
 @Composable
-private fun EditorialTabButton(
+private fun FloatingPillTabButton(
     item: FloatingTabItem,
     selected: Boolean,
     activeAccent: Color,
@@ -187,13 +248,12 @@ private fun EditorialTabButton(
         label = "tab_content_color"
     )
 
-    // Subtle badge pop on increment
     val badgeScale = remember { Animatable(1f) }
     val previousBadge = remember { mutableLongStateOf(item.badgeCount) }
     LaunchedEffect(item.badgeCount, reduceMotion) {
         if (item.badgeCount > 0L && item.badgeCount != previousBadge.longValue && !reduceMotion) {
-            badgeScale.snapTo(0.8f)
-            badgeScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f))
+            badgeScale.snapTo(0.76f)
+            badgeScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f))
         }
         previousBadge.longValue = item.badgeCount
     }
@@ -201,6 +261,7 @@ private fun EditorialTabButton(
     Column(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -217,34 +278,44 @@ private fun EditorialTabButton(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier.size(26.dp)
         ) {
             Icon(
                 imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                 contentDescription = item.label,
                 tint = contentColor,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
             if (item.badgeCount > 0L) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 8.dp, y = (-3).dp)
+                        .offset(x = 9.dp, y = (-4).dp)
                         .graphicsLayer {
                             scaleX = badgeScale.value
                             scaleY = badgeScale.value
                         }
-                        .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                        .clip(CircleShape)
-                        .background(tokens.accentBlue)
+                        .defaultMinSize(minWidth = 18.dp, minHeight = 16.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(tokens.accentBlue, tokens.outgoingBubbleBottom)
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = tokens.canvasBase,
+                            shape = RoundedCornerShape(6.dp)
+                        )
                         .padding(horizontal = 4.dp)
                 ) {
                     Text(
                         text = if (item.badgeCount > 99L) "99+" else item.badgeCount.toString(),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.5.sp,
-                            lineHeight = 11.sp
+                            lineHeight = 11.sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         fontWeight = FontWeight.Bold,
                         color = tokens.onAccent,
@@ -256,8 +327,8 @@ private fun EditorialTabButton(
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = item.label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

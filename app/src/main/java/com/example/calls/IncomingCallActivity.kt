@@ -72,8 +72,11 @@ class IncomingCallActivity : ComponentActivity() {
         startTimeoutTimer()
         observeCallSessionStatus()
 
+        val isOledPref = getSharedPreferences("univers_chat_prefs", Context.MODE_PRIVATE)
+            .getInt("night_mode_override", 1) == 2
+
         setContent {
-            AppTheme(darkTheme = true) {
+            AppTheme(darkTheme = true, oledBlack = isOledPref) {
                 IncomingCallContent(
                     callerName = callerName.ifBlank { "Incoming Call" },
                     callerPhotoUrl = callerPhotoUrl,

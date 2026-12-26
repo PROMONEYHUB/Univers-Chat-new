@@ -123,14 +123,14 @@ private val FallbackDominantTones = listOf(
     AvatarToneTeal
 )
 
-val CallDarkStageBottom = Color(0xFF0E0E0F)
-val CallButtonNeutralDark = Color(0xFF262628)
-val CallButtonActiveSurface = Color(0xFFF4F1EC)
-val CallButtonActiveContent = Color(0xFF161616)
-val CallButtonEndRed = Color(0xFFE53935)
-val CallButtonAcceptGreen = Color(0xFF22C55E)
-val CallBannerPoorAmber = Color(0xFFF59E0B)
-val CallBannerReconnectRed = Color(0xFFEF4444)
+val CallDarkStageBottom = Color(0xFF000000)
+val CallButtonNeutralDark = Color(0xFF1C1C1C)
+val CallButtonActiveSurface = Color(0xFFFFFFFF)
+val CallButtonActiveContent = Color(0xFF000000)
+val CallButtonEndRed = Color(0xFF262626)
+val CallButtonAcceptGreen = Color(0xFFFFFFFF)
+val CallBannerPoorAmber = Color(0xFFD4D4D4)
+val CallBannerReconnectRed = Color(0xFFA1A1A1)
 
 private enum class PipCorner {
     TOP_START, TOP_END, BOTTOM_START, BOTTOM_END
@@ -516,7 +516,7 @@ fun CallConnectionStatusBanner(
 
         Surface(
             shape = CircleShape,
-            color = Color(0xCC161A24),
+            color = Color(0xE6000000),
             modifier = Modifier
                 .border(1.dp, accent.copy(alpha = 0.55f), CircleShape)
                 .testTag(tag)
@@ -746,7 +746,7 @@ fun DraggableCornerPipPreview(
                 }
                 .size(width = cardWidth, height = cardHeight)
                 .clip(cardShape)
-                .background(Color(0xFF171718))
+                .background(Color(0xFF000000))
                 .border(1.2.dp, Color.White.copy(alpha = 0.28f), cardShape)
                 .pointerInput(minX, maxX, minY, maxY) {
                     detectDragGestures(

@@ -19,7 +19,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,7 +50,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Done
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
@@ -91,12 +94,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -113,8 +114,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -135,7 +138,7 @@ import kotlinx.coroutines.withContext
 import com.example.audio.VoicePlaybackState
 import com.example.audio.formatDurationSec
 import com.example.audio.formatPlaybackSpeedLabel
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.data.model.LinkPreview
 import com.example.data.model.Message
 import com.example.data.model.ReactionSummary
@@ -144,8 +147,10 @@ import com.example.ui.components.ImageUtils
 import com.example.ui.components.LinkUtils
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.Motion
+import com.example.ui.components.PlaybackWaveformVisualizer
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.rememberWaveformHeights
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.formatMessageClock
 import com.example.ui.components.rememberIosHaptics
@@ -181,6 +186,12 @@ fun MessageBubble(
     animateEntrance: Boolean = false,
     senderProfileColorId: String? = null,
     isStarred: Boolean = false,
+    onClickReplyPreview: ((String) -> Unit)? = null,
+    replyCount: Int = 0,
+    onOpenThread: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsTelegramDark.current
@@ -200,8 +211,16 @@ fun MessageBubble(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = if (tokens.isDark) Color(0xFF171718) else Color(0xFFF1EDE7),
-                    modifier = if (tokens.isDark) Modifier else Modifier.border(0.5.dp, tokens.borderMid, CircleShape)
+                    color = when {
+                        tokens.isOled -> Color(0xFF000000)
+                        tokens.isDark -> Color(0xFF121212)
+                        else -> Color(0xFFEDEDED)
+                    },
+                    modifier = if (tokens.isDark && !tokens.isOled) Modifier else Modifier.border(
+                        width = if (tokens.isOled) 1.dp else 0.5.dp,
+                        color = tokens.borderArchitectural,
+                        shape = CircleShape
+                    )
                 ) {
                     Text(
                         text = systemText,
@@ -304,26 +323,27 @@ fun MessageBubble(
 
     val bubbleBgBrush = remember(isOwnMessage, isDark, tokens) {
         when {
-            isOwnMessage -> SolidColor(tokens.accentBlue)
-            isDark -> SolidColor(tokens.fallbackGlassTop)
-            else -> SolidColor(Color.White)
+            isOwnMessage -> Brush.linearGradient(
+                colors = listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
+            )
+            else -> SolidColor(tokens.incomingBubble)
         }
     }
     val textColor = when {
-        isOwnMessage -> tokens.onAccent
+        isOwnMessage -> tokens.onOutgoingBubble
         else -> tokens.textPrimary
     }
     val subtleColor = when {
-        isOwnMessage -> tokens.onAccent.copy(alpha = 0.80f)
+        isOwnMessage -> tokens.onOutgoingBubble.copy(alpha = 0.68f)
         else -> tokens.textSecondary
     }
     val tickColor = when {
-        isOwnMessage -> tokens.onAccent
-        else -> tokens.accentCyan
+        isOwnMessage -> tokens.onOutgoingBubble
+        else -> tokens.accentBlue
     }
     val accentBarColor = when {
-        isOwnMessage -> tokens.onAccent.copy(alpha = 0.90f)
-        else -> tokens.accentCyan
+        isOwnMessage -> tokens.onOutgoingBubble.copy(alpha = 0.78f)
+        else -> tokens.accentBlue
     }
 
     val reactionSummaries = remember(message.reactions, currentUserId) {
@@ -334,16 +354,38 @@ fun MessageBubble(
     }
 
     val bubbleBorderModifier = remember(isOwnMessage, isDark, bubbleShape, tokens) {
-        if (isOwnMessage || isDark) {
-            Modifier
+        if (isOwnMessage) {
+            Modifier.border(
+                width = 1.dp,
+                color = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
+                shape = bubbleShape
+            )
         } else {
-            Modifier.border(0.5.dp, tokens.borderMid, bubbleShape)
+            Modifier.border(
+                width = 1.dp,
+                color = tokens.borderArchitectural,
+                shape = bubbleShape
+            )
         }
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isSelectionMode && onToggleSelect != null) {
+                    Modifier
+                        .background(
+                            if (isSelected) tokens.accentBlue.copy(alpha = 0.12f) else Color.Transparent
+                        )
+                        .clickable {
+                            haptics.selectionTick()
+                            onToggleSelect()
+                        }
+                } else {
+                    Modifier
+                }
+            )
             .then(enterModifier)
             .padding(
                 start = 12.dp,
@@ -354,6 +396,31 @@ fun MessageBubble(
         horizontalArrangement = if (isOwnMessage) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom
     ) {
+        if (isSelectionMode) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .padding(end = 8.dp, bottom = 6.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(if (isSelected) tokens.accentBlue else Color.Transparent)
+                    .border(
+                        width = 1.5.dp,
+                        color = if (isSelected) tokens.accentBlue else tokens.textSecondary.copy(alpha = 0.65f),
+                        shape = CircleShape
+                    )
+                    .testTag("message_selection_indicator")
+            ) {
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Selected message",
+                        tint = tokens.onAccent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
         // Group incoming avatar (compact 32.dp, WhatsApp/Telegram style)
         if (!isOwnMessage && isGroup) {
             if (isLastInCluster) {
@@ -462,8 +529,8 @@ fun MessageBubble(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isDark) Color(0xFF171718).copy(alpha = 0.88f)
-                                    else Color(0xFF161616).copy(alpha = 0.56f)
+                                    if (isDark) Color(0xFF0D0D0D).copy(alpha = 0.90f)
+                                    else Color(0xFF000000).copy(alpha = 0.65f)
                                 )
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
@@ -471,7 +538,7 @@ fun MessageBubble(
                                 Icon(
                                     imageVector = Icons.Rounded.Star,
                                     contentDescription = "Starred message",
-                                    tint = Color(0xFFF5B700),
+                                    tint = Color.White,
                                     modifier = Modifier
                                         .size(10.dp)
                                         .padding(end = 2.dp)
@@ -488,9 +555,9 @@ fun MessageBubble(
                                     message.syncStatus == com.example.data.model.Message.SYNC_SENDING ->
                                         Triple(Icons.Rounded.Schedule, Color.White.copy(alpha = 0.72f), "Sending…")
                                     message.syncStatus == com.example.data.model.Message.SYNC_FAILED ->
-                                        Triple(Icons.Rounded.ErrorOutline, Color(0xFFFF453A), "Failed to send")
+                                        Triple(Icons.Rounded.ErrorOutline, Color.White.copy(alpha = 0.78f), "Failed to send")
                                     isRead ->
-                                        Triple(Icons.Rounded.DoneAll, tokens.accentCyan, "Read")
+                                        Triple(Icons.Rounded.DoneAll, Color.White, "Read")
                                     isDelivered ->
                                         Triple(Icons.Rounded.DoneAll, Color.White.copy(alpha = 0.85f), "Delivered")
                                     else ->
@@ -515,17 +582,32 @@ fun MessageBubble(
                             .then(bubbleBorderModifier)
                             .combinedClickable(
                                 onClick = {
-                                    haptics.lightTap()
-                                    onLongPressOrTapActions()
+                                    if (isSelectionMode && onToggleSelect != null) {
+                                        haptics.selectionTick()
+                                        onToggleSelect()
+                                    } else {
+                                        haptics.lightTap()
+                                        onLongPressOrTapActions()
+                                    }
                                 },
                                 onDoubleClick = {
-                                    haptics.selectionTick()
-                                    heartBurstTrigger += 1
-                                    onToggleReaction("❤️")
+                                    if (isSelectionMode && onToggleSelect != null) {
+                                        haptics.selectionTick()
+                                        onToggleSelect()
+                                    } else {
+                                        haptics.selectionTick()
+                                        heartBurstTrigger += 1
+                                        onToggleReaction("❤️")
+                                    }
                                 },
                                 onLongClick = {
-                                    haptics.impactMedium()
-                                    onLongPressOrTapActions()
+                                    if (isSelectionMode && onToggleSelect != null) {
+                                        haptics.selectionTick()
+                                        onToggleSelect()
+                                    } else {
+                                        haptics.impactMedium()
+                                        onLongPressOrTapActions()
+                                    }
                                 }
                             )
                     ) {
@@ -580,6 +662,7 @@ fun MessageBubble(
                                 val formattedReplyPreview = remember(message.replyToPreview) {
                                     RichMessageMedia.formatCompactPreviewText(message.replyToPreview)
                                 }
+                                val replyTargetId = message.replyToMessageId
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
@@ -588,6 +671,17 @@ fun MessageBubble(
                                         .height(IntrinsicSize.Min)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(Color.White.copy(alpha = 0.08f))
+                                        .then(
+                                            if (!replyTargetId.isNullOrBlank() && onClickReplyPreview != null) {
+                                                Modifier.clickable {
+                                                    haptics.lightTap()
+                                                    onClickReplyPreview(replyTargetId)
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .testTag("quoted_reply_preview")
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -638,7 +732,7 @@ fun MessageBubble(
                                         .fillMaxWidth()
                                         .height(184.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color(0xFF101012))
+                                        .background(if (tokens.isOled) Color(0xFF000000) else Color(0xFF101010))
                                         .combinedClickable(
                                             onClick = {
                                                 bubbleScope.launch {
@@ -704,7 +798,7 @@ fun MessageBubble(
                                         .fillMaxWidth()
                                         .height(184.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color(0xFF101012))
+                                        .background(if (tokens.isOled) Color(0xFF000000) else Color(0xFF101010))
                                         .combinedClickable(
                                             onClick = {
                                                 if (onOpenImageUrl != null) onOpenImageUrl(remoteImageUrl)
@@ -728,6 +822,7 @@ fun MessageBubble(
                                     VoiceMessageBubbleContent(
                                         message = message,
                                         resolvedAudioUrl = remoteAudioUrl,
+                                        isOwnMessage = isOwnMessage,
                                         textColor = textColor,
                                         playbackState = voicePlaybackState,
                                         playbackStateFlow = voicePlaybackStateFlow,
@@ -757,7 +852,7 @@ fun MessageBubble(
                                     )
                                 }
                                 inlineGifInfo != null && remoteImageUrl == null -> {
-                                    val linkTintColor = if (isOwnMessage) Color(0xFFE0F2FE) else tokens.accentCyan
+                                    val linkTintColor = if (isOwnMessage) tokens.onOutgoingBubble else tokens.textPrimary
                                     val customTabToolbarColor = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else tokens.accentBlue
                                     val gifContext = LocalContext.current
                                     val gifRequest = remember(inlineGifInfo.mediaUrl, gifContext) {
@@ -774,7 +869,13 @@ fun MessageBubble(
                                                 .fillMaxWidth()
                                                 .height(182.dp)
                                                 .clip(RoundedCornerShape(15.dp))
-                                                .background(if (isDark) Color(0xFF141415) else Color(0xFFF1EDE7))
+                                                .background(
+                                                    when {
+                                                        tokens.isOled -> Color(0xFF000000)
+                                                        isDark -> Color(0xFF121212)
+                                                        else -> Color(0xFFEDEDED)
+                                                    }
+                                                )
                                                 .border(
                                                     width = 0.75.dp,
                                                     color = Color.White.copy(alpha = 0.14f),
@@ -849,7 +950,7 @@ fun MessageBubble(
                                     }
                                 }
                                 messageText.isNotBlank() && remoteImageUrl == null -> {
-                                    val linkTintColor = if (isOwnMessage) Color(0xFFE0F2FE) else tokens.accentCyan
+                                    val linkTintColor = if (isOwnMessage) tokens.onOutgoingBubble else tokens.textPrimary
                                     val customTabToolbarColor = if (tokens.isDark) com.example.ui.theme.TelegramDarkBar else tokens.accentBlue
                                     LinkifiedMessageText(
                                         text = messageText,
@@ -923,6 +1024,17 @@ fun MessageBubble(
                                 }
                             }
 
+                            if (replyCount > 0 && onOpenThread != null) {
+                                ReplyThreadChip(
+                                    replyCount = replyCount,
+                                    isOwnMessage = isOwnMessage,
+                                    onClick = {
+                                        haptics.lightTap()
+                                        onOpenThread()
+                                    }
+                                )
+                            }
+
                             // Tucked timestamp and ticks inside bubble at bottom right
                             Row(
                                 horizontalArrangement = Arrangement.End,
@@ -935,7 +1047,7 @@ fun MessageBubble(
                                     Icon(
                                         imageVector = Icons.Rounded.Star,
                                         contentDescription = "Starred message",
-                                        tint = Color(0xFFF5B700),
+                                        tint = subtleColor,
                                         modifier = Modifier
                                             .size(11.dp)
                                             .padding(end = 2.dp)
@@ -959,9 +1071,9 @@ fun MessageBubble(
                                         message.syncStatus == com.example.data.model.Message.SYNC_SENDING ->
                                             Triple(Icons.Rounded.Schedule, subtleColor.copy(alpha = 0.75f), "Sending…")
                                         message.syncStatus == com.example.data.model.Message.SYNC_FAILED ->
-                                            Triple(Icons.Rounded.ErrorOutline, Color(0xFFFF453A), "Failed to send")
+                                            Triple(Icons.Rounded.ErrorOutline, subtleColor, "Failed to send")
                                         isRead ->
-                                            Triple(Icons.Rounded.DoneAll, if (isDark) tokens.onAccent else tokens.accentBlue, "Read")
+                                            Triple(Icons.Rounded.DoneAll, tokens.onOutgoingBubble, "Read")
                                         isDelivered ->
                                             Triple(Icons.Rounded.DoneAll, subtleColor, "Delivered")
                                         else ->
@@ -1053,22 +1165,59 @@ private fun LinkifiedMessageText(
     modifier: Modifier = Modifier
 ) {
     val detectedLinks = remember(text) { LinkUtils.extractDetectedLinks(text) }
+    val mentionRegex = remember { Regex("(?<=^|\\s)@[A-Za-z0-9_.-]{1,32}") }
+    val hasMentions = remember(text) { mentionRegex.containsMatchIn(text) }
     if (detectedLinks.isEmpty()) {
-        Text(
-            text = text,
-            style = style,
-            color = color,
-            modifier = modifier
-        )
+        if (!hasMentions) {
+            Text(
+                text = text,
+                style = style,
+                color = color,
+                modifier = modifier
+            )
+        } else {
+            val mentionAnnotated = remember(text, color) {
+                buildAnnotatedString {
+                    append(text)
+                    mentionRegex.findAll(text).forEach { match ->
+                        addStyle(
+                            style = SpanStyle(fontWeight = FontWeight.Bold, color = color),
+                            start = match.range.first,
+                            end = match.range.last + 1
+                        )
+                    }
+                }
+            }
+            Text(
+                text = mentionAnnotated,
+                style = style,
+                color = color,
+                modifier = modifier
+            )
+        }
         return
     }
 
-    val annotatedText = remember(text, linkColor, onOpenLink) {
-        LinkUtils.buildLinkifiedAnnotatedString(
+    val annotatedText = remember(text, linkColor, onOpenLink, hasMentions) {
+        val base = LinkUtils.buildLinkifiedAnnotatedString(
             text = text,
             linkColor = linkColor,
             onLinkClick = onOpenLink
         )
+        if (!hasMentions) {
+            base
+        } else {
+            buildAnnotatedString {
+                append(base)
+                mentionRegex.findAll(text).forEach { match ->
+                    addStyle(
+                        style = SpanStyle(fontWeight = FontWeight.Bold),
+                        start = match.range.first,
+                        end = match.range.last + 1
+                    )
+                }
+            }
+        }
     }
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
@@ -1142,12 +1291,11 @@ private fun LinkPreviewSkeletonCard(
     reduceMotion: Boolean
 ) {
     val cardShape = RoundedCornerShape(12.dp)
-    val bg = if (isOwnMessage) {
-        Color.White.copy(alpha = 0.14f)
-    } else if (tokens.isDark) {
-        Color(0xFF212123)
-    } else {
-        Color(0xFFF1EDE7)
+    val bg = when {
+        isOwnMessage -> tokens.onOutgoingBubble.copy(alpha = 0.10f)
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF1C1C1C)
+        else -> Color(0xFFEDEDED)
     }
     val borderColor = if (isOwnMessage) Color.White.copy(alpha = 0.22f) else tokens.borderMid
 
@@ -1245,12 +1393,11 @@ private fun LinkPreviewCard(
     onLongClick: () -> Unit
 ) {
     val cardShape = RoundedCornerShape(12.dp)
-    val bg = if (isOwnMessage) {
-        Color.White.copy(alpha = 0.14f)
-    } else if (tokens.isDark) {
-        Color(0xFF212123)
-    } else {
-        Color(0xFFF1EDE7)
+    val bg = when {
+        isOwnMessage -> tokens.onOutgoingBubble.copy(alpha = 0.10f)
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF1C1C1C)
+        else -> Color(0xFFEDEDED)
     }
     val borderColor = if (isOwnMessage) Color.White.copy(alpha = 0.22f) else tokens.borderMid
 
@@ -1484,8 +1631,8 @@ private fun ModernMediaPhotoCard(
             .padding(vertical = 2.dp)
             .size(width = 240.dp, height = 180.dp)
             .clip(cardShape)
-            .background(Color(0xFF101012))
-            .border(0.75.dp, Color(0xFF242428), cardShape)
+            .background(if (LocalGlassTokens.current.isOled) Color(0xFF000000) else Color(0xFF101010))
+            .border(0.75.dp, LocalGlassTokens.current.borderArchitectural, cardShape)
             .combinedClickable(
                 onClick = onClick,
                 onDoubleClick = onDoubleClick,
@@ -1536,7 +1683,7 @@ private fun ModernMediaPhotoCard(
                     Spacer(modifier = Modifier.width(3.dp))
                     val (photoTickIcon, photoTickTint, photoTickDesc) = when {
                         syncStatus == com.example.data.model.Message.SYNC_SENDING -> Triple(Icons.Rounded.Schedule, Color.White.copy(alpha = 0.70f), "Sending…")
-                        syncStatus == com.example.data.model.Message.SYNC_FAILED -> Triple(Icons.Rounded.ErrorOutline, Color(0xFFFF453A), "Failed")
+                        syncStatus == com.example.data.model.Message.SYNC_FAILED -> Triple(Icons.Rounded.ErrorOutline, Color.White.copy(alpha = 0.78f), "Failed")
                         isRead -> Triple(Icons.Rounded.DoneAll, Color.White, "Read")
                         isDelivered -> Triple(Icons.Rounded.DoneAll, Color.White.copy(alpha = 0.70f), "Delivered")
                         else -> Triple(Icons.Rounded.Done, Color.White.copy(alpha = 0.70f), "Sent")
@@ -1703,20 +1850,22 @@ private fun TapbackEmojiPill(
         )
     }
 
+    val isOled = com.example.ui.theme.LocalIsOledDark.current
     val containerColor = when {
         summary.reactedByCurrentUser -> MaterialTheme.colorScheme.primary
-        isDark -> Color(0xFF18181B)
+        isOled -> Color(0xFF000000)
+        isDark -> Color(0xFF181818)
         else -> Color.White
     }
     val borderColor = when {
         summary.reactedByCurrentUser -> Color.White.copy(alpha = if (isDark) 0.35f else 0.9f)
         isDark -> Color.White.copy(alpha = 0.14f)
-        else -> Color(0xFFDCE6F4)
+        else -> Color(0xFFD9D9D9)
     }
     val countColor = when {
-        summary.reactedByCurrentUser -> Color.White
-        isDark -> Color(0xFFF4F1EC)
-        else -> Color(0xFF212123)
+        summary.reactedByCurrentUser -> MaterialTheme.colorScheme.onPrimary
+        isDark -> Color(0xFFFFFFFF)
+        else -> Color(0xFF141414)
     }
 
     Surface(
@@ -1883,6 +2032,7 @@ private fun PollBubbleContent(
 private fun VoiceMessageBubbleContent(
     message: Message,
     resolvedAudioUrl: String?,
+    isOwnMessage: Boolean,
     textColor: Color,
     playbackState: VoicePlaybackState,
     playbackStateFlow: StateFlow<VoicePlaybackState>? = null,
@@ -1904,133 +2054,124 @@ private fun VoiceMessageBubbleContent(
     val isThisMessage = msgId.isNotBlank() && resolvedPlaybackState.activeMessageId == msgId
     val isPlaying = isThisMessage && resolvedPlaybackState.isPlaying
     val isBuffering = isThisMessage && resolvedPlaybackState.isBuffering
-    val targetProgress = if (isThisMessage) resolvedPlaybackState.progress else 0f
-    val animatedProgressState = animateFloatAsState(
-        targetValue = targetProgress,
-        animationSpec = tween(durationMillis = 90, easing = UniversMotion.FluidOutEasing),
-        label = "voice_progress"
-    )
+
+    var scrubProgress by remember(msgId) { mutableStateOf<Float?>(null) }
     val hasPlayableAudio = !resolvedAudioUrl.isNullOrBlank() || !message.audioBase64.isNullOrBlank()
     val totalSec = when {
         isThisMessage && resolvedPlaybackState.durationSec > 0 -> resolvedPlaybackState.durationSec
         msgDuration > 0 -> msgDuration
         else -> 0
     }
-    val displaySec = if (isThisMessage && resolvedPlaybackState.positionSec > 0) {
-        resolvedPlaybackState.positionSec
-    } else {
-        totalSec
+    val displaySec = when {
+        scrubProgress != null && totalSec > 0 -> (totalSec * (scrubProgress ?: 0f)).toInt().coerceIn(0, totalSec)
+        isThisMessage && (resolvedPlaybackState.positionSec > 0 || isPlaying) -> resolvedPlaybackState.positionSec
+        else -> totalSec
     }
-    val barHeights = remember(msgId) {
-        val seed = msgId.hashCode()
-        FloatArray(34) { idx ->
-            val envelope = when {
-                idx < 3 || idx > 30 -> 0.40f
-                idx % 6 == 0 -> 0.96f
-                idx % 3 == 0 -> 0.72f
-                else -> 0.84f
-            }
-            val v = ((seed ushr (idx % 16)) xor (idx * 73 + 19)) and 0xFF
-            ((0.18f + (v % 82) / 100f) * envelope).coerceIn(0.16f, 1f)
-        }
+    val isScrubbing = scrubProgress != null
+    val timerText = when {
+        isBuffering -> "…"
+        isScrubbing && totalSec > 0 -> "${formatDurationSec(displaySec)} / ${formatDurationSec(totalSec)}"
+        isThisMessage && isPlaying && totalSec > 0 -> "${formatDurationSec(displaySec)} / ${formatDurationSec(totalSec)}"
+        else -> formatDurationSec(displaySec)
     }
-    val activeWaveBrush = remember {
-        Brush.horizontalGradient(
-            colors = listOf(Color(0xFFE4E4E7), Color(0xFFFFFFFF))
-        )
-    }
-    val inactiveWaveColor = Color(0xFF52525B)
+    val barHeights = remember(msgId) { rememberWaveformHeights(msgId, 34) }
     val tokens = LocalGlassTokens.current
-    val playButtonBrush = remember(tokens.accentBlue) {
-        androidx.compose.ui.graphics.SolidColor(tokens.accentBlue)
+    val activeWaveColor = if (isOwnMessage) textColor else tokens.textPrimary
+    val inactiveWaveColor = if (isOwnMessage) {
+        textColor.copy(alpha = 0.30f)
+    } else {
+        tokens.textSecondary.copy(alpha = 0.32f)
+    }
+    val playButtonContainer = if (isOwnMessage) tokens.onOutgoingBubble else tokens.accentBlue
+    val playButtonIconTint = if (isOwnMessage) tokens.outgoingBubbleBottom else tokens.onAccent
+    val isSpeedBoosted = isThisMessage && resolvedPlaybackState.playbackSpeed > 1.05f
+    val speedChipBg = when {
+        isSpeedBoosted && isOwnMessage -> tokens.onOutgoingBubble
+        isSpeedBoosted -> tokens.accentBlue
+        isOwnMessage -> textColor.copy(alpha = 0.18f)
+        else -> tokens.textPrimary.copy(alpha = 0.08f)
+    }
+    val speedChipTint = when {
+        isSpeedBoosted && isOwnMessage -> tokens.outgoingBubbleBottom
+        isSpeedBoosted -> tokens.onAccent
+        isOwnMessage -> textColor
+        else -> tokens.textPrimary
+    }
+    val speedChipBorder = when {
+        isSpeedBoosted -> Color.Transparent
+        isOwnMessage -> textColor.copy(alpha = 0.24f)
+        else -> tokens.borderArchitectural
     }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .widthIn(min = 216.dp, max = 252.dp)
+            .widthIn(min = 224.dp, max = 276.dp)
             .testTag("voice_bubble_$msgId")
     ) {
-        // Ultra-fine Mirrored Multi-Tone Waveform Canvas (zero recompositions/sec)
-        Canvas(
+        // High-contrast animated waveform supporting tap-to-seek and drag scrubbing
+        PlaybackWaveformVisualizer(
+            barHeights = barHeights,
+            progress = if (isThisMessage) resolvedPlaybackState.progress else 0f,
+            isActive = isThisMessage,
+            isPlaying = isPlaying,
+            activeColor = activeWaveColor,
+            inactiveColor = inactiveWaveColor,
             modifier = Modifier
                 .weight(1f)
-                .height(26.dp)
-                .pointerInput(isThisMessage, onSeek) {
-                    if (isThisMessage && onSeek != null) {
-                        detectTapGestures { offset ->
-                            val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            onSeek(fraction)
-                        }
-                    }
-                }
-        ) {
-            val count = barHeights.size
-            val step = size.width / count
-            val barWidth = (step * 0.44f).coerceIn(1.5.dp.toPx(), 2.2.dp.toPx())
-            val centerY = size.height / 2f
-            val activeCount = if (isThisMessage) {
-                (animatedProgressState.value * count).toInt()
-            } else {
-                // Iconic half-illuminated preview waveform when idle
-                (count * 0.64f).toInt()
-            }
-            for (idx in 0 until count) {
-                val halfH = (size.height * barHeights[idx] * 0.48f).coerceAtLeast(barWidth * 0.6f)
-                val x = idx * step + step * 0.5f
-                val filled = idx < activeCount || (isPlaying && idx == activeCount)
-                if (filled) {
-                    drawLine(
-                        brush = activeWaveBrush,
-                        start = Offset(x, centerY - halfH),
-                        end = Offset(x, centerY + halfH),
-                        strokeWidth = barWidth,
-                        cap = StrokeCap.Round
-                    )
-                } else {
-                    drawLine(
-                        color = inactiveWaveColor,
-                        start = Offset(x, centerY - halfH),
-                        end = Offset(x, centerY + halfH),
-                        strokeWidth = barWidth,
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-        }
+                .height(36.dp)
+                .testTag("voice_waveform_$msgId"),
+            onSeek = onSeek,
+            onScrubFractionChange = { scrubProgress = it }
+        )
 
         Spacer(modifier = Modifier.width(8.dp))
 
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = if (isBuffering) "…" else formatDurationSec(displaySec),
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
-                fontWeight = FontWeight.Medium,
-                color = textColor.copy(alpha = 0.92f)
+                text = timerText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.5.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = if (isScrubbing) FontWeight.Bold else FontWeight.Medium,
+                color = textColor.copy(alpha = if (isScrubbing) 1f else 0.90f)
             )
             if (isThisMessage && onCycleSpeed != null) {
+                val speedLabel = formatPlaybackSpeedLabel(resolvedPlaybackState.playbackSpeed)
                 Box(
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.CenterEnd,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
                         .clickable(onClick = onCycleSpeed)
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
                         .testTag("voice_speed_$msgId")
                 ) {
-                    Text(
-                        text = formatPlaybackSpeedLabel(resolvedPlaybackState.playbackSpeed),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        fontWeight = FontWeight.Bold,
-                        color = textColor
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(speedChipBg)
+                            .border(1.dp, speedChipBorder, CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = speedLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = speedChipTint
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(4.dp))
 
-        // Clean circular gradient Play/Pause button (48dp touch target, no neon halo)
+        // Crisp circular Play/Pause button with 48.dp touch target and bubble-aware contrast
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -2048,11 +2189,11 @@ private fun VoiceMessageBubbleContent(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(playButtonBrush)
+                    .background(playButtonContainer)
             ) {
                 if (isBuffering) {
                     CircularProgressIndicator(
-                        color = Color.White,
+                        color = playButtonIconTint,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(16.dp)
                     )
@@ -2060,7 +2201,7 @@ private fun VoiceMessageBubbleContent(
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "Pause voice message" else "Play voice message",
-                        tint = Color.White,
+                        tint = playButtonIconTint,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -2085,7 +2226,10 @@ fun MessageActionsDialog(
     onCopy: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
     onTogglePin: (() -> Unit)? = null,
-    onToggleStar: (() -> Unit)? = null
+    onToggleStar: (() -> Unit)? = null,
+    onViewThread: (() -> Unit)? = null,
+    onSetReminder: (() -> Unit)? = null,
+    onSelectMultiple: (() -> Unit)? = null
 ) {
     val haptics = rememberIosHaptics()
     val reduceMotion = com.example.ui.components.useReduceMotion()
@@ -2223,7 +2367,13 @@ fun MessageActionsDialog(
             val previewBgBrush = if (isOwnMessage) {
                 SolidColor(previewTokens.accentBlue)
             } else {
-                SolidColor(if (previewTokens.isDark) Color(0xFF171718) else Color.White)
+                SolidColor(
+                    when {
+                        previewTokens.isOled -> Color(0xFF000000)
+                        previewTokens.isDark -> Color(0xFF121212)
+                        else -> Color.White
+                    }
+                )
             }
             Box(
                 modifier = Modifier
@@ -2251,7 +2401,7 @@ fun MessageActionsDialog(
                     Text(
                         text = previewText,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (isOwnMessage) Color.White else previewTokens.textPrimary,
+                        color = if (isOwnMessage) previewTokens.onAccent else previewTokens.textPrimary,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2335,11 +2485,47 @@ fun MessageActionsDialog(
                         )
                     }
 
+                    if (onViewThread != null) {
+                        ActionRow(
+                            icon = Icons.Rounded.Forum,
+                            label = "View thread",
+                            onClick = {
+                                haptics.lightTap()
+                                onViewThread()
+                                onDismiss()
+                            }
+                        )
+                    }
+
+                    if (onSetReminder != null) {
+                        ActionRow(
+                            icon = Icons.Rounded.Alarm,
+                            label = "Remind me",
+                            onClick = {
+                                haptics.lightTap()
+                                onSetReminder()
+                                onDismiss()
+                            }
+                        )
+                    }
+
+                    if (onSelectMultiple != null) {
+                        ActionRow(
+                            icon = Icons.Rounded.Checklist,
+                            label = "Select messages",
+                            onClick = {
+                                haptics.selectionTick()
+                                onSelectMultiple()
+                                onDismiss()
+                            }
+                        )
+                    }
+
                     if (onToggleStar != null) {
                         ActionRow(
                             icon = if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                             label = if (isStarred) "Unstar" else "Star",
-                            tint = if (isStarred) Color(0xFFF5B700) else MaterialTheme.colorScheme.onSurface,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             onClick = {
                                 haptics.selectionTick()
                                 onToggleStar()
@@ -2442,6 +2628,7 @@ fun MessageReactionsDetailDialog(
                         shape = CircleShape,
                         color = if (allSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
                             .clickable {
                                 haptics.selectionTick()
@@ -2452,7 +2639,7 @@ fun MessageReactionsDetailDialog(
                             text = "All ${reactionsMap.size}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (allSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            color = if (allSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
@@ -2463,6 +2650,7 @@ fun MessageReactionsDetailDialog(
                             shape = CircleShape,
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .clickable {
                                     haptics.selectionTick()
@@ -2473,7 +2661,7 @@ fun MessageReactionsDetailDialog(
                                 text = "${summary.emoji} ${summary.count}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
@@ -2621,7 +2809,7 @@ internal fun extractRemoteAudioUrl(rawText: String): String? {
     return if (hasAudioExtension || isVoiceStoragePath) trimmed else null
 }
 
-private fun extractRemoteImageUrl(rawText: String): String? {
+internal fun extractRemoteImageUrl(rawText: String): String? {
     if (extractRemoteAudioUrl(rawText) != null) return null
     val trimmed = rawText.trim()
     if (trimmed.isEmpty() || trimmed.contains(' ') || trimmed.contains('\n')) return null

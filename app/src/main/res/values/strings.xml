@@ -84,4 +84,13 @@
     <string name="tilt_back_to_view">Tilt back to view</string>
     <string name="tilt_unavailable_message">This device does not have a gravity or accelerometer sensor, so Tilt protection is unavailable.</string>
     <string name="tilt_privacy_disclaimer">Does not block photos or screenshots. Sensor readings stay on this device and are only used while the app is open on a protected screen.</string>
+    <string name="media_viewer_close_desc">Close media viewer</string>
+    <string name="media_viewer_download_desc">Save photo to gallery</string>
+    <string name="media_viewer_saving_desc">Saving photo</string>
+    <string name="media_viewer_saved_toast">Saved to Pictures/Bubble Chat</string>
+    <string name="media_viewer_save_failed_toast">Could not save photo. Please try again.</string>
+    <string name="media_viewer_reset_zoom_desc">Reset zoom</string>
+    <string name="media_viewer_load_failed">Could not load photo</string>
+    <string name="media_viewer_counter">%1$d / %2$d</string>
+    <string name="media_viewer_reset_zoom_label">%1$s  ·  Reset</string>
 </resources>

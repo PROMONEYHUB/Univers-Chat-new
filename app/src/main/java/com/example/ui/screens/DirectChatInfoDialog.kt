@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -34,8 +33,8 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,29 +42,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.Conversation
 import com.example.data.model.Message
 import com.example.data.model.UserProfile
+import com.example.privacy.DisappearingOption
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.rememberIosHaptics
-import com.example.ui.theme.OnlinePresenceGreen
+import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.PlusJakartaSansFontFamily
 
 @Composable
 fun DirectChatInfoDialog(
@@ -93,32 +92,39 @@ fun DirectChatInfoDialog(
     onToggleBlock: (() -> Unit)? = null
 ) {
     val haptics = rememberIosHaptics()
-    var confirmDelete by remember { mutableStateOf(false) }
+    val tokens = LocalGlassTokens.current
+    val cardSurface = if (tokens.isOled) Color(0xFF0A0A0A)
+    else if (tokens.isDark) tokens.surfaceElevated
+    else Color(0xFFFFFFFF)
+    val iconWellColor = if (tokens.isOled) Color(0xFF161616)
+    else if (tokens.isDark) Color(0xFF262626)
+    else Color(0xFFF2F2F2)
+
     val memberIds = conversation.members.orEmpty()
     val isSelfChat = memberIds.distinct().size <= 1
     val title = conversation.displayTitleFor(currentUserId)
     val otherId = conversation.otherParticipantId(currentUserId)
     val photoUrl = otherProfile?.photoUrl ?: otherId?.let { conversation.participantPhotos?.get(it) }
-    val canDelete = conversation.createdBy == currentUserId ||
-        (conversation.type == Conversation.TYPE_DIRECT && currentUserId in memberIds)
+
+    val switchColors = SwitchDefaults.colors(
+        checkedThumbColor = tokens.onAccent,
+        checkedTrackColor = tokens.accentBlue,
+        uncheckedThumbColor = tokens.textSecondary,
+        uncheckedTrackColor = iconWellColor,
+        uncheckedBorderColor = tokens.borderArchitectural
+    )
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(
-                    width = 0.8.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = MaterialTheme.shapes.extraLarge
-                )
+            shape = RoundedCornerShape(24.dp),
+            color = cardSurface,
+            border = BorderStroke(1.dp, tokens.borderArchitectural),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(22.dp),
+                    .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
@@ -128,14 +134,23 @@ fun DirectChatInfoDialog(
                 ) {
                     Text(
                         text = if (isSelfChat) "Saved Messages" else "User Info",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            letterSpacing = (-0.3).sp
+                        ),
+                        color = tokens.textPrimary
                     )
                     IconButton(onClick = {
                         haptics.lightTap()
                         onDismiss()
                     }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close info")
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close info",
+                            tint = tokens.textPrimary
+                        )
                     }
                 }
 
@@ -155,8 +170,11 @@ fun DirectChatInfoDialog(
 
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = tokens.textPrimary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -170,46 +188,42 @@ fun DirectChatInfoDialog(
                             text = "@$otherHandle",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = tokens.textSecondary
                         )
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (otherProfile.isCurrentlyOnline()) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.tertiaryContainer
+                    if (otherProfile.isCurrentlyOnline()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = iconWellColor,
+                            border = BorderStroke(1.dp, tokens.borderArchitectural)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(OnlinePresenceGreen)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = "online",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.textPrimary)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Online",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.textPrimary
+                                )
                             }
-                        } else if (otherProfile.lastSeenAt != null) {
-                            Text(
-                                text = "Last seen ${formatRelativeTime(otherProfile.lastSeenAt)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
+                    } else if (otherProfile.lastSeenAt != null) {
+                        Text(
+                            text = "Last seen ${formatRelativeTime(otherProfile.lastSeenAt)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary
+                        )
                     }
 
                     val otherBio = otherProfile.bio.orEmpty()
@@ -217,13 +231,14 @@ fun DirectChatInfoDialog(
                         Spacer(modifier = Modifier.height(14.dp))
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            color = iconWellColor,
+                            border = BorderStroke(1.dp, tokens.borderArchitectural),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = otherBio,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = tokens.textPrimary,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                             )
@@ -235,20 +250,20 @@ fun DirectChatInfoDialog(
                         Icon(
                             imageVector = Icons.Rounded.Bookmark,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = tokens.textSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Private space for notes, photos & links",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = tokens.textSecondary
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(thickness = 1.dp, color = tokens.borderArchitectural)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
@@ -259,14 +274,16 @@ fun DirectChatInfoDialog(
                     Icon(
                         imageVector = Icons.Rounded.Forum,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = tokens.textSecondary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "$messageCount message${if (messageCount == 1) "" else "s"} in this thread",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = tokens.textSecondary
                     )
                 }
 
@@ -277,13 +294,17 @@ fun DirectChatInfoDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (onStartVoiceCall != null) {
-                            FilledTonalButton(
+                            Button(
                                 onClick = {
                                     haptics.lightTap()
                                     onDismiss()
                                     onStartVoiceCall()
                                 },
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = tokens.accentBlue,
+                                    contentColor = tokens.onAccent
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
@@ -295,17 +316,23 @@ fun DirectChatInfoDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Voice", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Voice",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                         if (onStartVideoCall != null) {
-                            FilledTonalButton(
+                            OutlinedButton(
                                 onClick = {
                                     haptics.lightTap()
                                     onDismiss()
                                     onStartVideoCall()
                                 },
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, tokens.borderArchitectural),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary),
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
@@ -317,13 +344,17 @@ fun DirectChatInfoDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Video", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Video",
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 val isPinned = conversation.isPinnedBy(currentUserId)
                 val isMuted = conversation.isMutedBy(currentUserId)
                 Row(
@@ -335,7 +366,12 @@ fun DirectChatInfoDialog(
                             haptics.selectionTick()
                             onTogglePin()
                         },
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, tokens.borderArchitectural),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (isPinned) tokens.accentBlue else Color.Transparent,
+                            contentColor = if (isPinned) tokens.onAccent else tokens.textPrimary
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
@@ -354,7 +390,12 @@ fun DirectChatInfoDialog(
                             haptics.selectionTick()
                             onToggleMute()
                         },
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, tokens.borderArchitectural),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (isMuted) tokens.accentBlue else Color.Transparent,
+                            contentColor = if (isMuted) tokens.onAccent else tokens.textPrimary
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
@@ -370,49 +411,42 @@ fun DirectChatInfoDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    color = iconWellColor,
+                    border = BorderStroke(1.dp, tokens.borderArchitectural),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
+                            .defaultMinSize(minHeight = 60.dp)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = if (showNotificationPreview) {
-                                Icons.Rounded.LockOpen
-                            } else {
-                                Icons.Rounded.Lock
-                            },
+                            imageVector = if (showNotificationPreview) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
                             contentDescription = null,
-                            tint = if (showNotificationPreview) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            tint = tokens.textPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Show message in notifications",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary
                             )
                             Text(
                                 text = if (showNotificationPreview) {
-                                    "Displays the normal message text"
+                                    "Shows normal message text"
                                 } else {
-                                    "Displays as \"Encrypted message\""
+                                    "Shows as \"Encrypted message\""
                                 },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.textSecondary
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
@@ -422,6 +456,7 @@ fun DirectChatInfoDialog(
                                 haptics.selectionTick()
                                 onToggleNotificationPreview(enabled)
                             },
+                            colors = switchColors,
                             modifier = Modifier.testTag("direct_info_notif_preview_switch")
                         )
                     }
@@ -431,34 +466,35 @@ fun DirectChatInfoDialog(
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        color = iconWellColor,
+                        border = BorderStroke(1.dp, tokens.borderArchitectural),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = 56.dp)
+                                .defaultMinSize(minHeight = 60.dp)
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = if (isHidden) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                 contentDescription = null,
-                                tint = if (isHidden) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = tokens.textPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Lock & hide chat",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.textPrimary
                                 )
                                 Text(
                                     text = if (isHidden) "Protected in Locked chats" else "Move behind biometric lock",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.textSecondary
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
@@ -468,6 +504,7 @@ fun DirectChatInfoDialog(
                                     haptics.selectionTick()
                                     onToggleHidden(hidden)
                                 },
+                                colors = switchColors,
                                 modifier = Modifier.testTag("direct_info_hide_lock_switch")
                             )
                         }
@@ -482,7 +519,9 @@ fun DirectChatInfoDialog(
                             onDismiss()
                             onOpenGallery()
                         },
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, tokens.borderArchitectural),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary),
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -494,7 +533,11 @@ fun DirectChatInfoDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Media, links & voice", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Media, links & voice",
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
@@ -505,7 +548,7 @@ fun DirectChatInfoDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (onOpenDisappearing != null) {
-                            val timerLabel = com.example.privacy.DisappearingOption
+                            val timerLabel = DisappearingOption
                                 .fromDurationMs(disappearingDurationMs)
                                 .let { if (it.shortBadge.isNotEmpty()) "Timer: ${it.shortBadge}" else "Timer: Off" }
                             OutlinedButton(
@@ -513,7 +556,9 @@ fun DirectChatInfoDialog(
                                     haptics.lightTap()
                                     onOpenDisappearing()
                                 },
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, tokens.borderArchitectural),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary),
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
@@ -530,7 +575,9 @@ fun DirectChatInfoDialog(
                                     haptics.lightTap()
                                     onOpenWallpaper()
                                 },
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, tokens.borderArchitectural),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary),
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
@@ -559,10 +606,12 @@ fun DirectChatInfoDialog(
                             haptics.impactMedium()
                             onToggleBlock()
                         },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = if (isOtherBlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isOtherBlocked) tokens.borderArchitectural else tokens.textPrimary
                         ),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary),
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -576,11 +625,11 @@ fun DirectChatInfoDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (isOtherBlocked) "Unblock Contact" else "Block Contact",
-                            fontWeight = FontWeight.SemiBold
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
-
             }
         }
     }

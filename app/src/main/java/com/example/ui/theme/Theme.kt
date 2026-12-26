@@ -35,100 +35,122 @@ data class IosSurfaceColors(
 )
 
 private val LightIosSurfaces = IosSurfaceColors(
-    groupedBackground = WarmLightBg,
-    elevatedCard = WarmLightSurface,
-    secondaryCard = WarmLightElevated,
-    frostedGlass = WarmLightSurface,
-    separatorHairline = WarmLightHairline,
-    inputUnderline = Color(0xFFD6D0C6)
+    groupedBackground = MonoLightBg,
+    elevatedCard = MonoLightSurface,
+    secondaryCard = MonoLightElevated,
+    frostedGlass = MonoLightSurface,
+    separatorHairline = MonoLightHairline,
+    inputUnderline = Color(0xFFCCCCCC)
 )
 
 private val DarkIosSurfaces = IosSurfaceColors(
-    groupedBackground = WarmCharcoalBg,
-    elevatedCard = WarmCharcoalSurface,
-    secondaryCard = WarmCharcoalElevated,
-    frostedGlass = WarmCharcoalSurface,
-    separatorHairline = WarmCharcoalHairline,
-    inputUnderline = Color(0xFF2D2C29)
+    groupedBackground = MonoBlack,
+    elevatedCard = MonoDarkSurface,
+    secondaryCard = MonoDarkElevated,
+    frostedGlass = MonoDarkSurface,
+    separatorHairline = MonoDarkHairline,
+    inputUnderline = Color(0xFF333333)
+)
+
+private val OledIosSurfaces = IosSurfaceColors(
+    groupedBackground = OledBlack,
+    elevatedCard = OledBlack,
+    secondaryCard = OledBlack,
+    frostedGlass = OledBlack,
+    separatorHairline = OledHairline,
+    inputUnderline = Color(0xFF383838)
 )
 
 val LocalIsTelegramDark = compositionLocalOf { true }
-val LocalUniversAccent = compositionLocalOf { UniversAccentTheme.CORAL }
+val LocalIsOledDark = compositionLocalOf { false }
+val LocalUniversAccent = compositionLocalOf { UniversAccentTheme.NOIR }
 val LocalIosSurfaces = compositionLocalOf { DarkIosSurfaces }
 
-private fun buildDarkColorScheme(accent: UniversAccentTheme): ColorScheme = darkColorScheme(
-    primary = accent.primary(true),
-    onPrimary = accent.onPrimary(true),
-    primaryContainer = accent.containerDark,
-    onPrimaryContainer = accent.onContainerDark,
-    secondary = WarmCharcoalMuted,
-    onSecondary = WarmCharcoalBg,
-    secondaryContainer = WarmCharcoalElevated,
-    onSecondaryContainer = WarmCharcoalText,
-    tertiary = SemanticSuccess,
-    onTertiary = Color.White,
-    tertiaryContainer = IosGreenContainerDark,
-    onTertiaryContainer = IosOnGreenContainerDark,
-    background = WarmCharcoalBg,
-    onBackground = WarmCharcoalText,
-    surface = WarmCharcoalSurface,
-    onSurface = WarmCharcoalText,
-    surfaceVariant = WarmCharcoalElevated,
-    onSurfaceVariant = WarmCharcoalMuted,
-    surfaceDim = WarmCharcoalBg,
-    surfaceBright = Color(0xFF262629),
-    surfaceContainerLowest = WarmCharcoalBg,
-    surfaceContainerLow = Color(0xFF131314),
-    surfaceContainer = WarmCharcoalSurface,
-    surfaceContainerHigh = WarmCharcoalElevated,
-    surfaceContainerHighest = Color(0xFF29292C),
-    outline = Color(0xFF31302D),
-    outlineVariant = WarmCharcoalHairline,
-    error = SemanticError,
-    onError = Color.White,
-    errorContainer = ErrorContainerDark,
-    onErrorContainer = IosOnRedContainerDark
-)
+private fun buildDarkColorScheme(
+    accent: UniversAccentTheme,
+    oledBlack: Boolean = false
+): ColorScheme {
+    val bg = if (oledBlack) OledBlack else MonoBlack
+    val surface = if (oledBlack) OledBlack else MonoDarkSurface
+    val elevated = if (oledBlack) OledBlack else MonoDarkElevated
+    val highest = if (oledBlack) OledBlack else MonoDarkHighest
+    val muted = if (oledBlack) OledMuted else MonoDarkMuted
+    val hairline = if (oledBlack) OledHairline else MonoDarkHairline
+    val lowContainer = if (oledBlack) OledBlack else Color(0xFF0A0A0A)
+    return darkColorScheme(
+        primary = accent.primary(true),
+        onPrimary = accent.onPrimary(true),
+        primaryContainer = if (oledBlack) OledBlack else accent.containerDark,
+        onPrimaryContainer = if (oledBlack) OledWhite else accent.onContainerDark,
+        secondary = muted,
+        onSecondary = OledBlack,
+        secondaryContainer = elevated,
+        onSecondaryContainer = OledWhite,
+        tertiary = if (oledBlack) Color(0xFFE5E5E5) else Color(0xFFD4D4D4),
+        onTertiary = OledBlack,
+        tertiaryContainer = elevated,
+        onTertiaryContainer = OledWhite,
+        background = bg,
+        onBackground = if (oledBlack) OledWhite else MonoWhite,
+        surface = surface,
+        onSurface = if (oledBlack) OledWhite else MonoWhite,
+        surfaceVariant = elevated,
+        onSurfaceVariant = muted,
+        surfaceDim = OledBlack,
+        surfaceBright = if (oledBlack) Color(0xFF0A0A0A) else MonoDarkHighest,
+        surfaceContainerLowest = OledBlack,
+        surfaceContainerLow = lowContainer,
+        surfaceContainer = surface,
+        surfaceContainerHigh = elevated,
+        surfaceContainerHighest = highest,
+        outline = if (oledBlack) Color(0xFF3A3A3A) else Color(0xFF383838),
+        outlineVariant = hairline,
+        error = if (oledBlack) Color(0xFFE5E5E5) else Color(0xFFD4D4D4),
+        onError = OledBlack,
+        errorContainer = if (oledBlack) Color(0xFF1A1A1A) else Color(0xFF262626),
+        onErrorContainer = OledWhite
+    )
+}
 
 private fun buildLightColorScheme(accent: UniversAccentTheme): ColorScheme = lightColorScheme(
     primary = accent.primary(false),
     onPrimary = accent.onPrimary(false),
     primaryContainer = accent.containerLight,
     onPrimaryContainer = accent.onContainerLight,
-    secondary = WarmLightMuted,
-    onSecondary = Color.White,
-    secondaryContainer = WarmLightElevated,
-    onSecondaryContainer = WarmLightText,
-    tertiary = SemanticSuccess,
-    onTertiary = Color.White,
-    tertiaryContainer = TelegramGreenContainerLight,
-    onTertiaryContainer = TelegramOnGreenContainerLight,
-    background = WarmLightBg,
-    onBackground = WarmLightText,
-    surface = WarmLightSurface,
-    onSurface = WarmLightText,
-    surfaceVariant = WarmLightElevated,
-    onSurfaceVariant = WarmLightMuted,
-    surfaceDim = Color(0xFFEDE8DF),
-    surfaceBright = WarmLightSurface,
-    surfaceContainerLowest = WarmLightSurface,
-    surfaceContainerLow = Color(0xFFF6F3EE),
-    surfaceContainer = WarmLightBg,
-    surfaceContainerHigh = WarmLightElevated,
-    surfaceContainerHighest = Color(0xFFE7E2D9),
-    outline = Color(0xFFD0C9BE),
-    outlineVariant = WarmLightHairline,
-    error = SemanticError,
-    onError = Color.White,
-    errorContainer = TelegramRedContainerLight,
-    onErrorContainer = TelegramOnRedContainerLight
+    secondary = MonoLightMuted,
+    onSecondary = MonoWhite,
+    secondaryContainer = MonoLightElevated,
+    onSecondaryContainer = MonoBlack,
+    tertiary = Color(0xFF404040),
+    onTertiary = MonoWhite,
+    tertiaryContainer = MonoLightElevated,
+    onTertiaryContainer = MonoBlack,
+    background = MonoLightBg,
+    onBackground = MonoBlack,
+    surface = MonoLightSurface,
+    onSurface = MonoBlack,
+    surfaceVariant = MonoLightElevated,
+    onSurfaceVariant = MonoLightMuted,
+    surfaceDim = MonoLightHighest,
+    surfaceBright = MonoLightSurface,
+    surfaceContainerLowest = MonoLightSurface,
+    surfaceContainerLow = Color(0xFFF7F7F7),
+    surfaceContainer = MonoLightBg,
+    surfaceContainerHigh = MonoLightElevated,
+    surfaceContainerHighest = MonoLightHighest,
+    outline = Color(0xFFBDBDBD),
+    outlineVariant = MonoLightHairline,
+    error = Color(0xFF262626),
+    onError = MonoWhite,
+    errorContainer = Color(0xFFE8E8E8),
+    onErrorContainer = MonoBlack
 )
 
 val PulseShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(999.dp)
 )
 
@@ -138,34 +160,24 @@ fun AppTheme(
     accentTheme: UniversAccentTheme = UniversAccentTheme.CORAL,
     dynamicColor: Boolean = false,
     fontScaleMultiplier: Float = 1.0f,
+    oledBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val effectiveOled = darkTheme && oledBlack
     val context = LocalContext.current
-    val baseScheme = if (darkTheme) buildDarkColorScheme(accentTheme) else buildLightColorScheme(accentTheme)
-
-    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val dynamic = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dynamic.copy(
-            background = baseScheme.background,
-            onBackground = baseScheme.onBackground,
-            surface = baseScheme.surface,
-            onSurface = baseScheme.onSurface,
-            surfaceVariant = baseScheme.surfaceVariant,
-            onSurfaceVariant = baseScheme.onSurfaceVariant,
-            surfaceDim = baseScheme.surfaceDim,
-            surfaceBright = baseScheme.surfaceBright,
-            surfaceContainerLowest = baseScheme.surfaceContainerLowest,
-            surfaceContainerLow = baseScheme.surfaceContainerLow,
-            surfaceContainer = baseScheme.surfaceContainer,
-            surfaceContainerHigh = baseScheme.surfaceContainerHigh,
-            surfaceContainerHighest = baseScheme.surfaceContainerHighest,
-            outlineVariant = baseScheme.outlineVariant
-        )
+    val baseScheme = if (darkTheme) {
+        buildDarkColorScheme(accentTheme, oledBlack = effectiveOled)
     } else {
-        baseScheme
+        buildLightColorScheme(accentTheme)
     }
 
-    val iosSurfaces = if (darkTheme) DarkIosSurfaces else LightIosSurfaces
+    val colorScheme = baseScheme
+
+    val iosSurfaces = when {
+        effectiveOled -> OledIosSurfaces
+        darkTheme -> DarkIosSurfaces
+        else -> LightIosSurfaces
+    }
     val currentDensity = LocalDensity.current
     val scaledDensity = Density(
         density = currentDensity.density,
@@ -177,6 +189,9 @@ fun AppTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
+                window.decorView.setBackgroundColor(
+                    if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                )
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !darkTheme
                 controller.isAppearanceLightNavigationBars = !darkTheme
@@ -186,11 +201,16 @@ fun AppTheme(
 
     CompositionLocalProvider(
         LocalIsTelegramDark provides darkTheme,
+        LocalIsOledDark provides effectiveOled,
         LocalUniversAccent provides accentTheme,
         LocalIosSurfaces provides iosSurfaces,
         LocalDensity provides scaledDensity
     ) {
-        GlassTheme(darkTheme = darkTheme, accentTheme = accentTheme) {
+        GlassTheme(
+            darkTheme = darkTheme,
+            accentTheme = accentTheme,
+            oledBlack = effectiveOled
+        ) {
             MaterialTheme(
                 colorScheme = colorScheme,
                 typography = Typography,
@@ -207,6 +227,7 @@ fun PulseChatTheme(
     accentTheme: UniversAccentTheme = UniversAccentTheme.CORAL,
     dynamicColor: Boolean = false,
     fontScaleMultiplier: Float = 1.0f,
+    oledBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
     AppTheme(
@@ -214,6 +235,7 @@ fun PulseChatTheme(
         accentTheme = accentTheme,
         dynamicColor = dynamicColor,
         fontScaleMultiplier = fontScaleMultiplier,
+        oledBlack = oledBlack,
         content = content
     )
 }

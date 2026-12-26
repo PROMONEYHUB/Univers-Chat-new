@@ -41,7 +41,6 @@ import com.example.ui.theme.AvatarToneSlate
 import com.example.ui.theme.AvatarToneSteelBlue
 import com.example.ui.theme.AvatarToneTeal
 import com.example.ui.theme.LocalGlassTokens
-import com.example.ui.theme.OnlinePresenceGreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
@@ -204,7 +203,7 @@ fun UserAvatar(
                     .offset(x = 1.dp, y = 1.dp)
                     .size(dotSize)
                     .clip(CircleShape)
-                    .background(OnlinePresenceGreen)
+                    .background(tokens.textPrimary)
                     .border(2.dp, tokens.canvasBase, CircleShape)
             )
         }

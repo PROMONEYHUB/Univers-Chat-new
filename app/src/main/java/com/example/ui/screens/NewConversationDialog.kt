@@ -395,15 +395,17 @@ fun NewConversationDialog(
                                             } else {
                                                 "${selectedPeople.size + 1} members (including you)"
                                             },
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         if (!groupPhotoUrl.isNullOrBlank()) {
                                             Text(
                                                 text = "Remove photo",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.error,
-                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .clickable { groupPhotoUrl = null }
@@ -428,14 +430,17 @@ fun NewConversationDialog(
                                             val memberName = member.displayName.orEmpty().ifBlank { "Member" }
                                             Surface(
                                                 shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                color = MaterialTheme.colorScheme.onBackground,
                                                 modifier = Modifier
                                                     .clip(CircleShape)
-                                                    .clickable { selectedIds.remove(memberId) }
+                                                    .clickable {
+                                                        haptics.selectionTick()
+                                                        selectedIds.remove(memberId)
+                                                    }
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.padding(start = 5.dp, end = 9.dp, top = 4.dp, bottom = 4.dp)
+                                                    modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
                                                 ) {
                                                     UserAvatar(
                                                         name = memberName,
@@ -446,14 +451,14 @@ fun NewConversationDialog(
                                                     Text(
                                                         text = memberName.substringBefore(" "),
                                                         style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = MaterialTheme.colorScheme.onSurface
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.background
                                                     )
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     Icon(
                                                         imageVector = Icons.Rounded.Close,
                                                         contentDescription = "Remove $memberName",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        tint = MaterialTheme.colorScheme.background.copy(alpha = 0.78f),
                                                         modifier = Modifier.size(14.dp)
                                                     )
                                                 }
@@ -806,10 +811,31 @@ fun NewConversationDialog(
                                     val isSelected = personId in selectedIds
                                     val savedPhoneName: String? = null
 
-                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(
+                                                    if (isGroupMode && isSelected) {
+                                                        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surface
+                                                    }
+                                                )
+                                                .border(
+                                                    width = if (isGroupMode && isSelected) 1.2.dp else 0.7.dp,
+                                                    color = if (isGroupMode && isSelected) {
+                                                        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.outlineVariant
+                                                    },
+                                                    shape = RoundedCornerShape(16.dp)
+                                                )
                                                 .clickable {
                                                     if (isGroupMode) {
                                                         haptics.selectionTick()
@@ -820,13 +846,13 @@ fun NewConversationDialog(
                                                         onStartDirect(person)
                                                     }
                                                 }
-                                                .padding(horizontal = 18.dp, vertical = 11.dp),
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             UserAvatar(
                                                 name = personName,
                                                 photoUrl = person.photoUrl,
-                                                size = 44.dp,
+                                                size = 42.dp,
                                                 showPresence = true,
                                                 isOnline = person.isOnline == true,
                                                 showStoryRing = false
@@ -836,7 +862,7 @@ fun NewConversationDialog(
                                                 Text(
                                                     text = savedPhoneName ?: personName,
                                                     style = MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = FontWeight.Medium,
+                                                    fontWeight = if (isGroupMode && isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -867,11 +893,6 @@ fun NewConversationDialog(
                                                 )
                                             }
                                         }
-                                        HorizontalDivider(
-                                            thickness = 0.55.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant,
-                                            modifier = Modifier.padding(start = 74.dp, end = 18.dp)
-                                        )
                                     }
                                 }
                             }

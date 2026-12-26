@@ -35,38 +35,38 @@ enum class ChatWallpaperPreset(
     DEFAULT(
         id = "default",
         label = "Default",
-        darkColors = listOf(0xFF0E0E0F, 0xFF111113, 0xFF0E0E0F),
-        lightColors = listOf(0xFFFAF8F5, 0xFFF4EFE8)
+        darkColors = listOf(0xFF0A0A0A, 0xFF121212, 0xFF0A0A0A),
+        lightColors = listOf(0xFFF7F7F7, 0xFFF0F0F0)
     ),
     MIDNIGHT_AURORA(
         id = "midnight_aurora",
-        label = "Terracotta",
-        darkColors = listOf(0xFF171110, 0xFF241714, 0xFF120F0E),
-        lightColors = listOf(0xFFFDF3EE, 0xFFF7E7DE, 0xFFFAF5F0)
+        label = "Carbon",
+        darkColors = listOf(0xFF0D0D0D, 0xFF1A1A1A, 0xFF080808),
+        lightColors = listOf(0xFFEBEBEB, 0xFFDFDFDF, 0xFFE6E6E6)
     ),
     DEEP_OCEAN(
         id = "deep_ocean",
-        label = "Ocean",
-        darkColors = listOf(0xFF071A26, 0xFF0D3347, 0xFF081F2D),
-        lightColors = listOf(0xFFD9F1FA, 0xFFE8F6FC, 0xFFCDE9F6)
+        label = "Obsidian",
+        darkColors = listOf(0xFF000000, 0xFF0F0F0F, 0xFF050505),
+        lightColors = listOf(0xFFE2E2E2, 0xFFD6D6D6, 0xFFDCDCDC)
     ),
     FOREST_MIST(
         id = "forest_mist",
-        label = "Forest",
-        darkColors = listOf(0xFF0C1B17, 0xFF142E25, 0xFF0E211A),
-        lightColors = listOf(0xFFE3F3EA, 0xFFEEF7F1, 0xFFD9EDE2)
+        label = "Mist",
+        darkColors = listOf(0xFF161616, 0xFF242424, 0xFF121212),
+        lightColors = listOf(0xFFFAFAFA, 0xFFEDEDED, 0xFFF4F4F4)
     ),
     WARM_DUSK(
         id = "warm_dusk",
-        label = "Dusk",
-        darkColors = listOf(0xFF211321, 0xFF2E1A2A, 0xFF1C1424),
-        lightColors = listOf(0xFFFFEFE6, 0xFFFCE8F1, 0xFFF6EBFF)
+        label = "Smoke",
+        darkColors = listOf(0xFF1C1C1C, 0xFF2B2B2B, 0xFF141414),
+        lightColors = listOf(0xFFF2F2F2, 0xFFE4E4E4, 0xFFEDEDED)
     ),
     GRAPHITE(
         id = "graphite",
         label = "Graphite",
-        darkColors = listOf(0xFF0B0C0F, 0xFF16181D, 0xFF0F1115),
-        lightColors = listOf(0xFFECEEF2, 0xFFF5F6F8, 0xFFE4E7EC)
+        darkColors = listOf(0xFF0E0E0E, 0xFF1E1E1E, 0xFF101010),
+        lightColors = listOf(0xFFE8E8E8, 0xFFF2F2F2, 0xFFDFDFDF)
     );
 
     companion object {
@@ -160,18 +160,24 @@ fun CustomChatWallpaperBackground(
             val preset = remember(wallpaperValue) {
                 ChatWallpaperPreset.fromWallpaperValue(wallpaperValue) ?: ChatWallpaperPreset.DEFAULT
             }
-            val colors = remember(preset, tokens.isDark) {
-                (if (tokens.isDark) preset.darkColors else preset.lightColors).map { Color(it) }
+            val colors = remember(preset, tokens.isDark, tokens.isOled) {
+                when {
+                    tokens.isOled -> listOf(Color(0xFF000000), Color(0xFF000000))
+                    tokens.isDark -> preset.darkColors.map { Color(it) }
+                    else -> preset.lightColors.map { Color(it) }
+                }
             }
             Box(
                 modifier = modifier
                     .fillMaxSize()
                     .background(Brush.verticalGradient(colors))
             ) {
-                TelegramDoodlePattern(
-                    color = if (tokens.isDark) Color.White.copy(alpha = 0.055f) else Color(0xFF1F3B63).copy(alpha = 0.065f),
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (!tokens.isOled) {
+                    TelegramDoodlePattern(
+                        color = if (tokens.isDark) Color.White.copy(alpha = 0.055f) else Color.Black.copy(alpha = 0.055f),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
         wallpaperValue.startsWith(ChatWallpaperPreset.FILE_PREFIX) -> {

@@ -9,7 +9,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -88,6 +90,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.EditProfileDraft
@@ -95,7 +98,6 @@ import com.example.data.model.PrivateUser
 import com.example.data.model.UserAvatarDoc
 import com.example.data.model.UserProfile
 import com.example.data.model.UsernameCheckUiState
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UniversPreferencesState
@@ -107,6 +109,7 @@ import com.example.ui.profile.ProfileQrScannerScreen
 import com.example.ui.profile.ProfileQrScreen
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
+import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.privacy.GravityVector
 import com.example.privacy.TiltApplyTo
 import com.example.privacy.TiltSensitivity
@@ -156,7 +159,7 @@ fun ProfileScreen(
     onToggleNightMode: () -> Unit = {},
     themeMode: String = if (isNightMode) "dark" else "light",
     onSelectThemeMode: (String) -> Unit = { mode ->
-        val wantDark = mode == "dark"
+        val wantDark = mode == "dark" || mode == "oled"
         if (wantDark != isNightMode) onToggleNightMode()
     },
     selectedAccentKey: String = "CORAL",
@@ -502,7 +505,8 @@ private fun SettingsMainContent(
         listOf(
             SegmentedOption("system", "System", "settings_theme_system"),
             SegmentedOption("light", "Light", "settings_theme_light"),
-            SegmentedOption("dark", "Dark", "settings_theme_dark")
+            SegmentedOption("dark", "Dark", "settings_theme_dark"),
+            SegmentedOption("oled", "OLED", "settings_theme_oled")
         )
     }
     val fontSizeOptions = remember {
@@ -552,26 +556,51 @@ private fun SettingsMainContent(
                     }
                     Text(
                         text = stringResource(R.string.my_profile_title),
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = androidx.compose.ui.unit.TextUnit(38f, androidx.compose.ui.unit.TextUnitType.Sp),
-                            lineHeight = androidx.compose.ui.unit.TextUnit(42f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 32.sp,
+                            lineHeight = 36.sp,
+                            letterSpacing = (-0.8).sp
                         ),
                         color = tokens.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(
-                        onClick = {
-                            haptics.lightTap()
-                            onOpenMyQr()
-                        },
-                        modifier = Modifier.testTag("settings_qr_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.QrCode2,
-                            contentDescription = "My QR code",
-                            tint = tokens.accentCyan
-                        )
+                    val topBarIconWell = if (tokens.isOled) {
+                        Color(0xFF161616)
+                    } else if (tokens.isDark) {
+                        Color(0xFF262626)
+                    } else {
+                        Color(0xFFF2F2F2)
                     }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.lightTap()
+                                onOpenMyQr()
+                            }
+                            .testTag("settings_qr_button")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(topBarIconWell)
+                                .border(1.dp, tokens.borderArchitectural, CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.QrCode2,
+                                contentDescription = "My QR code",
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                     TextButton(
                         onClick = {
                             haptics.lightTap()
@@ -583,54 +612,70 @@ private fun SettingsMainContent(
                     ) {
                         Text(
                             text = "Edit",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.accentCyan
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = tokens.textPrimary
                         )
                     }
                 }
                 HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = tokens.borderMid
+                    thickness = 1.dp,
+                    color = tokens.borderArchitectural
                 )
             }
         }
     ) { innerPadding ->
+        val cardSurface = if (tokens.isOled) {
+            Color(0xFF0A0A0A)
+        } else if (tokens.isDark) {
+            tokens.surfaceElevated
+        } else {
+            Color(0xFFFFFFFF)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(top = 18.dp, bottom = 114.dp)
+                .padding(top = 16.dp, bottom = 114.dp)
         ) {
-            // Editorial Profile Hero Header
+            // Architectural Monochrome Profile Hero Card
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(cardSurface)
+                    .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(20.dp))
                     .clickable {
                         haptics.lightTap()
                         onOpenEditProfile()
                     }
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
                     .testTag("settings_profile_card"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 UserAvatar(
                     name = displayName.ifBlank { userProfile?.displayName ?: "You" },
                     photoUrl = mainAvatarUri,
-                    size = 72.dp,
+                    size = 64.dp,
                     showPresence = false,
                     isOnline = isOnline,
                     showGlassRing = false
                 )
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = displayName.ifBlank { "Member" },
                         style = MaterialTheme.typography.headlineSmall.copy(
-                            fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp),
-                            lineHeight = androidx.compose.ui.unit.TextUnit(32f, androidx.compose.ui.unit.TextUnitType.Sp)
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp,
+                            lineHeight = 26.sp,
+                            letterSpacing = (-0.4).sp
                         ),
                         color = tokens.textPrimary,
                         maxLines = 1,
@@ -640,13 +685,13 @@ private fun SettingsMainContent(
                         Text(
                             text = "@$handle",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.accentCyan,
+                            color = tokens.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (!summaryStatus.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = summaryStatus,
                             style = MaterialTheme.typography.bodySmall,
@@ -655,7 +700,7 @@ private fun SettingsMainContent(
                             overflow = TextOverflow.Ellipsis
                         )
                     } else if (summaryBio.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = summaryBio,
                             style = MaterialTheme.typography.bodySmall,
@@ -672,19 +717,11 @@ private fun SettingsMainContent(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = tokens.borderMid,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-            // Skip old card below by matching until Appearance & Feel
-
 
             // Appearance & Feel
             SettingsSectionLabel("Appearance & Feel")
 
-            Column(modifier = Modifier.fillMaxWidth()) {
+            SettingsCardGroup {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
@@ -712,6 +749,14 @@ private fun SettingsMainContent(
                             selectedValue = themeMode,
                             onSelect = onSelectThemeMode
                         )
+                        if (themeMode == "oled") {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Pure #000000 pitch-black backgrounds with crisp high-contrast white text.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary
+                            )
+                        }
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = "Accent color",
@@ -797,12 +842,10 @@ private fun SettingsMainContent(
                 }
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
-
             // Chats
             SettingsSectionLabel("Chats")
 
-            Column(modifier = Modifier.fillMaxWidth()) {
+            SettingsCardGroup {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (onOpenSavedMessages != null) {
                         SettingsNavigationRow(
@@ -852,12 +895,10 @@ private fun SettingsMainContent(
                 }
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
-
             // Notifications
             SettingsSectionLabel("Notifications")
 
-            Column(modifier = Modifier.fillMaxWidth()) {
+            SettingsCardGroup {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (onOpenNotifications != null) {
                         SettingsNavigationRow(
@@ -917,12 +958,10 @@ private fun SettingsMainContent(
                 }
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
-
             // Privacy & Contacts
             SettingsSectionLabel("Privacy & Contacts")
 
-            Column(modifier = Modifier.fillMaxWidth()) {
+            SettingsCardGroup {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingsSwitchRow(
                         icon = Icons.Outlined.DoneAll,
@@ -1105,35 +1144,59 @@ private fun SettingsMainContent(
             if (showAppLockTimeoutDialog) {
                 AlertDialog(
                     onDismissRequest = { showAppLockTimeoutDialog = false },
-                    title = { Text("Auto-lock timer", fontWeight = FontWeight.Bold) },
+                    containerColor = cardSurface,
+                    titleContentColor = tokens.textPrimary,
+                    textContentColor = tokens.textSecondary,
+                    shape = RoundedCornerShape(22.dp),
+                    title = {
+                        Text(
+                            "Auto-lock timer",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    },
                     text = {
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             AppLockTimeout.entries.forEach { option ->
                                 val selected = option == appLockTimeout
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (selected) tokens.accentBlue.copy(alpha = 0.12f)
+                                            else Color.Transparent
+                                        )
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (selected) tokens.accentBlue else tokens.borderArchitectural,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
                                         .clickable {
                                             haptics.selectionTick()
                                             onSelectAppLockTimeout(option)
                                             showAppLockTimeoutDialog = false
                                         }
-                                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = option.label,
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) tokens.accentBlue else tokens.textPrimary,
+                                        color = tokens.textPrimary,
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (selected) {
                                         Text(
                                             text = "Active",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = tokens.accentBlue,
+                                            color = tokens.textPrimary,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
@@ -1142,8 +1205,11 @@ private fun SettingsMainContent(
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { showAppLockTimeoutDialog = false }) {
-                            Text("Close")
+                        TextButton(
+                            onClick = { showAppLockTimeoutDialog = false },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text("Close", color = tokens.textPrimary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 )
@@ -1155,26 +1221,24 @@ private fun SettingsMainContent(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        tint = tokens.accentCyan,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Phone numbers are anonymized with SHA-256 hashes on-device. Bubble Chat never shares your phone number or lists your profile to strangers.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary
-                    )
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = tokens.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Phone numbers are anonymized with SHA-256 hashes on-device. Bubble Chat never shares your phone number or lists your profile to strangers.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
             }
-
-            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
 
             // Storage
             SettingsSectionLabel("Storage")
 
-            Column(modifier = Modifier.fillMaxWidth()) {
+            SettingsCardGroup {
                 val formattedCache = when {
                     isClearingCache -> "Clearing…"
                     cacheBytes == null -> "Calculating…"
@@ -1201,12 +1265,10 @@ private fun SettingsMainContent(
                 )
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid, modifier = Modifier.padding(horizontal = 20.dp))
-
             // Account
             SettingsSectionLabel("Account")
 
-            Column(modifier = Modifier.fillMaxWidth()) {
+            SettingsCardGroup {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingsNavigationRow(
                         icon = Icons.Outlined.AlternateEmail,
@@ -1247,30 +1309,47 @@ private fun SettingsMainContent(
 
                     SettingsRowDivider()
 
+                    val logoutWell = if (tokens.isOled) {
+                        Color(0xFF161616)
+                    } else if (tokens.isDark) {
+                        Color(0xFF262626)
+                    } else {
+                        Color(0xFFF2F2F2)
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
+                            .defaultMinSize(minHeight = 58.dp)
                             .clickable {
                                 haptics.impactMedium()
                                 onSignOut()
                             }
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                             .testTag("sign_out_button"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = null,
-                            tint = tokens.errorRed,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(logoutWell)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = null,
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
                         Text(
                             text = "Log out",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = tokens.errorRed
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = tokens.textPrimary
                         )
                     }
                 }
@@ -1292,9 +1371,28 @@ private fun SettingsMainContent(
 
     if (showClearCacheDialog) {
         val sizeLabel = AppCacheHelper.formatBytes(cacheBytes ?: 0L)
+        val dialogSurface = if (tokens.isOled) {
+            Color(0xFF0A0A0A)
+        } else if (tokens.isDark) {
+            tokens.surfaceElevated
+        } else {
+            Color(0xFFFFFFFF)
+        }
         AlertDialog(
             onDismissRequest = { showClearCacheDialog = false },
-            title = { Text("Clear local cache?") },
+            containerColor = dialogSurface,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            shape = RoundedCornerShape(22.dp),
+            title = {
+                Text(
+                    "Clear local cache?",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            },
             text = {
                 Text("This will free $sizeLabel of cached photos and temporary voice files. Your chats and media stay safely stored.")
             },
@@ -1311,14 +1409,19 @@ private fun SettingsMainContent(
                             Toast.makeText(context, "Cleared $sizeLabel", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.testTag("confirm_clear_cache_button")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("confirm_clear_cache_button")
                 ) {
-                    Text("Clear", fontWeight = FontWeight.SemiBold, color = tokens.errorRed)
+                    Text("Clear", fontWeight = FontWeight.Bold, color = tokens.textPrimary)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearCacheDialog = false }) {
-                    Text("Cancel")
+                TextButton(
+                    onClick = { showClearCacheDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("Cancel", color = tokens.textSecondary)
                 }
             }
         )

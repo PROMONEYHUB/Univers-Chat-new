@@ -50,7 +50,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.IosSearchField
 import com.example.ui.components.Motion
 import com.example.ui.components.UniversPeopleSkeletonLoading
@@ -181,25 +180,42 @@ fun PeopleScreen(
                     }
                     Text(
                         text = "Contacts",
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = androidx.compose.ui.unit.TextUnit(38f, androidx.compose.ui.unit.TextUnitType.Sp),
-                            lineHeight = androidx.compose.ui.unit.TextUnit(42f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(44f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            lineHeight = androidx.compose.ui.unit.TextUnit(46f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            letterSpacing = androidx.compose.ui.unit.TextUnit(-0.8f, androidx.compose.ui.unit.TextUnitType.Sp)
                         ),
                         color = tokens.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     if (contactCount > 0) {
-                        Text(
-                            text = "$contactCount",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = tokens.textSecondary,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
+                        val badgeBg = when {
+                            tokens.isOled -> Color(0xFF0A0A0A)
+                            tokens.isDark -> tokens.surfaceElevated
+                            else -> Color(0xFFFFFFFF)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .clip(CircleShape)
+                                .background(badgeBg)
+                                .border(1.dp, tokens.borderArchitectural, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "$contactCount",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = tokens.borderMid
+                    thickness = 1.dp,
+                    color = tokens.borderArchitectural
                 )
             }
         }
@@ -442,7 +458,7 @@ private fun SyncContactsInlineRow(
             Icon(
                 imageVector = Icons.Outlined.Contacts,
                 contentDescription = null,
-                tint = tokens.accentCyan,
+                tint = tokens.accentBlue,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(14.dp))
@@ -461,7 +477,7 @@ private fun SyncContactsInlineRow(
             }
             if (isSyncing) {
                 CircularProgressIndicator(
-                    color = tokens.accentCyan,
+                    color = tokens.accentBlue,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(18.dp)
                 )
@@ -470,7 +486,7 @@ private fun SyncContactsInlineRow(
                     Text(
                         text = "Sync",
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.accentCyan
+                        color = tokens.accentBlue
                     )
                 }
             }
@@ -495,14 +511,16 @@ private fun PrivateContactsEmptyState(
         Icon(
             imageVector = Icons.Outlined.Contacts,
             contentDescription = null,
-            tint = tokens.accentCyan,
+            tint = tokens.textPrimary,
             modifier = Modifier.size(34.dp)
         )
         Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = if (hasContactsPermission) "No contacts yet" else "Find your contacts",
             style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp)
+                fontFamily = com.example.ui.theme.PlusJakartaSansFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = androidx.compose.ui.unit.TextUnit(24f, androidx.compose.ui.unit.TextUnitType.Sp)
             ),
             color = tokens.textPrimary,
             textAlign = TextAlign.Center
@@ -580,29 +598,40 @@ private fun ContactListRow(
         }
     }
 
-    val secondaryCircleBg = if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
-    val messageAccent = tokens.accentCyan
-    val messageCircleBg = messageAccent.copy(alpha = if (tokens.isDark) 0.14f else 0.10f)
+    val cardSurface = when {
+        tokens.isOled -> Color(0xFF0A0A0A)
+        tokens.isDark -> tokens.surfaceElevated
+        else -> Color(0xFFFFFFFF)
+    }
+    val secondaryCircleBg = when {
+        tokens.isOled -> Color(0xFF161616)
+        tokens.isDark -> Color(0xFF262626)
+        else -> Color(0xFFF2F2F2)
+    }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .clickable {
-                haptics.lightTap()
-                onRowClick()
-            }
-            .testTag("contact_profile_$profileUserId")
+            .padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                .clip(RoundedCornerShape(18.dp))
+                .background(cardSurface)
+                .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                .clickable {
+                    haptics.lightTap()
+                    onRowClick()
+                }
+                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
+                .testTag("contact_profile_$profileUserId"),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(
                 name = profileDisplayName,
                 photoUrl = profile.photoUrl,
-                size = 48.dp,
+                size = 46.dp,
                 showPresence = true,
                 isOnline = isOnline,
                 showStoryRing = false,
@@ -614,7 +643,7 @@ private fun ContactListRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = profileDisplayName,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = tokens.textPrimary,
                     maxLines = 1,
@@ -624,7 +653,8 @@ private fun ContactListRow(
                 Text(
                     text = subtitleLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isOnline) messageAccent else tokens.textSecondary,
+                    color = if (isOnline) tokens.textPrimary else tokens.textSecondary,
+                    fontWeight = if (isOnline) FontWeight.Medium else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -644,14 +674,14 @@ private fun ContactListRow(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .background(secondaryCircleBg)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Call,
                             contentDescription = "Voice call $profileDisplayName",
-                            tint = tokens.textSecondary,
+                            tint = tokens.textPrimary,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -667,14 +697,14 @@ private fun ContactListRow(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .background(secondaryCircleBg)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Videocam,
                             contentDescription = "Video call $profileDisplayName",
-                            tint = tokens.textSecondary,
+                            tint = tokens.textPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -692,23 +722,18 @@ private fun ContactListRow(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(messageCircleBg)
+                            .background(tokens.accentBlue)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.Chat,
                             contentDescription = "Message $profileDisplayName",
-                            tint = messageAccent,
-                            modifier = Modifier.size(18.dp)
+                            tint = tokens.onAccent,
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
             }
         }
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = tokens.borderMid,
-            modifier = Modifier.padding(start = 80.dp, end = 20.dp)
-        )
     }
 }
 
@@ -735,7 +760,7 @@ private fun AddByPhoneCard(
                 Icon(
                     imageVector = Icons.Rounded.PersonAdd,
                     contentDescription = null,
-                    tint = tokens.accentCyan,
+                    tint = tokens.accentBlue,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -765,11 +790,11 @@ private fun AddByPhoneCard(
                     ),
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = tokens.accentCyan,
-                        unfocusedBorderColor = tokens.borderMid.copy(alpha = 0.5f),
+                        focusedBorderColor = tokens.accentBlue,
+                        unfocusedBorderColor = tokens.borderArchitectural,
                         focusedTextColor = tokens.textPrimary,
                         unfocusedTextColor = tokens.textPrimary,
-                        cursorColor = tokens.accentCyan
+                        cursorColor = tokens.accentBlue
                     ),
                     modifier = Modifier
                         .weight(1f)

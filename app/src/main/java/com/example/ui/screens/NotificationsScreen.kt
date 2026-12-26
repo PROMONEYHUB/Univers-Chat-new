@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,15 +31,13 @@ import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,8 +49,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,20 +65,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.CallSession
 import com.example.data.model.CallTarget
 import com.example.data.model.Conversation
 import com.example.data.model.UserProfile
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.Motion
-import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
-import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.LocalGlassTokens
-import com.example.ui.theme.TelegramGreen
+import com.example.ui.theme.PlusJakartaSansFontFamily
 
 private enum class NotificationFeedFilter(val label: String) {
     ALL("All"),
@@ -121,6 +113,21 @@ fun NotificationsScreen(
 ) {
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
+
+    val cardSurface = if (tokens.isOled) {
+        Color(0xFF0A0A0A)
+    } else if (tokens.isDark) {
+        tokens.surfaceElevated
+    } else {
+        Color(0xFFFFFFFF)
+    }
+    val iconWellColor = if (tokens.isOled) {
+        Color(0xFF161616)
+    } else if (tokens.isDark) {
+        Color(0xFF262626)
+    } else {
+        Color(0xFFF2F2F2)
+    }
 
     var selectedFilterName by rememberSaveable { mutableStateOf(NotificationFeedFilter.ALL.name) }
     val selectedFilter = remember(selectedFilterName) { NotificationFeedFilter.valueOf(selectedFilterName) }
@@ -161,6 +168,15 @@ fun NotificationsScreen(
 
     val totalUnreadMessages = remember(unreadConversations, currentUserId) {
         unreadConversations.sumOf { it.unreadCountFor(currentUserId) }
+    }
+
+    val missedCallCount = remember(recentCalls, currentUserId) {
+        recentCalls.count { call ->
+            call.calleeId == currentUserId &&
+                (call.status == CallSession.STATUS_MISSED ||
+                    call.status == CallSession.STATUS_DECLINED ||
+                    call.status == CallSession.STATUS_RINGING)
+        }
     }
 
     val needsAttentionBanner = !hasPhoneNotificationPermission || !notificationsEnabled
@@ -205,7 +221,11 @@ fun NotificationsScreen(
                         Text(
                             text = "Notifications",
                             style = MaterialTheme.typography.headlineSmall.copy(
-                                fontSize = androidx.compose.ui.unit.TextUnit(30f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 26.sp,
+                                lineHeight = 30.sp,
+                                letterSpacing = (-0.5).sp
                             ),
                             color = tokens.textPrimary,
                             maxLines = 1,
@@ -219,57 +239,77 @@ fun NotificationsScreen(
                                     .padding(horizontal = 8.dp, vertical = 2.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                    Text(
-                                        text = if (totalUnreadMessages > 99L) "99+" else totalUnreadMessages.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.onAccent
-                                    )
-                                }
-                            }
-                        }
-                        if (onOpenHealthCheck != null) {
-                            IconButton(
-                                onClick = {
-                                    haptics.lightTap()
-                                    onOpenHealthCheck()
-                                },
-                                modifier = Modifier.testTag("action_notification_health_check")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.NotificationsActive,
-                                    contentDescription = "Notification Health Check",
-                                    tint = tokens.accentCyan
-                                )
-                            }
-                        }
-                        if (unreadConversations.isNotEmpty()) {
-                            TextButton(
-                                onClick = {
-                                    haptics.success()
-                                    onMarkAllRead()
-                                },
-                                modifier = Modifier.testTag("notifications_mark_all_read")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DoneAll,
-                                    contentDescription = null,
-                                    tint = tokens.accentCyan,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Mark all read",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = tokens.accentCyan,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = if (totalUnreadMessages > 99L) "99+" else totalUnreadMessages.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.onAccent
                                 )
                             }
                         }
                     }
-                    HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
+                    if (onOpenHealthCheck != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    haptics.lightTap()
+                                    onOpenHealthCheck()
+                                }
+                                .testTag("action_notification_health_check")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(iconWellColor)
+                                    .border(1.dp, tokens.borderArchitectural, CircleShape)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsActive,
+                                    contentDescription = "Notification Health Check",
+                                    tint = tokens.textPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (unreadConversations.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                haptics.success()
+                                onMarkAllRead()
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("notifications_mark_all_read")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DoneAll,
+                                contentDescription = null,
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Read all",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = tokens.textPrimary
+                            )
+                        }
+                    }
                 }
+                HorizontalDivider(thickness = 1.dp, color = tokens.borderArchitectural)
             }
+        }
     ) { innerPadding ->
         val listState = rememberLazyListState()
         LazyColumn(
@@ -279,74 +319,83 @@ fun NotificationsScreen(
                 .padding(innerPadding)
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Only show a clean notice when system permission or alerts are actually disabled
             if (needsAttentionBanner) {
                 item(key = "notification_permission_notice", contentType = "notice_card") {
-                    GlassSurface(
-                        shape = RoundedCornerShape(24.dp),
-                        tintColor = tokens.errorRed,
-                        tintAlpha = if (tokens.isDark) 0.14f else 0.16f,
-                        highlighted = true,
-                        highlightColor = tokens.errorRed,
-                        shadowElevation = 10.dp,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(cardSurface)
+                            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(iconWellColor)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.NotificationsOff,
                                 contentDescription = null,
-                                tint = tokens.errorRed,
-                                modifier = Modifier.size(22.dp)
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (!hasPhoneNotificationPermission) "Notifications are off" else "Alerts are paused",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.textPrimary
-                                )
-                                Text(
-                                    text = if (!hasPhoneNotificationPermission) {
-                                        "Allow permission to receive messages and calls."
-                                    } else {
-                                        "Turn alerts back on to get notified."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.textSecondary
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            GlassSurface(
-                                shape = RoundedCornerShape(16.dp),
-                                tintColor = tokens.accentBlue,
-                                tintAlpha = if (tokens.isDark) 0.56f else 0.88f,
-                                highlighted = true,
-                                highlightColor = tokens.accentCyan,
-                                enableBlur = false,
-                                pressScale = 0.95f,
-                                onClick = {
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (!hasPhoneNotificationPermission) "Notifications are off" else "Alerts are paused",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = if (!hasPhoneNotificationPermission) {
+                                    "Allow permission to receive messages and calls."
+                                } else {
+                                    "Turn alerts back on to get notified."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
                                     haptics.lightTap()
                                     if (!hasPhoneNotificationPermission) {
                                         onRequestNotificationPermission()
                                     } else {
                                         onToggleNotificationsEnabled(true)
                                     }
-                                },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                modifier = Modifier.testTag("notif_enable_cta_button")
+                                }
+                                .testTag("notif_enable_cta_button")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.accentBlue)
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
                             ) {
                                 Text(
-                                    "Enable",
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White
+                                    text = "Enable",
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = PlusJakartaSansFontFamily
+                                    ),
+                                    color = tokens.onAccent
                                 )
                             }
                         }
@@ -354,7 +403,7 @@ fun NotificationsScreen(
                 }
             }
 
-            // Activity Filter Pills
+            // Monochrome Activity Filter Pills with 48.dp min touch targets
             item(key = "notification_filter_bar", contentType = "filter_bar") {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -372,50 +421,46 @@ fun NotificationsScreen(
                             NotificationFeedFilter.CALLS -> recentCalls.size
                             NotificationFeedFilter.MUTED -> mutedConversations.size
                         }
-                        val contentColor = when {
-                            selected && tokens.isDark -> Color.White
-                            selected -> tokens.accentBlue
-                            else -> tokens.textSecondary
-                        }
-                        GlassSurface(
-                            shape = CircleShape,
-                            tintColor = if (selected) tokens.accentBlue else null,
-                            tintAlpha = if (selected) {
-                                if (tokens.isDark) 0.34f else 0.24f
-                            } else {
-                                if (tokens.isDark) 0.09f else 0.44f
-                            },
-                            highlighted = selected,
-                            highlightColor = if (selected) tokens.accentCyan else null,
-                            borderWidth = if (selected) 1.25.dp else 1.dp,
-                            shadowElevation = if (selected) 6.dp else 2.dp,
-                            enableBlur = false,
-                            pressScale = 0.95f,
-                            onClick = {
-                                haptics.selectionTick()
-                                selectedFilterName = filter.name
-                            },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                        val pillBg = if (selected) tokens.accentBlue else cardSurface
+                        val pillBorder = if (selected) tokens.accentBlue else tokens.borderArchitectural
+                        val contentColor = if (selected) tokens.onAccent else tokens.textSecondary
+
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 36.dp)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    haptics.selectionTick()
+                                    selectedFilterName = filter.name
+                                }
                                 .testTag("notif_filter_${filter.name.lowercase()}")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(pillBg)
+                                    .border(1.dp, pillBorder, RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Text(
                                     text = filter.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
                                     color = contentColor
                                 )
                                 if (count > 0) {
                                     Text(
                                         text = count.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = contentColor.copy(alpha = 0.80f)
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = contentColor.copy(alpha = if (selected) 0.86f else 0.72f)
                                     )
                                 }
                             }
@@ -428,7 +473,10 @@ fun NotificationsScreen(
             if (selectedFilter == NotificationFeedFilter.ALL || selectedFilter == NotificationFeedFilter.MESSAGES) {
                 if (unreadConversations.isNotEmpty()) {
                     item(key = "section_unread_header", contentType = "section_header") {
-                        NotificationSectionHeader(title = "Unread")
+                        NotificationSectionHeader(
+                            title = "Unread",
+                            countText = unreadConversations.size.toString()
+                        )
                     }
                     items(
                         items = unreadConversations,
@@ -444,7 +492,11 @@ fun NotificationsScreen(
                         } else {
                             conv.displayTitleFor(currentUserId)
                         }
-                        val avatarUrl = if (conv.type == Conversation.TYPE_GROUP) conv.resolvedGroupPhotoUrl() else otherProfile?.photoUrl
+                        val avatarUrl = if (conv.type == Conversation.TYPE_GROUP) {
+                            conv.resolvedGroupPhotoUrl()
+                        } else {
+                            otherProfile?.photoUrl
+                        }
                         val unreadCount = conv.unreadCountFor(currentUserId)
                         val preview = if (showMessagePreviews) {
                             conv.lastMessageText.orEmpty().ifBlank { "New message" }
@@ -464,6 +516,7 @@ fun NotificationsScreen(
                             isGroup = conv.type == Conversation.TYPE_GROUP,
                             isOnline = otherProfile?.isCurrentlyOnline() == true,
                             trailingBadgeText = if (unreadCount > 99L) "99+" else unreadCount.toString(),
+                            cardSurface = cardSurface,
                             onClick = {
                                 haptics.lightTap()
                                 onOpenConversation(convId)
@@ -479,11 +532,14 @@ fun NotificationsScreen(
                 }
             }
 
-            // Recent Calls Feed
+            // Missed & Recent Calls Feed
             if (selectedFilter == NotificationFeedFilter.ALL || selectedFilter == NotificationFeedFilter.CALLS) {
                 if (recentCalls.isNotEmpty()) {
                     item(key = "section_calls_header", contentType = "section_header") {
-                        NotificationSectionHeader(title = "Recent calls")
+                        NotificationSectionHeader(
+                            title = if (missedCallCount > 0) "Missed & recent calls" else "Recent calls",
+                            countText = recentCalls.size.toString()
+                        )
                     }
                     items(
                         items = recentCalls,
@@ -495,7 +551,10 @@ fun NotificationsScreen(
                         val peerPhoto = call.peerPhotoUrlFor(currentUserId)
                         val isIncoming = call.calleeId == currentUserId
                         val isVideo = call.isVideoCall == true
-                        val isMissed = isIncoming && (call.status == CallSession.STATUS_MISSED || call.status == CallSession.STATUS_DECLINED || call.status == CallSession.STATUS_RINGING)
+                        val isMissed = isIncoming &&
+                            (call.status == CallSession.STATUS_MISSED ||
+                                call.status == CallSession.STATUS_DECLINED ||
+                                call.status == CallSession.STATUS_RINGING)
                         val callStatusText = when {
                             isMissed -> if (isVideo) "Missed video call" else "Missed voice call"
                             isIncoming -> if (isVideo) "Incoming video call" else "Incoming voice call"
@@ -512,6 +571,8 @@ fun NotificationsScreen(
                             timeText = timeText,
                             isMissed = isMissed,
                             isVideo = isVideo,
+                            cardSurface = cardSurface,
+                            iconWellColor = iconWellColor,
                             onCallBack = {
                                 haptics.lightTap()
                                 onCallBack(
@@ -538,7 +599,10 @@ fun NotificationsScreen(
             if (selectedFilter == NotificationFeedFilter.MUTED) {
                 if (mutedConversations.isNotEmpty()) {
                     item(key = "section_muted_header", contentType = "section_header") {
-                        NotificationSectionHeader(title = "Muted")
+                        NotificationSectionHeader(
+                            title = "Muted",
+                            countText = mutedConversations.size.toString()
+                        )
                     }
                     items(
                         items = mutedConversations,
@@ -548,10 +612,7 @@ fun NotificationsScreen(
                         val otherId = conv.otherParticipantId(currentUserId)
                         val otherProfile = otherId?.let { peopleMap[it] }
                         val title = conv.displayTitleFor(currentUserId)
-                        GlassSurface(
-                            shape = RoundedCornerShape(24.dp),
-                            shadowElevation = 6.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        Row(
                             modifier = Modifier
                                 .animateItem(
                                     fadeInSpec = Motion.fastTween(),
@@ -559,49 +620,56 @@ fun NotificationsScreen(
                                     placementSpec = Motion.defaultSpring()
                                 )
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(cardSurface)
+                                .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                UserAvatar(
-                                    name = title,
-                                    photoUrl = if (conv.type == Conversation.TYPE_GROUP) conv.resolvedGroupPhotoUrl() else otherProfile?.photoUrl,
-                                    size = 42.dp,
-                                    isGroup = conv.type == Conversation.TYPE_GROUP,
-                                    showGlassRing = true
+                            UserAvatar(
+                                name = title,
+                                photoUrl = if (conv.type == Conversation.TYPE_GROUP) conv.resolvedGroupPhotoUrl() else otherProfile?.photoUrl,
+                                size = 44.dp,
+                                isGroup = conv.type == Conversation.TYPE_GROUP,
+                                showGlassRing = false
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = tokens.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Muted",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = tokens.textSecondary
-                                    )
-                                }
-                                TextButton(
-                                    onClick = {
-                                        haptics.selectionTick()
-                                        onToggleMuteConversation(conv)
-                                    }
-                                ) {
-                                    Text("Unmute", fontWeight = FontWeight.SemiBold, color = tokens.accentCyan)
-                                }
+                                Text(
+                                    text = "Muted",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    haptics.selectionTick()
+                                    onToggleMuteConversation(conv)
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(
+                                    text = "Unmute",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.textPrimary
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Clean Empty State
+            // Clean Monochrome Empty State
             val isFeedEmpty = when (selectedFilter) {
                 NotificationFeedFilter.ALL -> unreadConversations.isEmpty() && recentCalls.isEmpty()
                 NotificationFeedFilter.MESSAGES -> unreadConversations.isEmpty()
@@ -610,15 +678,21 @@ fun NotificationsScreen(
             }
             if (isFeedEmpty) {
                 item(key = "notif_empty_state", contentType = "empty_state") {
-                    GlassSurface(
-                        shape = RoundedCornerShape(26.dp),
-                        shadowElevation = 8.dp,
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(cardSurface)
+                            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 24.dp, vertical = 28.dp)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth()
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(iconWellColor)
                         ) {
                             Icon(
                                 imageVector = if (selectedFilter == NotificationFeedFilter.MUTED) {
@@ -627,122 +701,149 @@ fun NotificationsScreen(
                                     Icons.Outlined.Notifications
                                 },
                                 contentDescription = null,
-                                tint = tokens.textSecondary,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = when (selectedFilter) {
-                                    NotificationFeedFilter.MUTED -> "No muted chats"
-                                    NotificationFeedFilter.CALLS -> "No recent calls"
-                                    else -> "No unread notifications"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.textPrimary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = when (selectedFilter) {
-                                    NotificationFeedFilter.MUTED -> "Long-press a chat to mute notifications."
-                                    NotificationFeedFilter.CALLS -> "Recent voice and video calls will appear here."
-                                    else -> "New messages and missed calls appear here."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary,
-                                textAlign = TextAlign.Center
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = when (selectedFilter) {
+                                NotificationFeedFilter.MUTED -> "No muted chats"
+                                NotificationFeedFilter.CALLS -> "No recent calls"
+                                else -> "All caught up"
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = tokens.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = when (selectedFilter) {
+                                NotificationFeedFilter.MUTED -> "Long-press a chat to mute notifications."
+                                NotificationFeedFilter.CALLS -> "Recent voice and video calls will appear here."
+                                else -> "New messages and missed calls appear here."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
 
-            // Preferences
+            // Preferences Card
             item(key = "notif_preferences_header", contentType = "section_header") {
                 Spacer(modifier = Modifier.height(6.dp))
                 NotificationSectionHeader(title = "Preferences")
             }
 
             item(key = "notif_preferences_card", contentType = "preferences_card") {
-                GlassSurface(
-                    shape = RoundedCornerShape(26.dp),
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        NotificationPrefToggleRow(
-                            icon = Icons.Outlined.Notifications,
-                            title = "Push alerts",
-                            subtitle = "Notify for new messages and calls",
-                            checked = notificationsEnabled,
-                            onCheckedChange = { enabled ->
-                                if (enabled && !hasPhoneNotificationPermission) {
-                                    onRequestNotificationPermission()
-                                }
-                                onToggleNotificationsEnabled(enabled)
-                            },
-                            testTag = "notif_master_switch"
-                        )
-                        HorizontalDivider(
-                            thickness = 0.6.dp,
-                            color = tokens.borderMid.copy(alpha = 0.35f),
-                            modifier = Modifier.padding(start = 54.dp, end = 16.dp)
-                        )
-                        NotificationPrefToggleRow(
-                            icon = Icons.Outlined.MarkChatUnread,
-                            title = "In-app banners",
-                            subtitle = "Show banner at the top while using the app",
-                            checked = inAppBannersEnabled,
-                            onCheckedChange = onToggleInAppBanners,
-                            testTag = "notif_banners_switch"
-                        )
-                        HorizontalDivider(
-                            thickness = 0.6.dp,
-                            color = tokens.borderMid.copy(alpha = 0.35f),
-                            modifier = Modifier.padding(start = 54.dp, end = 16.dp)
-                        )
-                        NotificationPrefToggleRow(
-                            icon = Icons.Outlined.Visibility,
-                            title = "Message previews",
-                            subtitle = "Show message text inside notifications",
-                            checked = showMessagePreviews,
-                            onCheckedChange = onToggleShowMessagePreviews,
-                            testTag = "notif_previews_switch"
-                        )
-                        HorizontalDivider(
-                            thickness = 0.6.dp,
-                            color = tokens.borderMid.copy(alpha = 0.35f),
-                            modifier = Modifier.padding(start = 54.dp, end = 16.dp)
-                        )
-                        NotificationPrefToggleRow(
-                            icon = Icons.Outlined.Vibration,
-                            title = "Vibration",
-                            subtitle = "Vibrate on alerts and actions",
-                            checked = vibrateEnabled,
-                            onCheckedChange = onToggleVibrate,
-                            testTag = "notif_vibrate_switch"
-                        )
-                    }
+                    NotificationPrefToggleRow(
+                        icon = Icons.Outlined.Notifications,
+                        title = "Push alerts",
+                        subtitle = "Notify for new messages and calls",
+                        checked = notificationsEnabled,
+                        iconWellColor = iconWellColor,
+                        onCheckedChange = { enabled ->
+                            if (enabled && !hasPhoneNotificationPermission) {
+                                onRequestNotificationPermission()
+                            }
+                            onToggleNotificationsEnabled(enabled)
+                        },
+                        testTag = "notif_master_switch"
+                    )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = tokens.borderArchitectural,
+                        modifier = Modifier.padding(start = 62.dp, end = 14.dp)
+                    )
+                    NotificationPrefToggleRow(
+                        icon = Icons.Outlined.MarkChatUnread,
+                        title = "In-app banners",
+                        subtitle = "Show banner at the top while using the app",
+                        checked = inAppBannersEnabled,
+                        iconWellColor = iconWellColor,
+                        onCheckedChange = onToggleInAppBanners,
+                        testTag = "notif_banners_switch"
+                    )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = tokens.borderArchitectural,
+                        modifier = Modifier.padding(start = 62.dp, end = 14.dp)
+                    )
+                    NotificationPrefToggleRow(
+                        icon = Icons.Outlined.Visibility,
+                        title = "Message previews",
+                        subtitle = "Show message text inside notifications",
+                        checked = showMessagePreviews,
+                        iconWellColor = iconWellColor,
+                        onCheckedChange = onToggleShowMessagePreviews,
+                        testTag = "notif_previews_switch"
+                    )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = tokens.borderArchitectural,
+                        modifier = Modifier.padding(start = 62.dp, end = 14.dp)
+                    )
+                    NotificationPrefToggleRow(
+                        icon = Icons.Outlined.Vibration,
+                        title = "Vibration",
+                        subtitle = "Vibrate on alerts and actions",
+                        checked = vibrateEnabled,
+                        iconWellColor = iconWellColor,
+                        onCheckedChange = onToggleVibrate,
+                        testTag = "notif_vibrate_switch"
+                    )
                 }
             }
 
             item(key = "notif_bottom_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
             }
         }
     }
 }
 
 @Composable
-private fun NotificationSectionHeader(title: String) {
+private fun NotificationSectionHeader(
+    title: String,
+    countText: String? = null
+) {
     val tokens = LocalGlassTokens.current
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = tokens.textSecondary,
-        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 2.dp)
+    ) {
+        Text(
+            text = title.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = PlusJakartaSansFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
+            ),
+            color = tokens.textSecondary
+        )
+        if (!countText.isNullOrBlank()) {
+            Text(
+                text = countText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textSecondary.copy(alpha = 0.72f)
+            )
+        }
+    }
 }
 
 @Composable
@@ -755,82 +856,86 @@ private fun NotificationActivityCard(
     isGroup: Boolean,
     isOnline: Boolean,
     trailingBadgeText: String,
+    cardSurface: Color,
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
-    GlassSurface(
-        shape = RoundedCornerShape(24.dp),
-        pressScale = 0.97f,
-        onClick = onClick,
-        shadowElevation = 6.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .testTag(testTag)
+            .defaultMinSize(minHeight = 68.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(cardSurface)
+            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            UserAvatar(
-                name = avatarName,
-                photoUrl = avatarUrl,
-                size = 46.dp,
-                isGroup = isGroup,
-                showPresence = !isGroup,
-                isOnline = isOnline,
-                showGlassRing = true
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = timeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.textSecondary
-                    )
-                }
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
-                    .clip(CircleShape)
-                    .background(tokens.accentBlue)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center
+        UserAvatar(
+            name = avatarName,
+            photoUrl = avatarUrl,
+            size = 46.dp,
+            isGroup = isGroup,
+            showPresence = !isGroup,
+            isOnline = isOnline,
+            showGlassRing = false
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = trailingBadgeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = tokens.textSecondary
                 )
             }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
+                .clip(CircleShape)
+                .background(tokens.accentBlue)
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = trailingBadgeText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.Bold,
+                color = tokens.onAccent
+            )
         }
     }
 }
@@ -843,65 +948,110 @@ private fun CallNotificationCard(
     timeText: String,
     isMissed: Boolean,
     isVideo: Boolean,
+    cardSurface: Color,
+    iconWellColor: Color,
     onCallBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalGlassTokens.current
-    GlassSurface(
-        shape = RoundedCornerShape(24.dp),
-        shadowElevation = 6.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        modifier = modifier.fillMaxWidth()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 68.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(cardSurface)
+            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            UserAvatar(
-                name = peerName,
-                photoUrl = peerPhoto,
-                size = 44.dp,
-                showGlassRing = true
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+        UserAvatar(
+            name = peerName,
+            photoUrl = peerPhoto,
+            size = 44.dp,
+            showGlassRing = false
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
                     text = peerName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isMissed) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = tokens.accentBlue
+                    ) {
+                        Text(
+                            text = "MISSED",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                letterSpacing = 0.5.sp
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.onAccent,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = if (isMissed) {
+                        Icons.AutoMirrored.Rounded.CallMissed
+                    } else {
+                        Icons.AutoMirrored.Rounded.CallReceived
+                    },
+                    contentDescription = null,
+                    tint = if (isMissed) tokens.textPrimary else tokens.textSecondary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "$statusText · $timeText",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (isMissed) tokens.textPrimary else tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isMissed) Icons.AutoMirrored.Rounded.CallMissed else Icons.AutoMirrored.Rounded.CallReceived,
-                        contentDescription = null,
-                        tint = if (isMissed) tokens.errorRed else TelegramGreen,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "$statusText · $timeText",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isMissed) tokens.errorRed else tokens.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
-            IconButton(
-                onClick = onCallBack,
-                modifier = Modifier.size(48.dp)
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onCallBack)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(iconWellColor)
+                    .border(1.dp, tokens.borderArchitectural, CircleShape)
             ) {
                 Icon(
                     imageVector = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.Call,
                     contentDescription = "Call back $peerName",
-                    tint = tokens.accentCyan,
-                    modifier = Modifier.size(21.dp)
+                    tint = tokens.textPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -914,6 +1064,7 @@ private fun NotificationPrefToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    iconWellColor: Color,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String
 ) {
@@ -927,22 +1078,32 @@ private fun NotificationPrefToggleRow(
                 haptics.selectionTick()
                 onCheckedChange(!checked)
             }
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tokens.textSecondary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconWellColor)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontWeight = FontWeight.Medium
+                ),
                 color = tokens.textPrimary
             )
             Text(
@@ -959,8 +1120,12 @@ private fun NotificationPrefToggleRow(
                 onCheckedChange(it)
             },
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = tokens.accentBlue
+                checkedThumbColor = tokens.onAccent,
+                checkedTrackColor = tokens.accentBlue,
+                checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = tokens.textSecondary,
+                uncheckedTrackColor = if (tokens.isOled) Color(0xFF000000) else tokens.surfaceElevated,
+                uncheckedBorderColor = tokens.borderArchitectural
             )
         )
     }

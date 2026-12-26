@@ -2,6 +2,8 @@ package com.example.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
@@ -43,12 +45,15 @@ data class VoicePlaybackState(
 
 class VoiceNoteRecorder(context: Context) {
     private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var focusRequest: AudioFocusRequest? = null
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
     private var startedAtMs: Long = 0L
 
     fun start(): Result<Unit> = runCatching {
         stopInternal(deleteFile = true)
+        requestRecordingFocus()
         val file = File(appContext.cacheDir, "voice_${System.currentTimeMillis()}.m4a")
         val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(appContext)
@@ -56,18 +61,25 @@ class VoiceNoteRecorder(context: Context) {
             @Suppress("DEPRECATION")
             MediaRecorder()
         }
-        mr.apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioChannels(1)
-            setAudioSamplingRate(16_000)
-            setAudioEncodingBitRate(12_000)
-            setMaxDuration(MAX_DURATION_MS)
-            setMaxFileSize(MAX_FILE_SIZE_BYTES)
-            setOutputFile(file.absolutePath)
-            prepare()
-            start()
+        try {
+            mr.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioChannels(1)
+                setAudioSamplingRate(16_000)
+                setAudioEncodingBitRate(12_000)
+                setMaxDuration(MAX_DURATION_MS)
+                setMaxFileSize(MAX_FILE_SIZE_BYTES)
+                setOutputFile(file.absolutePath)
+                prepare()
+                start()
+            }
+        } catch (err: Exception) {
+            runCatching { mr.release() }
+            runCatching { file.delete() }
+            abandonRecordingFocus()
+            throw err
         }
         recorder = mr
         outputFile = file
@@ -100,6 +112,7 @@ class VoiceNoteRecorder(context: Context) {
         } finally {
             runCatching { recorder?.release() }
             recorder = null
+            abandonRecordingFocus()
         }
         outputFile = null
         require(file.exists() && file.length() >= 256L) {
@@ -117,10 +130,48 @@ class VoiceNoteRecorder(context: Context) {
         runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null
+        abandonRecordingFocus()
         if (deleteFile) {
             outputFile?.delete()
         }
         outputFile = null
+    }
+
+    private fun requestRecordingFocus() {
+        val manager = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setWillPauseWhenDucked(true)
+                .build()
+            focusRequest = req
+            runCatching { manager.requestAudioFocus(req) }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching {
+                manager.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+                )
+            }
+        }
+    }
+
+    private fun abandonRecordingFocus() {
+        val manager = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { req -> runCatching { manager.abandonAudioFocusRequest(req) } }
+            focusRequest = null
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { manager.abandonAudioFocus(null) }
+        }
     }
 
     companion object {
@@ -151,15 +202,31 @@ class VoiceNoteRecorder(context: Context) {
 
 class VoiceNotePlayer(context: Context) {
     private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaPlayer: MediaPlayer? = null
     private var tempFile: File? = null
     private var progressJob: Job? = null
     private var prepareJob: Job? = null
+    private var focusRequest: AudioFocusRequest? = null
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> pause()
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                runCatching { mediaPlayer?.setVolume(0.25f, 0.25f) }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                runCatching { mediaPlayer?.setVolume(1f, 1f) }
+            }
+        }
+    }
 
     private val _state = MutableStateFlow(VoicePlaybackState())
     val state: StateFlow<VoicePlaybackState> = _state.asStateFlow()
 
+    var onNaturalCompletion: ((String) -> Unit)? = null
     private var currentSpeed: Float = 1.0f
 
     fun setSpeed(speed: Float) {
@@ -176,6 +243,20 @@ class VoiceNotePlayer(context: Context) {
         val next = nextVoicePlaybackSpeed(currentSpeed)
         setSpeed(next)
         return next
+    }
+
+    fun pause() {
+        val player = mediaPlayer ?: return
+        val current = _state.value
+        if (!current.isPlaying) return
+        runCatching {
+            if (player.isPlaying) {
+                player.pause()
+            }
+        }
+        progressJob?.cancel()
+        abandonPlaybackFocus()
+        _state.value = current.copy(isPlaying = false)
     }
 
     fun seekTo(messageId: String, fraction: Float) {
@@ -216,12 +297,12 @@ class VoiceNotePlayer(context: Context) {
                 stop()
                 return
             }
-            if (player.isPlaying) {
-                player.pause()
-                progressJob?.cancel()
-                _state.value = current.copy(isPlaying = false)
+            if (runCatching { player.isPlaying }.getOrDefault(false)) {
+                pause()
             } else {
-                player.start()
+                requestPlaybackFocus()
+                runCatching { player.setVolume(1f, 1f) }
+                runCatching { player.start() }
                 applySpeedToPlayer(player, currentSpeed)
                 _state.value = current.copy(isPlaying = true, playbackSpeed = currentSpeed)
                 startProgressLoop(messageId, player)
@@ -241,7 +322,92 @@ class VoiceNotePlayer(context: Context) {
         }
     }
 
+    /**
+     * Toggles playback of a local recorded audio file (used for pre-send voice note review).
+     */
+    fun toggleLocalFilePlayback(previewId: String, file: File) {
+        val current = _state.value
+        val player = mediaPlayer
+        if (current.activeMessageId == previewId && player != null) {
+            if (current.isBuffering) {
+                stop()
+                return
+            }
+            if (runCatching { player.isPlaying }.getOrDefault(false)) {
+                pause()
+            } else {
+                requestPlaybackFocus()
+                runCatching { player.setVolume(1f, 1f) }
+                runCatching { player.start() }
+                applySpeedToPlayer(player, currentSpeed)
+                _state.value = current.copy(isPlaying = true, playbackSpeed = currentSpeed)
+                startProgressLoop(previewId, player)
+            }
+            return
+        }
+
+        stop()
+        if (!file.exists()) {
+            stop(errorMessage = "Preview file unavailable")
+            return
+        }
+        requestPlaybackFocus()
+        _state.value = VoicePlaybackState(
+            activeMessageId = previewId,
+            isPlaying = false,
+            isBuffering = true,
+            progress = 0f,
+            positionSec = 0,
+            playbackSpeed = currentSpeed
+        )
+        prepareJob?.cancel()
+        prepareJob = scope.launch {
+            runCatching {
+                val mp = withContext(Dispatchers.IO) {
+                    MediaPlayer().apply {
+                        setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        setDataSource(file.absolutePath)
+                        prepare()
+                    }
+                }
+                if (!isActive || _state.value.activeMessageId != previewId) {
+                    runCatching { mp.release() }
+                    return@launch
+                }
+                mp.setOnCompletionListener { stop() }
+                mp.setOnErrorListener { _, _, _ ->
+                    stop(errorMessage = "Unable to play preview")
+                    true
+                }
+                mp.start()
+                applySpeedToPlayer(mp, currentSpeed)
+                mediaPlayer = mp
+                val totalSec = (mp.duration / 1000).coerceAtLeast(1)
+                _state.value = VoicePlaybackState(
+                    activeMessageId = previewId,
+                    isPlaying = true,
+                    isBuffering = false,
+                    progress = 0f,
+                    positionSec = 0,
+                    durationSec = totalSec,
+                    playbackSpeed = currentSpeed
+                )
+                startProgressLoop(previewId, mp)
+            }.onFailure {
+                if (isActive) {
+                    stop(errorMessage = "Unable to play preview")
+                }
+            }
+        }
+    }
+
     private fun playRemoteUrl(messageId: String, url: String) {
+        requestPlaybackFocus()
         runCatching {
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
@@ -272,6 +438,7 @@ class VoiceNotePlayer(context: Context) {
                 }
                 setOnCompletionListener {
                     stop()
+                    onNaturalCompletion?.invoke(messageId)
                 }
                 setOnErrorListener { _, _, _ ->
                     stop(errorMessage = "Unable to play audio message")
@@ -285,7 +452,8 @@ class VoiceNotePlayer(context: Context) {
                 isPlaying = false,
                 isBuffering = true,
                 progress = 0f,
-                positionSec = 0
+                positionSec = 0,
+                playbackSpeed = currentSpeed
             )
         }.onFailure {
             stop(errorMessage = "Unable to play audio message")
@@ -293,19 +461,22 @@ class VoiceNotePlayer(context: Context) {
     }
 
     private fun playLegacyBase64(messageId: String, audioBase64: String) {
+        requestPlaybackFocus()
         _state.value = VoicePlaybackState(
             activeMessageId = messageId,
             isPlaying = false,
             isBuffering = true,
             progress = 0f,
-            positionSec = 0
+            positionSec = 0,
+            playbackSpeed = currentSpeed
         )
         prepareJob?.cancel()
         prepareJob = scope.launch {
             runCatching {
+                val safeId = messageId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(16).ifBlank { "voice" }
                 val file = withContext(Dispatchers.IO) {
                     val bytes = Base64.decode(audioBase64, Base64.DEFAULT)
-                    val outFile = File(appContext.cacheDir, "play_${messageId.take(12)}.m4a")
+                    val outFile = File(appContext.cacheDir, "play_${safeId}_${System.currentTimeMillis()}.m4a")
                     FileOutputStream(outFile).use { it.write(bytes) }
                     outFile
                 }
@@ -331,7 +502,10 @@ class VoiceNotePlayer(context: Context) {
                     runCatching { mp.release() }
                     return@launch
                 }
-                mp.setOnCompletionListener { stop() }
+                mp.setOnCompletionListener {
+                    stop()
+                    onNaturalCompletion?.invoke(messageId)
+                }
                 mp.setOnErrorListener { _, _, _ ->
                     stop(errorMessage = "Unable to play audio message")
                     true
@@ -375,8 +549,44 @@ class VoiceNotePlayer(context: Context) {
                     playbackSpeed = currentSpeed
                 )
                 if (!playing) break
-                delay(180L)
+                delay(80L)
             }
+        }
+    }
+
+    private fun requestPlaybackFocus() {
+        val manager = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener(focusChangeListener)
+                .build()
+                .also { focusRequest = it }
+            runCatching { manager.requestAudioFocus(req) }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching {
+                manager.requestAudioFocus(
+                    focusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                )
+            }
+        }
+    }
+
+    private fun abandonPlaybackFocus() {
+        val manager = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { req -> runCatching { manager.abandonAudioFocusRequest(req) } }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { manager.abandonAudioFocus(focusChangeListener) }
         }
     }
 
@@ -389,6 +599,7 @@ class VoiceNotePlayer(context: Context) {
         mediaPlayer = null
         val fileToDelete = tempFile
         tempFile = null
+        abandonPlaybackFocus()
         _state.value = VoicePlaybackState(playbackSpeed = currentSpeed, errorMessage = errorMessage)
         scope.launch(Dispatchers.IO) {
             runCatching { oldPlayer?.stop() }
@@ -399,6 +610,7 @@ class VoiceNotePlayer(context: Context) {
 
     fun release() {
         stop()
+        focusRequest = null
     }
 }
 

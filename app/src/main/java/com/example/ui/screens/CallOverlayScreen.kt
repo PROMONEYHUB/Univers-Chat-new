@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -92,6 +93,7 @@ import com.example.data.model.CallSession
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.viewmodel.ActiveCallUiState
 import com.example.ui.viewmodel.CallConnectionPhase
 import kotlinx.coroutines.flow.StateFlow
@@ -282,7 +284,7 @@ internal fun PipVideoCallOverlay(
         if (callState.phase == CallConnectionPhase.RECONNECTING) {
             Surface(
                 shape = CircleShape,
-                color = Color(0xCC161A24),
+                color = Color(0xE6000000),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 8.dp)
@@ -385,9 +387,9 @@ internal fun ActiveCallFullScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    lerp(dominantColor, Color(0xFF1C1B1A), 0.65f),
-                                    Color(0xFF141415),
-                                    Color(0xFF0E0E0F)
+                                    lerp(dominantColor, Color(0xFF1A1A1A), 0.65f),
+                                    Color(0xFF141414),
+                                    Color(0xFF000000)
                                 )
                             )
                         ),
@@ -496,7 +498,7 @@ internal fun ActiveCallFullScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(Color(0xFF212123), Color(0xFF141415))
+                                        colors = listOf(Color(0xFF0A0A0A), Color(0xFF000000))
                                     )
                                 ),
                             contentAlignment = Alignment.Center
@@ -552,28 +554,44 @@ internal fun ActiveCallFullScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = peerName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color(0xFFFFFFFF),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Lock,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.68f),
+                            tint = Color(0xB3FFFFFF),
                             modifier = Modifier.size(12.dp)
                         )
                         CallPhaseOrDurationText(
                             phase = callState.phase,
                             durationSeconds = effectiveDuration,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.76f)
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = Color(0xCCFFFFFF)
                         )
+                        if (callState.isMuted) {
+                            CallMiniStateBadge(
+                                icon = Icons.Rounded.MicOff,
+                                label = "Muted"
+                            )
+                        }
+                        if (callState.isSpeakerOn) {
+                            CallMiniStateBadge(
+                                icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                                label = "Speaker"
+                            )
+                        }
                     }
                 }
 
@@ -622,17 +640,13 @@ internal fun ActiveCallFullScreen(
                 .fillMaxWidth()
         ) {
             Surface(
-                shape = RoundedCornerShape(30.dp),
-                color = Color(0xD6121620),
+                shape = RoundedCornerShape(28.dp),
+                color = Color(0xF00A0A0A),
+                border = BorderStroke(1.dp, Color(0xFF2E2E2E)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 18.dp)
-                    .border(
-                        width = 0.8.dp,
-                        color = Color.White.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(30.dp)
-                    )
             ) {
                 Row(
                     modifier = Modifier
@@ -742,10 +756,13 @@ private fun CallCenterAvatarAndStatus(
 
         Text(
             text = name,
-            style = MaterialTheme.typography.headlineMedium,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontFamily = PlusJakartaSansFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 28.sp,
+                letterSpacing = (-0.5).sp
+            ),
+            color = Color(0xFFFFFFFF),
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -764,8 +781,42 @@ private fun CallCenterAvatarAndStatus(
             CallPhaseOrDurationText(
                 phase = currentPhase,
                 durationSeconds = durationSeconds,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.78f)
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = Color(0xCCFFFFFF)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CallMiniStateBadge(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xFF1A1A1A),
+        border = BorderStroke(1.dp, Color(0xFF3A3A3A))
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color(0xFFFFFFFF),
+                modifier = Modifier.size(10.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFFFFFFF),
+                maxLines = 1
             )
         }
     }
@@ -864,7 +915,7 @@ fun IncomingCallScreenContent(
         ) {
             Surface(
                 shape = CircleShape,
-                color = Color(0x8A121620),
+                color = Color(0xB3000000),
                 modifier = Modifier.border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
             ) {
                 Row(
@@ -898,10 +949,13 @@ fun IncomingCallScreenContent(
 
                 Text(
                     text = callerName,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        letterSpacing = (-0.5).sp
+                    ),
+                    color = Color(0xFFFFFFFF),
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -1021,7 +1075,7 @@ private fun IncomingRoundActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = Color.White,
+                tint = if (containerColor == CallButtonAcceptGreen) Color.Black else Color.White,
                 modifier = Modifier.size(30.dp)
             )
         }
@@ -1055,7 +1109,7 @@ internal fun MinimizedCallIslandBar(
 
     Surface(
         shape = CircleShape,
-        color = Color(0xEB131823),
+        color = Color(0xF5000000),
         modifier = Modifier
             .fillMaxWidth()
             .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
@@ -1109,7 +1163,9 @@ internal fun MinimizedCallIslandBar(
                     }
                     Text(
                         text = "$prefix · Tap to return",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = statusTint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

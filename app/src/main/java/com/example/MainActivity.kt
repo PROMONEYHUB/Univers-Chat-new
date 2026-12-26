@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -149,9 +150,7 @@ import com.example.ui.auth.WhatsAppOtpClient
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.signOut
 import com.example.ui.components.ContactsPermissionPromptDialog
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.IosInAppNotificationBanner
-import com.example.ui.components.LiquidGlassScreenHost
 import com.example.ui.components.LocalHapticsEnabled
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.Motion
@@ -243,11 +242,13 @@ class MainActivity : ComponentActivity() {
                 themePrefs.loadFromDisk()
             }
             val resolvedDark = themePrefs.nightModeOverride ?: isSystemInDarkTheme()
+            val resolvedOled = resolvedDark && themePrefs.oledDarkEnabled
 
             AppTheme(
                 darkTheme = resolvedDark,
                 fontScaleMultiplier = themePrefs.fontScaleMultiplier,
-                accentTheme = com.example.ui.theme.UniversAccentTheme.fromKey(themePrefs.accentThemeKey)
+                accentTheme = com.example.ui.theme.UniversAccentTheme.fromKey(themePrefs.accentThemeKey),
+                oledBlack = resolvedOled
             ) {
                 if (BuildConfig.DEBUG) {
                     DebugCrashDialogHost()
@@ -430,7 +431,7 @@ fun FatalCrashRecoveryScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "The application encountered a recoverable startup issue.",
-                color = Color(0xFF8B96A8),
+                color = Color(0xFFA0A0A0),
                 fontSize = 15.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
@@ -441,18 +442,19 @@ fun FatalCrashRecoveryScreen(
                     .fillMaxWidth()
                     .height(52.dp),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF2F7BFF)
+                    containerColor = Color.White,
+                    contentColor = Color.Black
                 ),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
             ) {
-                Text("Restart Application", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Restart Application", color = Color.Black, fontWeight = FontWeight.SemiBold)
             }
             Spacer(modifier = Modifier.height(12.dp))
             TextButton(
                 onClick = onClearDataAndRestart,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Clear Local Cache & Restart", color = Color(0xFFFF5C6C))
+                Text("Clear Local Cache & Restart", color = Color(0xFFD0D0D0))
             }
         }
     }
@@ -1105,7 +1107,11 @@ private fun AuthenticatedShell(
         }
     }
 
-    LiquidGlassScreenHost(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LocalGlassTokens.current.canvasBase)
+    ) {
         if (needsProfileSetup) {
             ProfileSetupScreen(
                 isBusy = isBusy,
@@ -2379,17 +2385,23 @@ private fun EmptyExpandedChatPane() {
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
-            GlassSurface(
+            val pillBg = when {
+                tokens.isOled -> Color(0xFF0A0A0A)
+                tokens.isDark -> tokens.surfaceElevated
+                else -> Color.White
+            }
+            androidx.compose.material3.Surface(
                 shape = CircleShape,
-                blurRadius = 18.dp,
-                shadowElevation = 10.dp,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+                color = pillBg,
+                border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderArchitectural),
+                shadowElevation = if (tokens.isOled) 0.dp else 4.dp
             ) {
                 Text(
                     text = "Select a chat to start messaging",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = tokens.textPrimary
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
                 )
             }
         }
@@ -2415,7 +2427,11 @@ private fun UniversBottomNavigationBar(
         else -> 0
     }
 
-    val barBg = if (tokens.isDark) Color(0xF80D1017) else Color(0xFCFFFFFF)
+    val barBg = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF0A0A0A)
+        else -> Color(0xFFFFFFFF)
+    }
 
     Column(
         modifier = Modifier
@@ -2424,8 +2440,8 @@ private fun UniversBottomNavigationBar(
             .navigationBarsPadding()
     ) {
         HorizontalDivider(
-            thickness = 0.6.dp,
-            color = tokens.borderMid
+            thickness = 1.dp,
+            color = tokens.borderArchitectural
         )
         Row(
             modifier = Modifier
@@ -2486,14 +2502,18 @@ private fun LiquidBottomTabItem(
 ) {
     val tokens = LocalGlassTokens.current
     val interactionSource = remember { MutableInteractionSource() }
-    val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) activeAccent else tokens.textSecondary,
+    val iconColor by animateColorAsState(
+        targetValue = if (selected) tokens.onAccent else tokens.textSecondary,
         animationSpec = Motion.fastTween(),
-        label = "bottom_tab_content_color"
+        label = "bottom_tab_icon_color"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) tokens.textPrimary else tokens.textSecondary,
+        animationSpec = Motion.fastTween(),
+        label = "bottom_tab_label_color"
     )
     val pillBg by animateColorAsState(
-        targetValue = if (selected) tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.18f else 0.12f) else Color.Transparent,
+        targetValue = if (selected) tokens.accentBlue else Color.Transparent,
         animationSpec = Motion.fastTween(),
         label = "bottom_tab_pill_bg"
     )
@@ -2516,31 +2536,35 @@ private fun LiquidBottomTabItem(
             modifier = Modifier
                 .width(56.dp)
                 .height(30.dp)
-                .clip(RoundedCornerShape(15.dp))
+                .clip(CircleShape)
                 .background(pillBg)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = contentColor,
-                modifier = Modifier.size(22.dp)
+                tint = iconColor,
+                modifier = Modifier.size(20.dp)
             )
             if (badgeCount > 0L) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = (-6).dp, y = 2.dp)
+                        .offset(x = (-4).dp, y = 1.dp)
                         .defaultMinSize(minWidth = 17.dp, minHeight = 16.dp)
                         .clip(CircleShape)
                         .background(tokens.accentBlue)
+                        .border(1.5.dp, tokens.canvasBase, CircleShape)
                         .padding(horizontal = 4.dp)
                 ) {
                     Text(
                         text = if (badgeCount > 99L) "99+" else badgeCount.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = tokens.onAccent
                     )
                 }
             }
@@ -2549,8 +2573,8 @@ private fun LiquidBottomTabItem(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = contentColor,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = labelColor,
             maxLines = 1
         )
     }
@@ -2566,19 +2590,24 @@ private fun PulseNavigationRail(
 ) {
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
-    val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
     val railItemColors = NavigationRailItemDefaults.colors(
-        selectedIconColor = activeAccent,
+        selectedIconColor = tokens.onAccent,
         selectedTextColor = tokens.textPrimary,
-        indicatorColor = tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.18f else 0.12f),
+        indicatorColor = tokens.accentBlue,
         unselectedIconColor = tokens.textSecondary,
         unselectedTextColor = tokens.textSecondary
     )
+    val railBg = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF0A0A0A)
+        else -> Color(0xFFFFFFFF)
+    }
 
-    GlassSurface(
+    androidx.compose.material3.Surface(
         shape = RoundedCornerShape(20.dp),
-        blurRadius = 20.dp,
-        shadowElevation = 2.dp,
+        color = railBg,
+        border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderArchitectural),
+        shadowElevation = if (tokens.isOled) 0.dp else 2.dp,
         modifier = Modifier
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -2606,7 +2635,7 @@ private fun PulseNavigationRail(
                             if (totalUnread > 0L) {
                                 Badge(
                                     containerColor = tokens.accentBlue,
-                                    contentColor = Color.White
+                                    contentColor = tokens.onAccent
                                 ) {
                                     Text(if (totalUnread > 99L) "99+" else totalUnread.toString())
                                 }
@@ -2641,7 +2670,7 @@ private fun PulseNavigationRail(
             NavigationRailItem(
                 selected = selectedRoute == Routes.CALLS,
                 onClick = {
-                    if (selectedRoute != Routes.CALLS) haptics.tick()
+                    if (selectedRoute != Routes.CALLS) haptics.selectionTick()
                     onSelectRoute(Routes.CALLS)
                 },
                 colors = railItemColors,

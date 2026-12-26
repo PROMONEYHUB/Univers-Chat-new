@@ -69,9 +69,7 @@ import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.LocalGlassTokens
-import com.example.ui.theme.TelegramDarkBackground
-import com.example.ui.theme.TelegramDarkCardSurface
-import com.example.ui.theme.TelegramDarkElevatedSurface
+import com.example.ui.theme.PlusJakartaSansFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -80,6 +78,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 enum class StickerCategory(val label: String) {
+    RECENT("Recent"),
     ALL("All"),
     REACTIONS("Reactions"),
     VIBES("Vibes"),
@@ -246,26 +245,35 @@ fun StickerGifPickerSheet(
     var gifError by remember { mutableStateOf<String?>(null) }
     var gifRetryTrigger by remember { mutableIntStateOf(0) }
 
-    val sheetBg = if (tokens.isDark) TelegramDarkBackground else Color(0xFFFAF8F5)
-    val tileBg = if (tokens.isDark) TelegramDarkCardSurface else Color.White
-    val elevatedBg = if (tokens.isDark) TelegramDarkElevatedSurface else Color(0xFFF1EDE7)
-    val tileBorder = tokens.borderMid
-    val activeAccent = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue
+    val sheetBg = if (tokens.isOled) Color(0xFF000000)
+    else if (tokens.isDark) Color(0xFF0A0A0A)
+    else Color(0xFFFFFFFF)
+    val tileBg = if (tokens.isOled) Color(0xFF0D0D0D)
+    else if (tokens.isDark) tokens.surfaceElevated
+    else Color(0xFFFFFFFF)
+    val elevatedBg = if (tokens.isOled) Color(0xFF161616)
+    else if (tokens.isDark) Color(0xFF262626)
+    else Color(0xFFF2F2F2)
+    val tileBorder = tokens.borderArchitectural
+    val activeAccent = tokens.accentBlue
 
-    val filteredStickers = remember(searchQuery, selectedCategory) {
+    val recentStickers = remember(recentIds) {
+        val byId = CURATED_STICKERS.associateBy { it.id }
+        recentIds.mapNotNull { byId[it] }
+    }
+    val filteredStickers = remember(searchQuery, selectedCategory, recentStickers) {
         val q = searchQuery.trim().lowercase()
-        CURATED_STICKERS.filter { item ->
-            val catMatch = selectedCategory == StickerCategory.ALL || item.category == selectedCategory
+        val source = if (selectedCategory == StickerCategory.RECENT) recentStickers else CURATED_STICKERS
+        source.filter { item ->
+            val catMatch = selectedCategory == StickerCategory.ALL ||
+                selectedCategory == StickerCategory.RECENT ||
+                item.category == selectedCategory
             val qMatch = q.isEmpty() ||
                 item.label.lowercase().contains(q) ||
                 item.keywords.contains(q) ||
                 item.emoji.contains(q)
             catMatch && qMatch
         }
-    }
-    val recentStickers = remember(recentIds) {
-        val byId = CURATED_STICKERS.associateBy { it.id }
-        recentIds.mapNotNull { byId[it] }
     }
 
     LaunchedEffect(activeTab, searchQuery, giphyApiKey, gifRetryTrigger) {
@@ -330,15 +338,17 @@ fun StickerGifPickerSheet(
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = if (selected) Color.White else tokens.textSecondary,
+                            tint = if (selected) tokens.onAccent else tokens.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) Color.White else tokens.textSecondary
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (selected) tokens.onAccent else tokens.textSecondary
                         )
                     }
                 }
@@ -385,13 +395,13 @@ fun StickerGifPickerSheet(
                 if (searchQuery.isNotEmpty()) {
                     IconButton(
                         onClick = { searchQuery = "" },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Clear search",
                             tint = tokens.textSecondary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -450,24 +460,24 @@ fun StickerGifPickerSheet(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) activeAccent.copy(alpha = 0.20f) else tileBg)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) activeAccent else tileBg)
                                 .border(
-                                    width = 0.75.dp,
-                                    color = if (selected) activeAccent.copy(alpha = 0.55f) else tileBorder,
-                                    shape = RoundedCornerShape(12.dp)
+                                    width = 1.dp,
+                                    color = if (selected) activeAccent else tileBorder,
+                                    shape = RoundedCornerShape(999.dp)
                                 )
                                 .clickable {
                                     haptics.selectionTick()
                                     selectedCategory = category
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 text = category.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) activeAccent else tokens.textSecondary
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) tokens.onAccent else tokens.textSecondary
                             )
                         }
                     }
@@ -481,9 +491,14 @@ fun StickerGifPickerSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No matching stickers",
+                            text = if (selectedCategory == StickerCategory.RECENT && recentStickers.isEmpty()) {
+                                "Stickers you send will appear here"
+                            } else {
+                                "No matching stickers"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textSecondary
+                            color = tokens.textSecondary,
+                            textAlign = TextAlign.Center
                         )
                     }
                 } else {

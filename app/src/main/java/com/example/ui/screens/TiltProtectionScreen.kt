@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -39,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ScreenLockRotation
+import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
@@ -52,12 +52,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.unit.sp
-import com.example.ui.theme.InstrumentSerifFontFamily
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +80,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -93,9 +93,9 @@ import com.example.privacy.TiltHysteresisStateMachine
 import com.example.privacy.TiltSensitivity
 import com.example.privacy.TiltSensorMonitor
 import com.example.privacy.TiltSensorSource
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.PlusJakartaSansFontFamily
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -127,7 +127,7 @@ fun TiltProtectionOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xF70A0D12))
+                    .background(Color(0xF70A0A0A))
                     .clickable(
                         interactionSource = blockInteraction,
                         indication = null,
@@ -146,7 +146,7 @@ fun TiltProtectionOverlay(
                             .size(76.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -159,8 +159,10 @@ fun TiltProtectionOverlay(
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
                         text = stringResource(R.string.tilt_back_to_view),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = Color.White,
                         textAlign = TextAlign.Center
                     )
@@ -191,6 +193,21 @@ internal fun TiltProtectionScreen(
     val haptics = rememberIosHaptics()
     val scrollState = rememberScrollState()
 
+    val cardSurface = if (tokens.isOled) {
+        Color(0xFF0A0A0A)
+    } else if (tokens.isDark) {
+        tokens.surfaceElevated
+    } else {
+        Color(0xFFFFFFFF)
+    }
+    val iconWellColor = if (tokens.isOled) {
+        Color(0xFF161616)
+    } else if (tokens.isDark) {
+        Color(0xFF262626)
+    } else {
+        Color(0xFFF2F2F2)
+    }
+
     val sensorMonitor = remember(context) { TiltSensorMonitor(context) }
     val angleFilter = remember { AngleLowPassFilter() }
     val hysteresis = remember { TiltHysteresisStateMachine() }
@@ -207,8 +224,8 @@ internal fun TiltProtectionScreen(
     var liveAngleDegrees by remember { mutableFloatStateOf(0f) }
     var previewHidden by remember { mutableStateOf(false) }
     var hasLiveSample by remember { mutableStateOf(false) }
+    var showShieldPreview by remember { mutableStateOf(false) }
 
-    // Keep lifecycle state synced so sensors strictly unregister on onPause
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -230,14 +247,12 @@ internal fun TiltProtectionScreen(
         }
     }
 
-    // Reset hysteresis when user changes baseline or sensitivity
     LaunchedEffect(baselineVector, sensitivity) {
         angleFilter.reset()
         hysteresis.reset()
         previewHidden = false
     }
 
-    // Live sensor listener for the Test meter & Calibration (only while resumed on this screen)
     DisposableEffect(
         isResumed,
         sensorMonitor.isAvailable,
@@ -279,7 +294,6 @@ internal fun TiltProtectionScreen(
         }
     }
 
-    // Drive the 2-second calibration progress ring strictly while resumed
     LaunchedEffect(isCalibrating, isResumed) {
         if (!isCalibrating) return@LaunchedEffect
         if (!isResumed) {
@@ -315,134 +329,218 @@ internal fun TiltProtectionScreen(
         }
     }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        modifier = modifier.fillMaxSize()
-    ) { _ ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .verticalScroll(scrollState)
-                .padding(bottom = 112.dp)
-        ) {
-            // Top bar
-            Row(
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = tokens.canvasBase,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            modifier = Modifier.fillMaxSize()
+        ) { _ ->
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .verticalScroll(scrollState)
+                    .padding(bottom = 112.dp)
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("tilt_protection_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.chat_back_desc),
-                        tint = tokens.textPrimary
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(R.string.tilt_protection_title),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = InstrumentSerifFontFamily,
-                        fontSize = 28.sp
-                    ),
-                    fontWeight = FontWeight.Normal,
-                    color = tokens.textPrimary
-                )
-            }
-            HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
-
-            if (!sensorMonitor.isAvailable) {
-                GlassSurface(
-                    shape = RoundedCornerShape(20.dp),
-                    shadowElevation = 2.dp,
-                    contentPadding = PaddingValues(20.dp),
+                // Top bar
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                        .testTag("tilt_unavailable_card")
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth()
+                    IconButton(
+                        onClick = {
+                            haptics.lightTap()
+                            onBack()
+                        },
+                        modifier = Modifier.testTag("tilt_protection_back_button")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(tokens.errorRed.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ScreenLockRotation,
-                                contentDescription = null,
-                                tint = tokens.errorRed,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.chat_back_desc),
+                            tint = tokens.textPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.tilt_protection_title),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 26.sp,
+                            letterSpacing = (-0.5).sp
+                        ),
+                        color = tokens.textPrimary
+                    )
+                }
+                HorizontalDivider(thickness = 1.dp, color = tokens.borderArchitectural)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Live Sensor Status Card
+                val statusLabel = when {
+                    !sensorMonitor.isAvailable -> "UNAVAILABLE"
+                    enabled && baselineVector != null -> "ACTIVE"
+                    enabled -> "NEEDS CALIBRATION"
+                    baselineVector != null -> "READY"
+                    else -> "OFF"
+                }
+                val sourceLabel = when (sensorMonitor.source) {
+                    TiltSensorSource.GRAVITY -> "Gravity sensor"
+                    TiltSensorSource.ACCELEROMETER_FALLBACK -> "Accelerometer (filtered)"
+                    TiltSensorSource.NONE -> "No motion sensor"
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                        .padding(16.dp)
+                        .testTag("tilt_live_status_card")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (enabled && baselineVector != null) tokens.accentBlue else iconWellColor)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Sensors,
+                            contentDescription = null,
+                            tint = if (enabled && baselineVector != null) tokens.onAccent else tokens.textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Sensor unavailable",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            text = sourceLabel,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
                             color = tokens.textPrimary
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = stringResource(R.string.tilt_unavailable_message),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textSecondary,
-                            textAlign = TextAlign.Center
+                            text = if (sensorMonitor.isAvailable) {
+                                if (hasLiveSample && baselineVector != null) {
+                                    "Live angle ${liveAngleDegrees.roundToInt()}° · Limit ${sensitivity.thresholdDegrees.roundToInt()}°"
+                                } else {
+                                    "Threshold ${sensitivity.thresholdDegrees.roundToInt()}° · ${applyTo.label}"
+                                }
+                            } else {
+                                stringResource(R.string.tilt_unavailable_message)
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = tokens.textSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (enabled && baselineVector != null) tokens.accentBlue else iconWellColor,
+                        border = if (enabled && baselineVector != null) null else androidx.compose.foundation.BorderStroke(1.dp, tokens.borderArchitectural)
+                    ) {
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                letterSpacing = 0.5.sp
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = if (enabled && baselineVector != null) tokens.onAccent else tokens.textSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
-                return@Column
-            }
 
-            // Main switch card
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-            ) {
-                SettingsSwitchRow(
-                    icon = Icons.Outlined.ScreenLockRotation,
-                    title = stringResource(R.string.tilt_protection_title),
-                    subtitle = if (enabled && baselineVector == null) {
-                        "Calibrate your reading angle below to activate"
-                    } else if (enabled) {
-                        "Active on ${applyTo.label.lowercase()} • ${sensitivity.label} (${sensitivity.thresholdDegrees.roundToInt()}°)"
-                    } else {
-                        "Off — content stays visible at any angle"
-                    },
-                    checked = enabled,
-                    onCheckedChange = {
-                        haptics.lightTap()
-                        onToggleEnabled(it)
-                    },
-                    modifier = Modifier.testTag("tilt_protection_switch")
-                )
-            }
+                if (!sensorMonitor.isAvailable) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(cardSurface)
+                            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                            .padding(20.dp)
+                            .testTag("tilt_unavailable_card")
+                    ) {
+                        Text(
+                            text = "You can still preview the privacy shield below.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = {
+                                haptics.lightTap()
+                                showShieldPreview = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderArchitectural),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("tilt_preview_shield_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VisibilityOff,
+                                contentDescription = null,
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Preview privacy shield", color = tokens.textPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    return@Column
+                }
 
-            // Calibration card
-            SettingsSectionLabel("Reading position")
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                contentPadding = PaddingValues(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Main switch card
+                SettingsCardGroup {
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.ScreenLockRotation,
+                        title = stringResource(R.string.tilt_protection_title),
+                        subtitle = if (enabled && baselineVector == null) {
+                            "Calibrate your reading angle below to activate"
+                        } else if (enabled) {
+                            "Active on ${applyTo.label.lowercase()} · ${sensitivity.label} (${sensitivity.thresholdDegrees.roundToInt()}°)"
+                        } else {
+                            "Off — content stays visible at any angle"
+                        },
+                        checked = enabled,
+                        onCheckedChange = {
+                            haptics.lightTap()
+                            onToggleEnabled(it)
+                        },
+                        modifier = Modifier.testTag("tilt_protection_switch")
+                    )
+                }
+
+                // Calibration card
+                SettingsSectionLabel("Reading position")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                        .padding(16.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
@@ -450,14 +548,8 @@ internal fun TiltProtectionScreen(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (baselineVector != null) {
-                                        tokens.successGreen.copy(alpha = 0.16f)
-                                    } else {
-                                        tokens.accentBlue.copy(alpha = 0.14f)
-                                    }
-                                ),
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (baselineVector != null) tokens.accentBlue else iconWellColor),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -467,16 +559,18 @@ internal fun TiltProtectionScreen(
                                     Icons.Rounded.ScreenRotation
                                 },
                                 contentDescription = null,
-                                tint = if (baselineVector != null) tokens.successGreen else tokens.accentBlue,
-                                modifier = Modifier.size(22.dp)
+                                tint = if (baselineVector != null) tokens.onAccent else tokens.textPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (baselineVector != null) "Calibrated" else "Not calibrated",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
                                 color = tokens.textPrimary
                             )
                             Text(
@@ -496,7 +590,8 @@ internal fun TiltProtectionScreen(
                         Text(
                             text = calibrationError.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = tokens.errorRed
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.textPrimary
                         )
                     }
 
@@ -509,7 +604,7 @@ internal fun TiltProtectionScreen(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = tokens.accentBlue,
-                            contentColor = Color.White
+                            contentColor = tokens.onAccent
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -518,116 +613,127 @@ internal fun TiltProtectionScreen(
                     ) {
                         Text(
                             text = if (baselineVector != null) "Recalibrate" else "Calibrate",
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.onAccent
                         )
                     }
                 }
-            }
 
-            // Sensitivity
-            SettingsSectionLabel("Sensitivity")
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                contentPadding = PaddingValues(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                // Sensitivity
+                SettingsSectionLabel("Sensitivity")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                        .padding(14.dp)
+                ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         TiltSensitivity.entries.forEach { option ->
                             val selected = option == sensitivity
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) tokens.accentBlue else tokens.textPrimary.copy(alpha = 0.06f),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
+                                    .defaultMinSize(minHeight = 52.dp)
                                     .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) tokens.accentBlue else iconWellColor)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) tokens.accentBlue else tokens.borderArchitectural,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
                                     .clickable {
                                         haptics.tick()
                                         onSelectSensitivity(option)
                                     }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp)
                                     .testTag("tilt_sensitivity_${option.key}")
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
-                                ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         text = option.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) Color.White else tokens.textPrimary
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = if (selected) tokens.onAccent else tokens.textPrimary
                                     )
                                     Text(
                                         text = "${option.thresholdDegrees.roundToInt()}°",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) Color.White.copy(alpha = 0.85f) else tokens.textSecondary
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = if (selected) tokens.onAccent.copy(alpha = 0.85f) else tokens.textSecondary
                                     )
                                 }
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = "Hides after 150ms above threshold. Shows again after 200ms below ${(sensitivity.thresholdDegrees - 8f).roundToInt()}°.",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = tokens.textSecondary
                     )
                 }
-            }
 
-            // Apply to
-            SettingsSectionLabel("Apply to")
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                contentPadding = PaddingValues(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                // Apply to
+                SettingsSectionLabel("Apply to")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                        .padding(14.dp)
+                ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         TiltApplyTo.entries.forEach { option ->
                             val selected = option == applyTo
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) tokens.accentBlue else tokens.textPrimary.copy(alpha = 0.06f),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) tokens.accentBlue else iconWellColor)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) tokens.accentBlue else tokens.borderArchitectural,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
                                     .clickable {
                                         haptics.tick()
                                         onSelectApplyTo(option)
                                     }
+                                    .padding(horizontal = 8.dp, vertical = 12.dp)
                                     .testTag("tilt_apply_${option.key}")
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
-                                ) {
-                                    Text(
-                                        text = option.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) Color.White else tokens.textPrimary
-                                    )
-                                }
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (selected) tokens.onAccent else tokens.textPrimary,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = when (applyTo) {
                             TiltApplyTo.ALL_CHATS -> "Protects the Chats list, open chats, and Locked chats. Voice and video calls are never covered."
@@ -638,27 +744,25 @@ internal fun TiltProtectionScreen(
                         color = tokens.textSecondary
                     )
                 }
-            }
 
-            // Live Test Meter
-            SettingsSectionLabel("Test")
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                contentPadding = PaddingValues(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-                    .testTag("tilt_test_meter_card")
-            ) {
-                val threshold = sensitivity.thresholdDegrees
-                val displayedAngle = if (baselineVector != null && hasLiveSample) liveAngleDegrees else 0f
-                val isOverThreshold = displayedAngle > threshold
-                val fillFraction = (displayedAngle / METER_MAX_DEGREES).coerceIn(0f, 1f)
-                val thresholdFraction = (threshold / METER_MAX_DEGREES).coerceIn(0f, 1f)
-                val barColor = if (isOverThreshold) tokens.errorRed else tokens.successGreen
+                // Live Test Meter + Shield Preview Toggle
+                SettingsSectionLabel("Live test")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                        .padding(16.dp)
+                        .testTag("tilt_test_meter_card")
+                ) {
+                    val threshold = sensitivity.thresholdDegrees
+                    val displayedAngle = if (baselineVector != null && hasLiveSample) liveAngleDegrees else 0f
+                    val isOverThreshold = displayedAngle > threshold
+                    val fillFraction = (displayedAngle / METER_MAX_DEGREES).coerceIn(0f, 1f)
+                    val thresholdFraction = (threshold / METER_MAX_DEGREES).coerceIn(0f, 1f)
 
-                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -668,25 +772,25 @@ internal fun TiltProtectionScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Tune,
                                 contentDescription = null,
-                                tint = if (isOverThreshold) tokens.errorRed else tokens.accentBlue,
+                                tint = tokens.textPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (baselineVector == null) "Calibrate to test" else "${displayedAngle.roundToInt()}°",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isOverThreshold) tokens.errorRed else tokens.textPrimary,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = tokens.textPrimary,
                                 modifier = Modifier.testTag("tilt_meter_angle_text")
                             )
                         }
                         Surface(
                             shape = CircleShape,
-                            color = if (previewHidden) {
-                                tokens.errorRed.copy(alpha = 0.16f)
-                            } else {
-                                tokens.successGreen.copy(alpha = 0.16f)
-                            }
+                            color = if (previewHidden) tokens.accentBlue else iconWellColor,
+                            border = if (previewHidden) null else androidx.compose.foundation.BorderStroke(1.dp, tokens.borderArchitectural)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -699,21 +803,21 @@ internal fun TiltProtectionScreen(
                                         Icons.Rounded.Visibility
                                     },
                                     contentDescription = null,
-                                    tint = if (previewHidden) tokens.errorRed else tokens.successGreen,
+                                    tint = if (previewHidden) tokens.onAccent else tokens.textPrimary,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (previewHidden) "Hidden" else "Visible",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (previewHidden) tokens.errorRed else tokens.successGreen
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (previewHidden) tokens.onAccent else tokens.textPrimary
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     BoxWithConstraints(
                         modifier = Modifier
@@ -725,19 +829,20 @@ internal fun TiltProtectionScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(CircleShape)
-                                .background(tokens.textPrimary.copy(alpha = 0.1f))
+                                .background(iconWellColor)
+                                .border(1.dp, tokens.borderArchitectural, CircleShape)
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .fillMaxWidth(fillFraction)
                                 .clip(CircleShape)
-                                .background(barColor)
+                                .background(if (isOverThreshold) tokens.accentBlue else tokens.textPrimary.copy(alpha = 0.55f))
                         )
                         Box(
                             modifier = Modifier
                                 .offset(x = (trackWidth * thresholdFraction) - 1.dp)
-                                .width(2.dp)
+                                .width(2.5.dp)
                                 .fillMaxHeight()
                                 .background(tokens.textPrimary)
                         )
@@ -750,75 +855,91 @@ internal fun TiltProtectionScreen(
                     ) {
                         Text(
                             text = "0°",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = tokens.textSecondary
                         )
                         Text(
                             text = "Threshold: ${threshold.roundToInt()}°",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isOverThreshold) tokens.errorRed else tokens.textSecondary
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = if (isOverThreshold) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isOverThreshold) tokens.textPrimary else tokens.textSecondary
                         )
                         Text(
                             text = "${METER_MAX_DEGREES.roundToInt()}°",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = tokens.textSecondary
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Sensor source: ${
-                            when (sensorMonitor.source) {
-                                TiltSensorSource.GRAVITY -> "Gravity sensor (live)"
-                                TiltSensorSource.ACCELEROMETER_FALLBACK -> "Accelerometer with low-pass filter (α=0.8)"
-                                TiltSensorSource.NONE -> "Unavailable"
-                            }
-                        }",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.textSecondary
-                    )
-                }
-            }
 
-            // Honest disclaimer
-            GlassSurface(
-                shape = RoundedCornerShape(18.dp),
-                enableBlur = false,
-                contentPadding = PaddingValues(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.Top) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedButton(
+                        onClick = {
+                            haptics.lightTap()
+                            showShieldPreview = true
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderArchitectural),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("tilt_preview_shield_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VisibilityOff,
+                            contentDescription = null,
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Test shield overlay",
+                            color = tokens.textPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // Disclaimer
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(16.dp))
+                        .padding(14.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Outlined.Info,
                         contentDescription = null,
-                        tint = tokens.accentCyan,
-                        modifier = Modifier.size(20.dp)
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.tilt_privacy_disclaimer),
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
                 }
-            }
 
-            // Short real-phone test checklist
-            SettingsSectionLabel("Real-phone test checklist")
-            GlassSurface(
-                shape = RoundedCornerShape(20.dp),
-                shadowElevation = 2.dp,
-                contentPadding = PaddingValues(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Short real-phone test checklist
+                SettingsSectionLabel("Real-phone test checklist")
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                        .padding(16.dp)
+                ) {
                     val items = listOf(
                         "1. Hold your phone normally and tap Calibrate (wait for the 2s ring).",
-                        "2. Tilt sideways past the threshold and confirm the Test bar turns red and switches to Hidden.",
+                        "2. Tilt sideways past the threshold and confirm the meter fills solid and switches to Hidden.",
                         "3. Tilt back slowly and confirm it returns to Visible below threshold minus 8° without flicker.",
                         "4. Turn Tilt protection on, open a chat, tilt away, and verify status bar and keyboard stay visible.",
                         "5. Force-close and reopen the app to verify settings and calibration persist.",
@@ -827,17 +948,42 @@ internal fun TiltProtectionScreen(
                     items.forEach { step ->
                         Text(
                             text = step,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = tokens.textSecondary
                         )
                     }
                 }
             }
         }
+
+        // Interactive tap-to-dismiss shield preview overlay
+        if (showShieldPreview) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { showShieldPreview = false }
+            ) {
+                TiltProtectionOverlay(visible = true)
+                Text(
+                    text = "Tap anywhere to close preview",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 36.dp)
+                )
+            }
+        }
     }
 
     if (isCalibrating) {
-        val ringTrackColor = tokens.textPrimary.copy(alpha = 0.14f)
+        val ringTrackColor = tokens.borderArchitectural
         val ringAccentColor = tokens.accentBlue
         AlertDialog(
             onDismissRequest = {
@@ -845,9 +991,17 @@ internal fun TiltProtectionScreen(
                 calibrationProgress = 0f
                 calibrationAccumulator.reset()
             },
+            containerColor = cardSurface,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            shape = RoundedCornerShape(22.dp),
             title = {
                 Text(
                     text = "Hold steady to calibrate",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -886,7 +1040,10 @@ internal fun TiltProtectionScreen(
                         }
                         Text(
                             text = "${(calibrationProgress * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
                             fontWeight = FontWeight.Bold,
                             color = tokens.textPrimary
                         )
@@ -899,11 +1056,12 @@ internal fun TiltProtectionScreen(
                         textAlign = TextAlign.Center
                     )
                     if (calibrationSampleCount > 0) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Capturing orientation…",
                             style = MaterialTheme.typography.labelSmall,
-                            color = tokens.accentBlue
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary
                         )
                     }
                 }
@@ -915,9 +1073,10 @@ internal fun TiltProtectionScreen(
                         isCalibrating = false
                         calibrationProgress = 0f
                         calibrationAccumulator.reset()
-                    }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", color = tokens.textPrimary, fontWeight = FontWeight.SemiBold)
                 }
             }
         )

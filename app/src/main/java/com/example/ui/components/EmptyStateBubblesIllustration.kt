@@ -88,10 +88,14 @@ fun EmptyStateBubblesIllustration(
     }
 
     val accent = tokens.accentBlue
-    val surfaceColor = if (tokens.isDark) Color(0xFF232220) else Color(0xFFEDE8DF)
-    val surfaceStroke = if (tokens.isDark) Color(0x28F4F1EC) else Color(0x1E161616)
-    val lineColor = if (tokens.isDark) Color(0x55F4F1EC) else Color(0x40161616)
-    val accentLine = Color.White.copy(alpha = 0.72f)
+    val surfaceColor = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF171717)
+        else -> Color(0xFFEEEEEE)
+    }
+    val surfaceStroke = if (tokens.isDark) Color(0x38FFFFFF) else Color(0x22000000)
+    val lineColor = if (tokens.isDark) Color(0x66FFFFFF) else Color(0x40000000)
+    val accentLine = Color.White.copy(alpha = 0.80f)
     val dotMuted = tokens.textSecondary.copy(alpha = 0.35f)
 
     Canvas(modifier = modifier.size(size)) {

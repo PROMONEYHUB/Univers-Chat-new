@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,7 +8,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -39,8 +41,6 @@ import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,26 +50,26 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.Conversation
 import com.example.notifications.NotificationHelper
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.iosSwipeBack
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.viewmodel.NotificationHealthViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,6 +84,21 @@ fun NotificationHealthCheckScreen(
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
     val uiState by healthViewModel.uiState.collectAsStateWithLifecycle()
+
+    val cardSurface = if (tokens.isOled) {
+        Color(0xFF0A0A0A)
+    } else if (tokens.isDark) {
+        tokens.surfaceElevated
+    } else {
+        Color(0xFFFFFFFF)
+    }
+    val iconWellColor = if (tokens.isOled) {
+        Color(0xFF161616)
+    } else if (tokens.isDark) {
+        Color(0xFF262626)
+    } else {
+        Color(0xFFF2F2F2)
+    }
 
     val hasNotifPermission = uiState.hasNotifPermission
     val pushBackendHealth = uiState.pushBackendHealth
@@ -104,7 +119,14 @@ fun NotificationHealthCheckScreen(
         it.reachable && it.isPushService && it.firebaseReady
     } ?: false
 
-    val allOptimal = hasNotifPermission && !fcmToken.isNullOrBlank() && isMessagesChannelEnabled && isCallsChannelEnabled && isPushBackendHealthy
+    val passedCount = listOf(
+        hasNotifPermission,
+        isPushBackendHealthy,
+        isMessagesChannelEnabled,
+        isCallsChannelEnabled,
+        !fcmToken.isNullOrBlank()
+    ).count { it }
+    val allOptimal = passedCount == 5
 
     Scaffold(
         modifier = modifier
@@ -141,12 +163,31 @@ fun NotificationHealthCheckScreen(
                     Text(
                         text = "Notification Health",
                         style = MaterialTheme.typography.headlineSmall.copy(
-                            fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp)
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 26.sp,
+                            letterSpacing = (-0.5).sp
                         ),
-                        color = tokens.textPrimary
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f)
                     )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (allOptimal) tokens.accentBlue else iconWellColor,
+                        border = if (allOptimal) null else BorderStroke(1.dp, tokens.borderArchitectural)
+                    ) {
+                        Text(
+                            text = "$passedCount/5",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = if (allOptimal) tokens.onAccent else tokens.textPrimary,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
                 }
-                HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
+                HorizontalDivider(thickness = 1.dp, color = tokens.borderArchitectural)
             }
         }
     ) { innerPadding ->
@@ -155,24 +196,31 @@ fun NotificationHealthCheckScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "health_status_banner", contentType = "status_banner") {
-                // Overall Status Banner
-                HealthStatusBanner(allOptimal = allOptimal)
+                HealthStatusBanner(
+                    allOptimal = allOptimal,
+                    passedCount = passedCount,
+                    cardSurface = cardSurface,
+                    iconWellColor = iconWellColor
+                )
             }
 
             item(key = "delivery_diagnostics_header", contentType = "section_header") {
                 Text(
-                    text = "Delivery Diagnostics",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = tokens.accentCyan,
-                    fontWeight = FontWeight.SemiBold
+                    text = "DELIVERY DIAGNOSTICS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = tokens.textSecondary,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
                 )
             }
 
-            // 1. Notification Permission
             item(key = "check_notif_permission", contentType = "health_card") {
                 HealthCheckCard(
                     icon = Icons.Rounded.Notifications,
@@ -184,6 +232,8 @@ fun NotificationHealthCheckScreen(
                     },
                     status = if (hasNotifPermission) HealthStatus.PASS else HealthStatus.FAIL,
                     actionText = if (!hasNotifPermission) "Grant Permission" else null,
+                    cardSurface = cardSurface,
+                    iconWellColor = iconWellColor,
                     onAction = {
                         haptics.lightTap()
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -195,7 +245,6 @@ fun NotificationHealthCheckScreen(
                 )
             }
 
-            // 2. Push Notification Server (Killed-State Wakeup)
             item(key = "check_push_server", contentType = "health_card") {
                 val health = pushBackendHealth
                 val serverStatus = when {
@@ -209,7 +258,7 @@ fun NotificationHealthCheckScreen(
                     health.reachable && health.isPushService && health.firebaseReady ->
                         "Push backend online (${health.resolvedUrl}). Messages and calls wake this phone even when closed."
                     health.reachable && !health.isPushService ->
-                        "Connected to ${health.resolvedUrl}, but push dispatch routes (/api/notify-message) are not deployed on this URL yet. Deploy backend/server.js to Render and set PUSH_BACKEND_URL."
+                        "Connected to ${health.resolvedUrl}, but push dispatch routes (/api/notify-message) are not deployed on this URL yet."
                     health.reachable && !health.firebaseReady ->
                         "Push backend reachable, but FIREBASE_SERVICE_ACCOUNT is missing on the server."
                     else ->
@@ -220,7 +269,9 @@ fun NotificationHealthCheckScreen(
                     title = "Background Push Server (FCM)",
                     description = serverDesc,
                     status = serverStatus,
-                    actionText = if (isCheckingPushServer) "Checking..." else "Re-check Server",
+                    actionText = if (isCheckingPushServer) "Checking…" else "Re-check Server",
+                    cardSurface = cardSurface,
+                    iconWellColor = iconWellColor,
                     onAction = {
                         haptics.lightTap()
                         healthViewModel.recheckPushServer()
@@ -228,7 +279,6 @@ fun NotificationHealthCheckScreen(
                 )
             }
 
-            // 3. Message Notification Channel
             item(key = "check_messages_channel", contentType = "health_card") {
                 HealthCheckCard(
                     icon = Icons.Rounded.NotificationsActive,
@@ -240,6 +290,8 @@ fun NotificationHealthCheckScreen(
                     },
                     status = if (isMessagesChannelEnabled) HealthStatus.PASS else HealthStatus.FAIL,
                     actionText = if (!isMessagesChannelEnabled) "Channel Settings" else null,
+                    cardSurface = cardSurface,
+                    iconWellColor = iconWellColor,
                     onAction = {
                         haptics.lightTap()
                         openChannelSettings(context, NotificationHelper.CHANNEL_MESSAGES)
@@ -247,7 +299,6 @@ fun NotificationHealthCheckScreen(
                 )
             }
 
-            // 4. Calls Notification Channel
             item(key = "check_calls_channel", contentType = "health_card") {
                 HealthCheckCard(
                     icon = Icons.Rounded.PhoneInTalk,
@@ -259,6 +310,8 @@ fun NotificationHealthCheckScreen(
                     },
                     status = if (isCallsChannelEnabled) HealthStatus.PASS else HealthStatus.FAIL,
                     actionText = if (!isCallsChannelEnabled) "Channel Settings" else null,
+                    cardSurface = cardSurface,
+                    iconWellColor = iconWellColor,
                     onAction = {
                         haptics.lightTap()
                         openChannelSettings(context, NotificationHelper.CHANNEL_CALLS)
@@ -266,18 +319,19 @@ fun NotificationHealthCheckScreen(
                 )
             }
 
-            // 5. FCM Push Token
             item(key = "check_fcm_token", contentType = "health_card") {
                 HealthCheckCard(
                     icon = Icons.Rounded.VpnKey,
                     title = "FCM Registration Token",
                     description = if (!fcmToken.isNullOrBlank()) {
-                        "Active token registered (${fcmToken?.take(18)}...)"
+                        "Active token registered (${fcmToken.take(18)}…)"
                     } else {
                         "No FCM push token found. Device cannot receive push messages."
                     },
                     status = if (!fcmToken.isNullOrBlank()) HealthStatus.PASS else HealthStatus.FAIL,
-                    actionText = if (isRefreshingToken) "Syncing..." else "Refresh Token",
+                    actionText = if (isRefreshingToken) "Syncing…" else "Refresh Token",
+                    cardSurface = cardSurface,
+                    iconWellColor = iconWellColor,
                     onAction = {
                         haptics.lightTap()
                         healthViewModel.refreshFcmToken(currentUserId)
@@ -286,172 +340,179 @@ fun NotificationHealthCheckScreen(
             }
 
             item(key = "live_push_suite_header", contentType = "section_header") {
-                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Live Push Testing Suite",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = tokens.accentCyan,
-                    fontWeight = FontWeight.SemiBold
+                    text = "LIVE PUSH TESTING SUITE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = tokens.textSecondary,
+                    modifier = Modifier.padding(start = 4.dp, top = 8.dp)
                 )
             }
 
-            // Live Test Message
             item(key = "test_message_push_card", contentType = "test_action_card") {
-                GlassSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 8.dp,
-                    contentPadding = PaddingValues(16.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                        .padding(16.dp)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Test Message Push",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = tokens.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Fires a real heads-up notification with high priority, sound, vibration, and Inline Reply action.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            haptics.lightTap()
+                            val testConv = Conversation(
+                                id = "test_diagnostics_conv",
+                                type = Conversation.TYPE_DIRECT,
+                                title = "Bubble Chat Diagnostic Bot"
+                            )
+                            NotificationHelper.showIncomingMessageNotification(
+                                context = context,
+                                conversation = testConv,
+                                conversationTitle = "Bubble Chat Diagnostics",
+                                senderName = "Diagnostics Bot",
+                                messageText = "Push test confirmed! High-priority delivery is functioning properly.",
+                                timestampMillis = System.currentTimeMillis()
+                            )
+                            healthViewModel.setTestFeedback("Test message notification dispatched.")
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.accentBlue,
+                            contentColor = tokens.onAccent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("btn_test_message_notification")
+                    ) {
+                        Icon(
+                            Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = tokens.onAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Test Message Push",
-                            style = MaterialTheme.typography.titleSmall,
+                            "Send Test Message Notification",
+                            color = tokens.onAccent,
                             fontWeight = FontWeight.Bold,
-                            color = tokens.textPrimary
+                            style = MaterialTheme.typography.labelLarge
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Fires a real heads-up notification with high priority, sound, vibration, and Inline Reply action.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        GlassSurface(
-                            shape = RoundedCornerShape(18.dp),
-                            tintColor = tokens.accentBlue,
-                            tintAlpha = if (tokens.isDark) 0.45f else 0.88f,
-                            highlighted = true,
-                            highlightColor = tokens.accentCyan,
-                            enableBlur = false,
-                            pressScale = 0.96f,
-                            contentAlignment = Alignment.Center,
-                            onClick = {
-                                haptics.lightTap()
-                                val testConv = Conversation(
-                                    id = "test_diagnostics_conv",
-                                    type = Conversation.TYPE_DIRECT,
-                                    title = "Univers Diagnostic Bot"
-                                )
-                                NotificationHelper.showIncomingMessageNotification(
-                                    context = context,
-                                    conversation = testConv,
-                                    conversationTitle = "Univers Diagnostics",
-                                    senderName = "Univers Bot",
-                                    messageText = "Push test confirmed! High-priority delivery is functioning properly.",
-                                    timestampMillis = System.currentTimeMillis()
-                                )
-                                healthViewModel.setTestFeedback("Test message notification dispatched.")
-                            },
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("btn_test_message_notification")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.NotificationsActive,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    "Send Test Message Notification",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
                     }
                 }
             }
 
-            // Live Test Call
             item(key = "test_call_push_card", contentType = "test_action_card") {
-                GlassSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 8.dp,
-                    contentPadding = PaddingValues(16.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+                        .padding(16.dp)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "Test Incoming Call Alert",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.textPrimary
+                    Text(
+                        text = "Test Incoming Call Alert",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = tokens.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Triggers an incoming call heads-up notification with ringtone, vibration, and full-screen intent.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedButton(
+                        onClick = {
+                            haptics.lightTap()
+                            NotificationHelper.showIncomingCallNotification(
+                                context = context,
+                                callId = "test_call_health_check",
+                                callerId = "bot_diagnostics",
+                                callerName = "Bubble Chat Test Caller",
+                                callerPhotoUrl = null,
+                                isVideoCall = false
+                            )
+                            healthViewModel.setTestFeedback("Test call alert triggered. Tap Decline or swipe away to dismiss.")
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, tokens.borderArchitectural),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("btn_test_call_notification")
+                    ) {
+                        Icon(
+                            Icons.Rounded.PhoneInTalk,
+                            contentDescription = null,
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Triggers an incoming call heads-up notification with ringtone, vibration, and full-screen intent.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary
+                            "Simulate Incoming Call",
+                            color = tokens.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelLarge
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        GlassSurface(
-                            shape = RoundedCornerShape(18.dp),
-                            tintAlpha = if (tokens.isDark) 0.14f else 0.55f,
-                            enableBlur = false,
-                            pressScale = 0.96f,
-                            contentAlignment = Alignment.Center,
-                            onClick = {
-                                haptics.lightTap()
-                                NotificationHelper.showIncomingCallNotification(
-                                    context = context,
-                                    callId = "test_call_health_check",
-                                    callerId = "bot_diagnostics",
-                                    callerName = "Univers Test Caller",
-                                    callerPhotoUrl = null,
-                                    isVideoCall = false
-                                )
-                                healthViewModel.setTestFeedback("Test call alert triggered. Tap Decline or swipe away to dismiss.")
-                            },
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("btn_test_call_notification")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.PhoneInTalk,
-                                    contentDescription = null,
-                                    tint = tokens.accentCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    "Simulate Incoming Call",
-                                    color = tokens.textPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
                     }
                 }
             }
 
             if (testFeedback != null) {
                 item(key = "test_feedback_message", contentType = "feedback_text") {
-                    Text(
-                        text = testFeedback.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.accentCyan,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(iconWellColor)
+                            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = testFeedback.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.textPrimary
+                        )
+                    }
                 }
             }
 
             item(key = "health_bottom_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
@@ -464,52 +525,66 @@ enum class HealthStatus {
 }
 
 @Composable
-private fun HealthStatusBanner(allOptimal: Boolean) {
+private fun HealthStatusBanner(
+    allOptimal: Boolean,
+    passedCount: Int,
+    cardSurface: Color,
+    iconWellColor: Color
+) {
     val tokens = LocalGlassTokens.current
-    val accent = if (allOptimal) tokens.successGreen else Color(0xFFF59E0B)
     val icon = if (allOptimal) Icons.Rounded.CheckCircle else Icons.Rounded.Warning
     val title = if (allOptimal) "Delivery Status: Optimal" else "Delivery Status: Needs Attention"
     val subtitle = if (allOptimal) {
-        "Instant push delivery and incoming call alerts are ready for background and lockscreen states."
+        "All 5 checks passed. Instant push and call alerts are ready."
     } else {
-        "One or more settings may delay or prevent incoming alerts when the app is in the background."
+        "$passedCount of 5 checks passed. Review items below to avoid missed alerts."
     }
 
-    GlassSurface(
-        shape = RoundedCornerShape(24.dp),
-        tintColor = accent,
-        tintAlpha = if (tokens.isDark) 0.16f else 0.22f,
-        highlighted = true,
-        highlightColor = accent,
-        shadowElevation = 10.dp,
-        contentPadding = PaddingValues(16.dp),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(cardSurface)
+            .border(
+                width = if (allOptimal) 1.5.dp else 1.dp,
+                color = if (allOptimal) tokens.accentBlue else tokens.borderArchitectural,
+                shape = RoundedCornerShape(20.dp)
+            )
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (allOptimal) tokens.accentBlue else iconWellColor)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(32.dp)
+                tint = if (allOptimal) tokens.onAccent else tokens.textPrimary,
+                modifier = Modifier.size(22.dp)
             )
-            Spacer(modifier = Modifier.width(14.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary
-                )
-            }
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = tokens.textPrimary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = tokens.textSecondary
+            )
         }
     }
 }
@@ -521,91 +596,107 @@ private fun HealthCheckCard(
     description: String,
     status: HealthStatus,
     actionText: String?,
+    cardSurface: Color,
+    iconWellColor: Color,
     onAction: () -> Unit
 ) {
     val tokens = LocalGlassTokens.current
-    val statusColor = when (status) {
-        HealthStatus.PASS -> tokens.successGreen
-        HealthStatus.WARNING -> Color(0xFFF59E0B)
-        HealthStatus.FAIL -> tokens.errorRed
+    val badgeText = when (status) {
+        HealthStatus.PASS -> "PASSED"
+        HealthStatus.WARNING -> "CHECK"
+        HealthStatus.FAIL -> "ACTION"
     }
+    val isHighlighted = status == HealthStatus.FAIL
 
-    GlassSurface(
-        shape = RoundedCornerShape(24.dp),
-        shadowElevation = 8.dp,
-        contentPadding = PaddingValues(16.dp),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(cardSurface)
+            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp))
+            .padding(16.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .background(statusColor.copy(alpha = 0.18f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = statusColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.textPrimary
-                    )
-                    Text(
-                        text = when (status) {
-                            HealthStatus.PASS -> "Passed"
-                            HealthStatus.WARNING -> "Warning"
-                            HealthStatus.FAIL -> "Action Required"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor
-                    )
-                }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (isHighlighted) tokens.accentBlue else iconWellColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isHighlighted) tokens.onAccent else tokens.textPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
             Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textSecondary
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = tokens.textPrimary,
+                modifier = Modifier.weight(1f)
             )
 
-            if (actionText != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                GlassSurface(
-                    shape = RoundedCornerShape(16.dp),
-                    tintAlpha = if (tokens.isDark) 0.14f else 0.52f,
-                    enableBlur = false,
-                    pressScale = 0.96f,
-                    contentAlignment = Alignment.Center,
-                    onClick = onAction,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        actionText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.accentCyan
-                    )
-                }
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(7.dp),
+                color = if (isHighlighted) tokens.accentBlue else iconWellColor,
+                border = if (isHighlighted) null else BorderStroke(1.dp, tokens.borderArchitectural)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        letterSpacing = 0.5.sp
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = if (isHighlighted) tokens.onAccent else tokens.textSecondary,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.textSecondary
+        )
+
+        if (actionText != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconWellColor)
+                    .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(12.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = actionText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = tokens.textPrimary
+                )
             }
         }
     }
 }
-
 
 private fun openAppSettings(context: Context) {
     runCatching {

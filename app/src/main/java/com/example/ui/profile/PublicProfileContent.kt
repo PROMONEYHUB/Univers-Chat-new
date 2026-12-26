@@ -1,6 +1,5 @@
 package com.example.ui.profile
 
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -8,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,8 +37,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Cake
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -69,15 +70,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.UserAvatarDoc
 import com.example.data.model.UserProfile
 import com.example.data.model.toMillisSafe
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.LinkUtils
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.rememberIosHaptics
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.LocalIsTelegramDark
+import com.example.ui.theme.PlusJakartaSansFontFamily
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -104,6 +106,13 @@ fun PublicProfileScaffold(
     val tokens = LocalGlassTokens.current
     val isDark = LocalIsTelegramDark.current
 
+    val cardSurface = if (tokens.isOled) Color(0xFF0A0A0A)
+    else if (tokens.isDark) tokens.surfaceElevated
+    else Color(0xFFFFFFFF)
+    val iconWellColor = if (tokens.isOled) Color(0xFF161616)
+    else if (tokens.isDark) Color(0xFF262626)
+    else Color(0xFFF2F2F2)
+
     // Live tick when statusExpiresAt is set so status disappears automatically once expired
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val expiryMillis = profile?.statusExpiresAt?.toMillisSafe()
@@ -113,6 +122,14 @@ fun PublicProfileScaffold(
             val waitMs = (expiryMillis - nowMillis + 250L).coerceAtMost(86_400_000L)
             delay(waitMs)
             nowMillis = System.currentTimeMillis()
+        }
+    }
+
+    var copiedMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(copiedMessage) {
+        if (copiedMessage != null) {
+            delay(2000L)
+            copiedMessage = null
         }
     }
 
@@ -139,7 +156,7 @@ fun PublicProfileScaffold(
 
     SharedTransitionLayout {
         Box(modifier = modifier.fillMaxSize()) {
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = viewerStartIndex == null,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(160))
@@ -159,7 +176,8 @@ fun PublicProfileScaffold(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+                                    .height(56.dp)
+                                    .padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 IconButton(
@@ -177,8 +195,11 @@ fun PublicProfileScaffold(
                                 }
                                 Text(
                                     text = topBarTitle,
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 22.sp,
+                                        letterSpacing = (-0.4).sp
                                     ),
                                     color = tokens.textPrimary,
                                     maxLines = 1,
@@ -187,7 +208,7 @@ fun PublicProfileScaffold(
                                 )
                                 topActions()
                             }
-                            androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
+                            HorizontalDivider(thickness = 1.dp, color = tokens.borderArchitectural)
                         }
                     }
                 ) { innerPadding ->
@@ -199,7 +220,7 @@ fun PublicProfileScaffold(
                                     .padding(innerPadding),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator()
+                                CircularProgressIndicator(color = tokens.accentBlue, strokeWidth = 2.dp)
                             }
                         }
                         profile == null -> {
@@ -221,8 +242,15 @@ fun PublicProfileScaffold(
                                         textAlign = TextAlign.Center
                                     )
                                     if (onRetry != null) {
-                                        TextButton(onClick = onRetry) {
-                                            Text("Retry")
+                                        TextButton(
+                                            onClick = onRetry,
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                        ) {
+                                            Text(
+                                                text = "Retry",
+                                                color = tokens.textPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                     }
                                 }
@@ -244,18 +272,18 @@ fun PublicProfileScaffold(
                                     .verticalScroll(rememberScrollState()),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                // Colored header hero
-                                Box(
+                                // Monochrome tone hero banner
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(headerTint)
-                                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                                    contentAlignment = Alignment.Center
                                 ) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .widthIn(max = 600.dp),
+                                            .widthIn(max = 600.dp)
+                                            .align(Alignment.CenterHorizontally)
+                                            .padding(horizontal = 20.dp, vertical = 22.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Box(
@@ -270,6 +298,8 @@ fun PublicProfileScaffold(
                                                     } else Modifier
                                                 )
                                                 .clip(CircleShape)
+                                                .border(2.dp, Color(0x55FFFFFF), CircleShape)
+                                                .padding(3.dp)
                                                 .clickable(enabled = photoList.isNotEmpty()) {
                                                     haptics.lightTap()
                                                     viewerStartIndex = 0
@@ -279,10 +309,10 @@ fun PublicProfileScaffold(
                                             UserAvatar(
                                                 name = displayName,
                                                 photoUrl = photoList.firstOrNull(),
-                                                size = 96.dp,
+                                                size = 94.dp,
                                                 showPresence = showPresenceBadge && !isBlocked,
                                                 isOnline = profile.isOnline == true,
-                                                showGlassRing = true
+                                                showGlassRing = false
                                             )
                                         }
 
@@ -303,7 +333,7 @@ fun PublicProfileScaffold(
                                                             )
                                                             .size(48.dp)
                                                             .clip(CircleShape)
-                                                            .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                                                            .border(1.5.dp, Color(0x99FFFFFF), CircleShape)
                                                             .clickable {
                                                                 haptics.lightTap()
                                                                 viewerStartIndex = realIndex
@@ -320,98 +350,156 @@ fun PublicProfileScaffold(
                                             }
                                         }
 
-                                        Spacer(modifier = Modifier.height(12.dp))
+                                        Spacer(modifier = Modifier.height(14.dp))
 
                                         Text(
                                             text = displayName,
-                                            style = MaterialTheme.typography.headlineSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            style = MaterialTheme.typography.headlineSmall.copy(
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = (-0.4).sp
+                                            ),
+                                            color = Color(0xFFFFFFFF),
                                             textAlign = TextAlign.Center
                                         )
 
-                                        if (!activeStatus.isNullOrBlank()) {
+                                        if (handleText.isNotEmpty()) {
                                             Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "@$handleText",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Color(0xCCFFFFFF),
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+
+                                        if (!activeStatus.isNullOrBlank()) {
+                                            Spacer(modifier = Modifier.height(8.dp))
                                             Surface(
-                                                shape = RoundedCornerShape(14.dp),
-                                                color = Color.White.copy(alpha = 0.18f)
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = Color(0x28FFFFFF),
+                                                border = BorderStroke(1.dp, Color(0x3DFFFFFF))
                                             ) {
                                                 Text(
                                                     text = activeStatus,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = Color.White,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color(0xFFFFFFFF),
                                                     modifier = Modifier
-                                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                                        .padding(horizontal = 12.dp, vertical = 5.dp)
                                                         .testTag("public_profile_active_status")
                                                 )
                                             }
                                         }
 
                                         val subText = subtitleOverride ?: if (isBlocked) {
-                                            "blocked"
+                                            "Blocked"
                                         } else {
                                             profile.formatLastSeenText(nowMillis)
                                         }
-                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Spacer(modifier = Modifier.height(6.dp))
                                         Text(
                                             text = subText,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color.White.copy(alpha = 0.86f)
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color(0xB8FFFFFF)
                                         )
                                     }
+                                    HorizontalDivider(thickness = 1.dp, color = tokens.borderArchitectural)
                                 }
 
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .widthIn(max = 600.dp)
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     middleActions()
+
+                                    // Inline confirmation pill for copy actions
+                                    AnimatedVisibility(
+                                        visible = copiedMessage != null,
+                                        enter = fadeIn(tween(150)),
+                                        exit = fadeOut(tween(180))
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = tokens.accentBlue,
+                                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = tokens.onAccent,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = copiedMessage.orEmpty(),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = tokens.onAccent
+                                                )
+                                            }
+                                        }
+                                    }
 
                                     // Info Card (public fields only)
                                     val hasAnyPublicInfo = publicBio.isNotEmpty() ||
                                         handleText.isNotEmpty() ||
                                         birthdayText != null
                                     if (hasAnyPublicInfo) {
-                                        GlassSurface(
-                                            shape = RoundedCornerShape(22.dp),
-                                            contentPadding = PaddingValues(vertical = 4.dp),
+                                        Surface(
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = cardSurface,
+                                            border = BorderStroke(1.dp, tokens.borderArchitectural),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp)
+                                            ) {
                                                 var needsDivider = false
                                                 if (publicBio.isNotEmpty()) {
                                                     PublicInfoRow(
                                                         icon = Icons.Outlined.Info,
                                                         value = publicBio,
                                                         label = "Bio",
+                                                        iconWellColor = iconWellColor,
                                                         modifier = Modifier.testTag("public_profile_bio")
                                                     )
                                                     needsDivider = true
                                                 }
                                                 if (handleText.isNotEmpty()) {
-                                                    if (needsDivider) InfoDivider(tokens.borderMid)
+                                                    if (needsDivider) InfoDivider(tokens.borderArchitectural)
                                                     PublicInfoRow(
                                                         icon = Icons.Outlined.AlternateEmail,
                                                         value = "@$handleText",
                                                         label = "Username · Tap to copy",
+                                                        iconWellColor = iconWellColor,
+                                                        trailingIcon = Icons.Outlined.ContentCopy,
+                                                        trailingContentDescription = "Copy username",
                                                         onClick = {
                                                             haptics.lightTap()
                                                             clipboardManager.setText(AnnotatedString("@$handleText"))
-                                                            Toast.makeText(context, "Copied @$handleText", Toast.LENGTH_SHORT).show()
+                                                            copiedMessage = "Copied @$handleText"
                                                         },
                                                         modifier = Modifier.testTag("public_profile_username")
                                                     )
                                                     needsDivider = true
                                                 }
                                                 if (birthdayText != null) {
-                                                    if (needsDivider) InfoDivider(tokens.borderMid)
+                                                    if (needsDivider) InfoDivider(tokens.borderArchitectural)
                                                     PublicInfoRow(
                                                         icon = Icons.Outlined.Cake,
                                                         value = birthdayText,
                                                         label = "Birthday",
+                                                        iconWellColor = iconWellColor,
                                                         modifier = Modifier.testTag("public_profile_birthday")
                                                     )
                                                 }
@@ -419,22 +507,29 @@ fun PublicProfileScaffold(
                                         }
                                     }
 
-                                    // Public HTTPS Links
+                                    // Public HTTPS Links Card
                                     if (links.isNotEmpty()) {
-                                        GlassSurface(
-                                            shape = RoundedCornerShape(22.dp),
-                                            contentPadding = PaddingValues(vertical = 4.dp),
+                                        Surface(
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = cardSurface,
+                                            border = BorderStroke(1.dp, tokens.borderArchitectural),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp)
+                                            ) {
                                                 links.forEachIndexed { idx, link ->
-                                                    if (idx > 0) InfoDivider(tokens.borderMid)
+                                                    if (idx > 0) InfoDivider(tokens.borderArchitectural)
                                                     val url = link.url.orEmpty().trim()
                                                     PublicInfoRow(
                                                         icon = Icons.Outlined.Link,
                                                         value = link.label.orEmpty().trim(),
                                                         label = url,
+                                                        iconWellColor = iconWellColor,
                                                         trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                        trailingContentDescription = "Open link",
                                                         onClick = {
                                                             haptics.lightTap()
                                                             LinkUtils.openUrlInCustomTab(context, url, headerTint)
@@ -454,7 +549,7 @@ fun PublicProfileScaffold(
                 }
             }
 
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = viewerStartIndex != null && photoList.isNotEmpty(),
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(160))
@@ -476,9 +571,9 @@ fun PublicProfileScaffold(
 @Composable
 private fun InfoDivider(color: Color) {
     HorizontalDivider(
-        thickness = 0.6.dp,
-        color = color.copy(alpha = 0.35f),
-        modifier = Modifier.padding(start = 52.dp, end = 16.dp)
+        thickness = 1.dp,
+        color = color.copy(alpha = 0.65f),
+        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
     )
 }
 
@@ -487,37 +582,47 @@ private fun PublicInfoRow(
     icon: ImageVector,
     value: String,
     label: String,
+    iconWellColor: Color,
     modifier: Modifier = Modifier,
     trailingIcon: ImageVector? = null,
+    trailingContentDescription: String? = null,
     onClick: (() -> Unit)? = null
 ) {
     val tokens = LocalGlassTokens.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 60.dp)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tokens.textSecondary,
-            modifier = Modifier.size(21.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconWellColor)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = tokens.textPrimary
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -527,7 +632,7 @@ private fun PublicInfoRow(
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
                 imageVector = trailingIcon,
-                contentDescription = "Open link",
+                contentDescription = trailingContentDescription,
                 tint = tokens.textSecondary,
                 modifier = Modifier.size(18.dp)
             )

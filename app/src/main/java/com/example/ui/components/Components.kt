@@ -212,7 +212,7 @@ fun UniversSwitchRow(
                 onCheckedChange = if (enabled) onCheckedChange else null,
                 enabled = enabled,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                     checkedTrackColor = MaterialTheme.colorScheme.primary,
                     uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -239,9 +239,9 @@ fun UniversPrimaryButton(
         contentPadding = PaddingValues(horizontal = Dimens.Space3, vertical = Dimens.Space1_5),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = Color.White,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
             disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-            disabledContentColor = Color.White.copy(alpha = 0.65f)
+            disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f)
         ),
         modifier = modifier
             .defaultMinSize(minHeight = Dimens.ButtonHeight)
@@ -250,7 +250,7 @@ fun UniversPrimaryButton(
         if (loading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onPrimary,
                 strokeWidth = 2.dp
             )
         } else {

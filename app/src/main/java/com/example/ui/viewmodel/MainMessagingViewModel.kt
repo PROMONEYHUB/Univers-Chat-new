@@ -56,7 +56,9 @@ enum class ChatFilter(val label: String) {
     ALL("All"),
     DIRECT("Direct"),
     GROUPS("Groups"),
-    UNREAD("Unread")
+    UNREAD("Unread"),
+    PINNED("Pinned"),
+    SCHEDULED("Scheduled")
 }
 
 class MainMessagingViewModel(

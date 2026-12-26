@@ -224,10 +224,10 @@ fun AuthConnectionStatusBanner(
     }
 
     val statusDotColor = when {
-        isDisconnected -> MaterialTheme.colorScheme.error
-        isServiceUnreachable -> Color(0xFFE5A93C) // Warm amber warning
-        isServiceChecking -> MaterialTheme.colorScheme.primary
-        else -> Color(0xFF22C55E) // Calm green indicator
+        isDisconnected -> MaterialTheme.colorScheme.onSurface
+        isServiceUnreachable -> MaterialTheme.colorScheme.onSurfaceVariant
+        isServiceChecking -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.primary
     }
 
     val statusTitle = when {

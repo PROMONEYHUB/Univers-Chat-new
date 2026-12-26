@@ -3,43 +3,95 @@ package com.example.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 
 // =====================================================================
-// Editorial Warm Charcoal & Coral Design System
-// Dark:  Bg #0E0E0F, Surface #171718, Elevated #202022, Text #F4F1EC, Muted #9A958C
-// Light: Bg #FAF8F5, Surface #FFFFFF, Elevated #F1EDE7, Text #161616, Muted #66615A
-// Accent: Single warm coral #FF5A36 (customizable in Settings)
+// Sensible Editorial Black & White Monochrome Design System
+// Dark:  Bg #0A0A0A, Surface #141414, Elevated #1E1E21, Text #F5F5F5, Muted #A1A1AA
+// OLED:  Bg #000000, Surface #000000, Hairline #27272A, Text #FFFFFF, Muted #B8B8B8
+// Light: Bg #F7F7F8, Surface #FFFFFF, Elevated #EFEFF1, Text #111111, Muted #66666B
+// Bubbles: Calm graphite outgoing bubbles with crisp white ink (no blinding white blocks)
+// Accents: Small high-contrast pills/buttons pop in white (dark) or near-black (light)
 // =====================================================================
-val WarmCharcoalBg = Color(0xFF0E0E0F)
-val WarmCharcoalSurface = Color(0xFF171718)
-val WarmCharcoalElevated = Color(0xFF212123)
-val WarmCharcoalText = Color(0xFFF4F1EC)
-val WarmCharcoalMuted = Color(0xFF9A958C)
-val WarmCharcoalHairline = Color(0x18F4F1EC)
+val MonoBlack = Color(0xFF0A0A0A)
+val MonoDarkSurface = Color(0xFF141414)
+val MonoDarkElevated = Color(0xFF1E1E1E)
+val MonoDarkHighest = Color(0xFF2A2A2A)
+val MonoWhite = Color(0xFFF5F5F5)
+val MonoDarkMuted = Color(0xFFA1A1A1)
+val MonoDarkHairline = Color(0xFF262626)
+val MonoIncomingDark = Color(0xFF171717)
 
-val WarmLightBg = Color(0xFFFAF8F5)
-val WarmLightSurface = Color(0xFFFFFFFF)
-val WarmLightElevated = Color(0xFFF1EDE7)
-val WarmLightText = Color(0xFF161616)
-val WarmLightMuted = Color(0xFF66615A)
-val WarmLightHairline = Color(0x17161616)
+// Pitch-Black OLED tokens: absolute #000000 backgrounds & surfaces with crisp white contrast
+val OledBlack = Color(0xFF000000)
+val OledWhite = Color(0xFFFFFFFF)
+val OledMuted = Color(0xFFB8B8B8)
+val OledHairline = Color(0xFF262626)
 
-val AccentCoral = Color(0xFFFF5A36)
-val AccentCoralDeep = Color(0xFFE04524)
-val SemanticSuccess = Color(0xFF34A86C)
-val SemanticError = Color(0xFFE5484D)
-val SemanticAmber = Color(0xFFD99026)
+val MonoLightBg = Color(0xFFF7F7F7)
+val MonoLightSurface = Color(0xFFFFFFFF)
+val MonoLightElevated = Color(0xFFEFEFEF)
+val MonoLightHighest = Color(0xFFE5E5E5)
+val MonoLightText = Color(0xFF111111)
+val MonoLightMuted = Color(0xFF666666)
+val MonoLightHairline = Color(0xFFE5E5E5)
+val MonoIncomingLight = Color(0xFFFFFFFF)
 
-// Legacy primary tokens remapped to warm coral (zero navy/blue glow anywhere)
-val UniversPrimary = AccentCoral
-val UniversPrimaryDeep = AccentCoralDeep
-val UniversOutgoingTopDark = AccentCoral
-val UniversOutgoingBottomDark = AccentCoral
-val UniversOutgoingTopLight = AccentCoral
-val UniversOutgoingBottomLight = AccentCoral
-val UniversSuccess = SemanticSuccess
-val UniversError = SemanticError
+// Compatibility surface names mapped cleanly to sensible Black & White
+val ForestObsidianBg = MonoBlack
+val ForestObsidianSurface = MonoDarkSurface
+val ForestObsidianElevated = MonoDarkElevated
+val ForestObsidianHighest = MonoDarkHighest
+val ForestIvoryText = MonoWhite
+val ForestMistMuted = MonoDarkMuted
+val ForestHairlineDark = MonoDarkHairline
+val ForestIncomingBubbleDark = MonoIncomingDark
+
+val CoolMistBg = MonoLightBg
+val CoolMistSurface = MonoLightSurface
+val CoolMistElevated = MonoLightElevated
+val CoolMistHighest = MonoLightHighest
+val CoolMistText = MonoLightText
+val CoolMistMuted = MonoLightMuted
+val CoolMistHairline = MonoLightHairline
+val CoolMistIncomingBubbleLight = MonoIncomingLight
+
+val WarmCharcoalBg = MonoBlack
+val WarmCharcoalSurface = MonoDarkSurface
+val WarmCharcoalElevated = MonoDarkElevated
+val WarmCharcoalText = MonoWhite
+val WarmCharcoalMuted = MonoDarkMuted
+val WarmCharcoalHairline = MonoDarkHairline
+
+val WarmLightBg = MonoLightBg
+val WarmLightSurface = MonoLightSurface
+val WarmLightElevated = MonoLightElevated
+val WarmLightText = MonoLightText
+val WarmLightMuted = MonoLightMuted
+val WarmLightHairline = MonoLightHairline
+
+// Core Monochrome Accent & Semantic Tokens
+val MintEmerald = Color(0xFFFFFFFF)
+val MintEmeraldDeep = Color(0xFF000000)
+val MintEmeraldSoft = Color(0xFFE5E5E5)
+val DeepForestTeal = Color(0xFF262626)
+
+val AccentCoral = Color(0xFFFFFFFF)
+val AccentCoralDeep = Color(0xFF111111)
+val SemanticSuccess = Color(0xFFD4D4D4)
+val SemanticError = Color(0xFFA1A1A1)
+val SemanticAmber = Color(0xFFE5E5E5)
+val SemanticTeal = Color(0xFFC4C4C4)
+val SemanticIris = Color(0xFFA1A1A1)
+
+// Primary semantic aliases (outgoing bubbles use refined dark graphite, NOT blinding white)
+val UniversPrimary = Color(0xFFFFFFFF)
+val UniversPrimaryDeep = Color(0xFF111111)
+val UniversOutgoingTopDark = Color(0xFF2E2E2E)
+val UniversOutgoingBottomDark = Color(0xFF222222)
+val UniversOutgoingTopLight = Color(0xFF242424)
+val UniversOutgoingBottomLight = Color(0xFF141414)
+val UniversSuccess = Color(0xFFE5E5E5)
+val UniversError = Color(0xFFB8B8B8)
 
 @Immutable
 enum class UniversAccentTheme(
@@ -50,148 +102,212 @@ enum class UniversAccentTheme(
     val containerLight: Color,
     val onContainerLight: Color,
     val containerDark: Color,
-    val onContainerDark: Color
+    val onContainerDark: Color,
+    val bubbleTopLight: Color,
+    val bubbleBottomLight: Color,
+    val bubbleTopDark: Color,
+    val bubbleBottomDark: Color,
+    val incomingLight: Color,
+    val incomingDark: Color,
+    val onBubbleDark: Color = Color(0xFFFFFFFF),
+    val onBubbleLight: Color = Color(0xFFFFFFFF)
 ) {
-    CORAL(
-        label = "Coral",
-        primaryLight = Color(0xFFE64827),
-        primaryDark = Color(0xFFFF5A36),
-        secondaryAccent = WarmCharcoalMuted,
-        containerLight = Color(0xFFFCE9E4),
-        onContainerLight = Color(0xFF54180B),
-        containerDark = Color(0xFF2D1B17),
-        onContainerDark = Color(0xFFFFD8CE)
+    NOIR(
+        label = "Noir",
+        primaryLight = Color(0xFF111111),
+        primaryDark = Color(0xFFFFFFFF),
+        secondaryAccent = Color(0xFF737373),
+        containerLight = Color(0xFFEFEFEF),
+        onContainerLight = Color(0xFF111111),
+        containerDark = Color(0xFF222222),
+        onContainerDark = Color(0xFFF5F5F5),
+        bubbleTopLight = Color(0xFF242424),
+        bubbleBottomLight = Color(0xFF121212),
+        bubbleTopDark = Color(0xFF2E2E2E),
+        bubbleBottomDark = Color(0xFF222222),
+        incomingLight = Color(0xFFFFFFFF),
+        incomingDark = Color(0xFF171717)
     ),
-    AMBER(
-        label = "Amber",
-        primaryLight = Color(0xFFB86A11),
-        primaryDark = Color(0xFFEB9A36),
-        secondaryAccent = WarmCharcoalMuted,
-        containerLight = Color(0xFFFBEFD9),
-        onContainerLight = Color(0xFF472703),
-        containerDark = Color(0xFF2C2214),
-        onContainerDark = Color(0xFFFFE5BF)
+    GRAPHITE(
+        label = "Graphite",
+        primaryLight = Color(0xFF262626),
+        primaryDark = Color(0xFFE5E5E5),
+        secondaryAccent = Color(0xFF737373),
+        containerLight = Color(0xFFEAEAEA),
+        onContainerLight = Color(0xFF171717),
+        containerDark = Color(0xFF262626),
+        onContainerDark = Color(0xFFF5F5F5),
+        bubbleTopLight = Color(0xFF3A3A3A),
+        bubbleBottomLight = Color(0xFF262626),
+        bubbleTopDark = Color(0xFF3B3B3B),
+        bubbleBottomDark = Color(0xFF2B2B2B),
+        incomingLight = Color(0xFFFFFFFF),
+        incomingDark = Color(0xFF171717)
     ),
-    SAGE(
-        label = "Sage",
-        primaryLight = Color(0xFF2B7A57),
-        primaryDark = Color(0xFF4CAE80),
-        secondaryAccent = WarmCharcoalMuted,
-        containerLight = Color(0xFFE1F2EA),
-        onContainerLight = Color(0xFF0E3323),
-        containerDark = Color(0xFF162820),
-        onContainerDark = Color(0xFFC9EFE0)
+    SLATE(
+        label = "Slate",
+        primaryLight = Color(0xFF404040),
+        primaryDark = Color(0xFFD4D4D4),
+        secondaryAccent = Color(0xFF8C8C8C),
+        containerLight = Color(0xFFECECEC),
+        onContainerLight = Color(0xFF1E1E1E),
+        containerDark = Color(0xFF2A2A2A),
+        onContainerDark = Color(0xFFF5F5F5),
+        bubbleTopLight = Color(0xFF525252),
+        bubbleBottomLight = Color(0xFF404040),
+        bubbleTopDark = Color(0xFF4D4D4D),
+        bubbleBottomDark = Color(0xFF3A3A3A),
+        incomingLight = Color(0xFFFFFFFF),
+        incomingDark = Color(0xFF171717)
     ),
-    ROSE(
-        label = "Rose",
-        primaryLight = Color(0xFFC03B5A),
-        primaryDark = Color(0xFFE86685),
-        secondaryAccent = WarmCharcoalMuted,
-        containerLight = Color(0xFFFCE5EB),
-        onContainerLight = Color(0xFF4F1322),
-        containerDark = Color(0xFF2E1A20),
-        onContainerDark = Color(0xFFFFD6DF)
+    SILVER(
+        label = "Ash",
+        primaryLight = Color(0xFF525252),
+        primaryDark = Color(0xFFC4C4C4),
+        secondaryAccent = Color(0xFF9A9A9A),
+        containerLight = Color(0xFFF2F2F2),
+        onContainerLight = Color(0xFF262626),
+        containerDark = Color(0xFF2E2E2E),
+        onContainerDark = Color(0xFFF5F5F5),
+        bubbleTopLight = Color(0xFF6B6B6B),
+        bubbleBottomLight = Color(0xFF525252),
+        bubbleTopDark = Color(0xFF636363),
+        bubbleBottomDark = Color(0xFF4E4E4E),
+        incomingLight = Color(0xFFFFFFFF),
+        incomingDark = Color(0xFF171717)
     ),
-    INK(
-        label = "Ink",
-        primaryLight = Color(0xFF1F1F21),
-        primaryDark = Color(0xFFEBE7DF),
-        secondaryAccent = WarmCharcoalMuted,
-        containerLight = Color(0xFFEAE6DE),
-        onContainerLight = Color(0xFF161616),
-        containerDark = Color(0xFF272624),
-        onContainerDark = Color(0xFFF4F1EC)
+    CHALK(
+        label = "Chalk",
+        primaryLight = Color(0xFF171717),
+        primaryDark = Color(0xFFF5F5F5),
+        secondaryAccent = Color(0xFF737373),
+        containerLight = Color(0xFFECECEC),
+        onContainerLight = Color(0xFF0A0A0A),
+        containerDark = Color(0xFF242424),
+        onContainerDark = Color(0xFFFFFFFF),
+        bubbleTopLight = Color(0xFFEAEAEA),
+        bubbleBottomLight = Color(0xFFDDDDDD),
+        bubbleTopDark = Color(0xFFE8E8E8),
+        bubbleBottomDark = Color(0xFFD6D6D6),
+        incomingLight = Color(0xFFFFFFFF),
+        incomingDark = Color(0xFF171717),
+        onBubbleDark = Color(0xFF111111),
+        onBubbleLight = Color(0xFF111111)
     );
 
     fun primary(isDark: Boolean): Color = if (isDark) primaryDark else primaryLight
 
-    fun onPrimary(isDark: Boolean): Color = when {
-        this == INK && isDark -> Color(0xFF141414)
-        this == AMBER && isDark -> Color(0xFF1A1208)
-        else -> Color(0xFFFFFFFF)
-    }
+    fun onPrimary(isDark: Boolean): Color = if (isDark) Color(0xFF0A0A0A) else Color(0xFFFFFFFF)
 
-    fun brandGradient(isDark: Boolean): Brush = SolidColor(primary(isDark))
+    fun outgoingTop(isDark: Boolean): Color = if (isDark) bubbleTopDark else bubbleTopLight
 
-    fun outgoingBubbleBrush(isDark: Boolean): Brush = SolidColor(primary(isDark))
+    fun outgoingBottom(isDark: Boolean): Color = if (isDark) bubbleBottomDark else bubbleBottomLight
+
+    fun onOutgoingBubble(isDark: Boolean): Color = if (isDark) onBubbleDark else onBubbleLight
+
+    fun incomingSurface(isDark: Boolean): Color = if (isDark) incomingDark else incomingLight
+
+    fun brandGradient(isDark: Boolean): Brush = Brush.linearGradient(
+        colors = listOf(outgoingTop(isDark), outgoingBottom(isDark))
+    )
+
+    fun outgoingBubbleBrush(isDark: Boolean): Brush = Brush.linearGradient(
+        colors = listOf(outgoingTop(isDark), outgoingBottom(isDark))
+    )
 
     companion object {
-        val OCEAN: UniversAccentTheme get() = CORAL
-        fun fromKey(key: String?): UniversAccentTheme =
-            entries.firstOrNull { it.name.equals(key?.trim(), ignoreCase = true) } ?: CORAL
+        // Legacy aliases kept so existing call sites & stored prefs keep working seamlessly
+        val EMERALD: UniversAccentTheme get() = NOIR
+        val JADE: UniversAccentTheme get() = GRAPHITE
+        val AMBER: UniversAccentTheme get() = SLATE
+        val IRIS: UniversAccentTheme get() = SILVER
+        val IVORY: UniversAccentTheme get() = CHALK
+        val CORAL: UniversAccentTheme get() = NOIR
+        val SAGE: UniversAccentTheme get() = GRAPHITE
+        val ROSE: UniversAccentTheme get() = SILVER
+        val INK: UniversAccentTheme get() = CHALK
+        val OCEAN: UniversAccentTheme get() = NOIR
+
+        fun fromKey(key: String?): UniversAccentTheme = when (key?.trim()?.uppercase()) {
+            "GRAPHITE", "JADE", "SAGE" -> GRAPHITE
+            "SLATE", "AMBER" -> SLATE
+            "SILVER", "IRIS", "ROSE" -> SILVER
+            "CHALK", "IVORY", "INK" -> CHALK
+            else -> NOIR
+        }
     }
 }
 
 // =====================================================================
-// Compatibility aliases remapped cleanly to Warm Charcoal & Coral
+// Compatibility aliases remapped strictly to Pure Black & White
 // =====================================================================
-val TelegramBlue = AccentCoral
-val TelegramBlueDeep = AccentCoralDeep
-val TelegramBlueBright = Color(0xFFFF7354)
-val TelegramSteelBlue = Color(0xFF6B655D)
-val TelegramSteelBlueDark = Color(0xFF4C4742)
+val TelegramBlue = MonoWhite
+val TelegramBlueDeep = MonoBlack
+val TelegramBlueBright = Color(0xFFE5E5E5)
+val TelegramSteelBlue = Color(0xFF525252)
+val TelegramSteelBlueDark = Color(0xFF2B2B2B)
 
-val TelegramIndigo = Color(0xFF5D5750)
-val TelegramTeal = SemanticSuccess
-val TelegramGreen = SemanticSuccess
-val TelegramTickGreen = SemanticSuccess
-val TelegramRed = SemanticError
-val TelegramOrange = SemanticAmber
-val TelegramPink = Color(0xFFD95370)
-val TelegramViolet = Color(0xFF6B655D)
+val TelegramIndigo = Color(0xFF8C8C8C)
+val TelegramTeal = Color(0xFF9E9E9E)
+val TelegramGreen = Color(0xFFD4D4D4)
+val TelegramTickGreen = MonoWhite
+val TelegramRed = Color(0xFFB3B3B3)
+val TelegramOrange = Color(0xFFC4C4C4)
+val TelegramPink = Color(0xFF9E9E9E)
+val TelegramViolet = Color(0xFF7D7D7D)
 
-val TelegramBlueContainerLight = Color(0xFFFCE9E4)
-val TelegramOnBlueContainerLight = Color(0xFF54180B)
-val TelegramRedContainerLight = Color(0xFFFDE8E8)
-val TelegramOnRedContainerLight = Color(0xFF7D191D)
-val TelegramGreenContainerLight = Color(0xFFE3F4EA)
-val TelegramOnGreenContainerLight = Color(0xFF114D2F)
+val TelegramBlueContainerLight = Color(0xFFEDEDED)
+val TelegramOnBlueContainerLight = MonoBlack
+val TelegramRedContainerLight = Color(0xFFE8E8E8)
+val TelegramOnRedContainerLight = MonoBlack
+val TelegramGreenContainerLight = Color(0xFFEDEDED)
+val TelegramOnGreenContainerLight = MonoBlack
 
-val TelegramLightBackground = WarmLightBg
-val TelegramLightGroupedBackground = WarmLightBg
-val TelegramLightCardSurface = WarmLightSurface
-val TelegramLightElevatedSurface = WarmLightElevated
-val TelegramLightFill = WarmLightElevated
-val TelegramLightLabel = WarmLightText
-val TelegramLightSecondaryLabel = WarmLightMuted
-val TelegramLightDivider = WarmLightHairline
+val TelegramLightBackground = MonoLightBg
+val TelegramLightGroupedBackground = MonoLightBg
+val TelegramLightCardSurface = MonoLightSurface
+val TelegramLightElevatedSurface = MonoLightElevated
+val TelegramLightFill = MonoLightElevated
+val TelegramLightLabel = MonoBlack
+val TelegramLightSecondaryLabel = MonoLightMuted
+val TelegramLightDivider = MonoLightHairline
 
-val TelegramOutgoingBubbleLight = Color(0xFFE64827)
-val TelegramOutgoingTextLight = Color(0xFFFFFFFF)
-val TelegramOutgoingSubtleLight = Color(0xE0FFFFFF)
-val TelegramIncomingBubbleLight = WarmLightSurface
-val TelegramIncomingTextLight = WarmLightText
-val TelegramIncomingSubtleLight = WarmLightMuted
+val TelegramOutgoingBubbleLight = UniversOutgoingTopLight
+val TelegramOutgoingTextLight = MonoWhite
+val TelegramOutgoingSubtleLight = Color(0xCCFFFFFF)
+val TelegramIncomingBubbleLight = MonoIncomingLight
+val TelegramIncomingTextLight = MonoBlack
+val TelegramIncomingSubtleLight = MonoLightMuted
 
-val TelegramDarkBlue = AccentCoral
-val TelegramDarkBlueDeep = AccentCoralDeep
-val TelegramDarkBar = WarmCharcoalBg
-val TelegramDarkBackground = WarmCharcoalBg
-val TelegramDarkCardSurface = WarmCharcoalSurface
-val TelegramDarkElevatedSurface = WarmCharcoalElevated
-val TelegramDarkChatCanvas = WarmCharcoalBg
-val TelegramDarkFill = WarmCharcoalElevated
-val TelegramDarkLabel = WarmCharcoalText
-val TelegramDarkSecondaryLabel = WarmCharcoalMuted
-val TelegramDarkDivider = WarmCharcoalHairline
+val TelegramDarkBlue = MonoWhite
+val TelegramDarkBlueDeep = Color(0xFFCCCCCC)
+val TelegramDarkBar = MonoBlack
+val TelegramDarkBackground = MonoBlack
+val TelegramDarkCardSurface = MonoDarkSurface
+val TelegramDarkElevatedSurface = MonoDarkElevated
+val TelegramDarkChatCanvas = MonoBlack
+val TelegramDarkFill = MonoDarkElevated
+val TelegramDarkLabel = MonoWhite
+val TelegramDarkSecondaryLabel = MonoDarkMuted
+val TelegramDarkDivider = MonoDarkHairline
 
-val TelegramOutgoingBubbleDark = AccentCoral
-val TelegramOutgoingTextDark = Color(0xFFFFFFFF)
-val TelegramOutgoingSubtleDark = Color(0xE0FFFFFF)
-val TelegramIncomingBubbleDark = WarmCharcoalSurface
-val TelegramIncomingTextDark = WarmCharcoalText
-val TelegramIncomingSubtleDark = WarmCharcoalMuted
+val TelegramOutgoingBubbleDark = UniversOutgoingTopDark
+val TelegramOutgoingTextDark = OledWhite
+val TelegramOutgoingSubtleDark = Color(0xB8FFFFFF)
+val TelegramIncomingBubbleDark = MonoIncomingDark
+val TelegramIncomingTextDark = MonoWhite
+val TelegramIncomingSubtleDark = MonoDarkMuted
 
-// Token Aliases (kept so existing screens compile cleanly without navy/blue leftovers)
-val IosBlue = AccentCoral
-val IosBlueDeep = AccentCoralDeep
-val IosBlueBright = Color(0xFFFF7354)
-val IosIndigo = TelegramIndigo
-val IosTeal = SemanticSuccess
-val IosGreen = SemanticSuccess
-val IosRed = SemanticError
-val IosOrange = SemanticAmber
-val IosPink = TelegramPink
+// Token Aliases (pure black & white across all screens)
+val IosBlue = MonoWhite
+val IosBlueDeep = MonoBlack
+val IosBlueBright = Color(0xFFE0E0E0)
+val IosIndigo = Color(0xFF8C8C8C)
+val IosTeal = Color(0xFF9E9E9E)
+val IosGreen = Color(0xFFD4D4D4)
+val IosRed = Color(0xFFB3B3B3)
+val IosOrange = Color(0xFFC4C4C4)
+val IosPink = Color(0xFF9E9E9E)
 
 val IosBlueContainerLight = TelegramBlueContainerLight
 val IosOnBlueContainerLight = TelegramOnBlueContainerLight
@@ -200,74 +316,90 @@ val IosOnRedContainerLight = TelegramOnRedContainerLight
 val IosGreenContainerLight = TelegramGreenContainerLight
 val IosOnGreenContainerLight = TelegramOnGreenContainerLight
 
-val IosLightGroupedBackground = WarmLightBg
-val IosLightCardSurface = WarmLightSurface
-val IosLightBubbleIncoming = WarmLightSurface
-val IosLightFill = WarmLightElevated
-val IosLightLabel = WarmLightText
-val IosLightSecondaryLabel = WarmLightMuted
-val IosLightSeparator = WarmLightHairline
-val IosLightHairline = WarmLightHairline
+val IosLightGroupedBackground = MonoLightBg
+val IosLightCardSurface = MonoLightSurface
+val IosLightBubbleIncoming = MonoIncomingLight
+val IosLightFill = MonoLightElevated
+val IosLightLabel = MonoBlack
+val IosLightSecondaryLabel = MonoLightMuted
+val IosLightSeparator = MonoLightHairline
+val IosLightHairline = MonoLightHairline
 
-val IosDarkBlue = AccentCoral
-val IosDarkBlueDeep = AccentCoralDeep
-val IosDarkIndigo = TelegramIndigo
-val IosDarkTeal = SemanticSuccess
-val IosDarkGreen = SemanticSuccess
-val IosDarkRed = SemanticError
-val IosDarkOrange = SemanticAmber
-val IosDarkPink = TelegramPink
+val IosDarkBlue = MonoWhite
+val IosDarkBlueDeep = Color(0xFFCCCCCC)
+val IosDarkIndigo = Color(0xFF8C8C8C)
+val IosDarkTeal = Color(0xFF9E9E9E)
+val IosDarkGreen = Color(0xFFD4D4D4)
+val IosDarkRed = Color(0xFFB3B3B3)
+val IosDarkOrange = Color(0xFFC4C4C4)
+val IosDarkPink = Color(0xFF9E9E9E)
 
-val IosBlueContainerDark = Color(0xFF2D1B17)
-val IosOnBlueContainerDark = Color(0xFFFFD8CE)
-val IosRedContainerDark = Color(0xFF33191B)
-val IosOnRedContainerDark = Color(0xFFFFCDD0)
-val IosGreenContainerDark = Color(0xFF152920)
-val IosOnGreenContainerDark = Color(0xFFC2EED5)
+val IosBlueContainerDark = Color(0xFF1F1F1F)
+val IosOnBlueContainerDark = MonoWhite
+val IosRedContainerDark = Color(0xFF262626)
+val IosOnRedContainerDark = Color(0xFFE5E5E5)
+val IosGreenContainerDark = Color(0xFF1F1F1F)
+val IosOnGreenContainerDark = MonoWhite
 
-val IosDarkBackground = WarmCharcoalBg
-val IosDarkCardSurface = WarmCharcoalSurface
-val IosDarkBubbleIncoming = WarmCharcoalSurface
-val IosDarkFill = WarmCharcoalElevated
-val IosDarkLabel = WarmCharcoalText
-val IosDarkSecondaryLabel = WarmCharcoalMuted
-val IosDarkSeparator = WarmCharcoalHairline
-val IosDarkHairline = WarmCharcoalHairline
+val IosDarkBackground = MonoBlack
+val IosDarkCardSurface = MonoDarkSurface
+val IosDarkBubbleIncoming = MonoIncomingDark
+val IosDarkFill = MonoDarkElevated
+val IosDarkLabel = MonoWhite
+val IosDarkSecondaryLabel = MonoDarkMuted
+val IosDarkSeparator = MonoDarkHairline
+val IosDarkHairline = MonoDarkHairline
 
-val OnlinePresenceGreen = SemanticSuccess
-val AwayPresenceAmber = SemanticAmber
-val ErrorRed = SemanticError
+val AwayPresenceAmber = Color(0xFF9A9A9A)
+val ErrorRed = Color(0xFFB3B3B3)
 val ErrorContainerLight = TelegramRedContainerLight
 val ErrorContainerDark = IosRedContainerDark
 
-val DynamicIslandDarkSurface = WarmCharcoalSurface
-val DynamicIslandDarkBorder = WarmCharcoalHairline
-val AuroraCyan = AccentCoral
-val AuroraViolet = Color(0xFF3D3833)
+val DynamicIslandDarkSurface = MonoDarkSurface
+val DynamicIslandDarkBorder = MonoDarkHairline
+val AuroraCyan = MonoWhite
+val AuroraViolet = Color(0xFF8C8C8C)
 
-// Warm editorial muted fallback avatar palette (flat earthy tones)
-val AvatarToneSlate = Color(0xFF4F4C48)
-val AvatarToneSteelBlue = Color(0xFF5D534A)
-val AvatarToneSage = Color(0xFF3F5B4F)
-val AvatarToneClay = Color(0xFF8C4A39)
-val AvatarToneIndigo = Color(0xFF5B4E57)
-val AvatarToneTeal = Color(0xFF3B5A5B)
+// Monochrome editorial fallback avatar palette
+val AvatarToneSlate = Color(0xFF242424)
+val AvatarToneSteelBlue = Color(0xFF333333)
+val AvatarToneSage = Color(0xFF424242)
+val AvatarToneClay = Color(0xFF525252)
+val AvatarToneIndigo = Color(0xFF2B2B2B)
+val AvatarToneTeal = Color(0xFF3A3A3A)
 
-val BadgeSapphire = AccentCoral
-val BadgeCoral = AccentCoral
-val BadgeEmerald = SemanticSuccess
-val BadgeAmber = SemanticAmber
-val BadgeCyan = AccentCoral
-val BadgeSlateBlue = TelegramIndigo
-val BadgeRose = SemanticError
+// Filter & priority badge tokens (monochrome hierarchy)
+val BadgeSapphire = MonoWhite
+val BadgeCoral = MonoWhite
+val BadgeEmerald = MonoWhite
+val BadgeAmber = Color(0xFFD9D9D9)
+val BadgeCyan = MonoWhite
+val BadgeSlateBlue = Color(0xFFA3A3A3)
+val BadgeRose = Color(0xFFB3B3B3)
 
 object PulseBrushes {
-    val BrandGradient: Brush = SolidColor(AccentCoral)
-    val OutgoingBubbleLight: Brush = SolidColor(TelegramOutgoingBubbleLight)
-    val OutgoingBubbleDark: Brush = SolidColor(TelegramOutgoingBubbleDark)
-    val UnreadBadgeGradient: Brush = SolidColor(AccentCoral)
-    val SavedNotesGradientLight: Brush = SolidColor(WarmLightSurface)
-    val SavedNotesGradientDark: Brush = SolidColor(WarmCharcoalSurface)
-    val SpotlightCardLight: Brush = SolidColor(WarmLightSurface)
-    val SpotlightCardDark: Brush = SolidColor(WarmCharcoalSurface)
+    val BrandGradient: Brush = Brush.linearGradient(
+        colors = listOf(Color(0xFFFFFFFF), Color(0xFFD4D4D4))
+    )
+    val OutgoingBubbleLight: Brush = Brush.linearGradient(
+        colors = listOf(UniversOutgoingTopLight, UniversOutgoingBottomLight)
+    )
+    val OutgoingBubbleDark: Brush = Brush.linearGradient(
+        colors = listOf(UniversOutgoingTopDark, UniversOutgoingBottomDark)
+    )
+    val UnreadBadgeGradient: Brush = Brush.linearGradient(
+        colors = listOf(Color(0xFFFFFFFF), Color(0xFFE0E0E0))
+    )
+    val SavedNotesGradientLight: Brush = Brush.linearGradient(
+        colors = listOf(Color(0xFFFFFFFF), Color(0xFFF2F2F2))
+    )
+    val SavedNotesGradientDark: Brush = Brush.linearGradient(
+        colors = listOf(Color(0xFF141414), Color(0xFF0A0A0A))
+    )
+    val SpotlightCardLight: Brush = Brush.linearGradient(
+        colors = listOf(Color(0xFFFFFFFF), Color(0xFFF5F5F5))
+    )
+    val SpotlightCardDark: Brush = Brush.linearGradient(
+        colors = listOf(Color(0xFF121212), Color(0xFF0A0A0A))
+    )
 }

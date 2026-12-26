@@ -99,16 +99,16 @@ object BubbleUnlockTimings {
  * Palette used across the Bubble unlock scan mesh and layered liquid wave wipe.
  */
 private object BubbleWavePalette {
-    val DeepNavy = Color(0xFF0E0E0F)
-    val ModalSurface = Color(0xFF171718)
-    val ModalBorder = Color(0x2EFF5A36)
-    val Scrim = Color(0xB809090A)
-    val ElectricBlue = Color(0xFFFF5A36)
-    val SkyCyan = Color(0xFFFF7A5C)
-    val Periwinkle = Color(0xFFD99A78)
-    val SoftLilac = Color(0xFFF4F1EC)
-    val MintGlow = UniversSuccess
-    val MintBright = Color(0xFF4ADE80)
+    val DeepNavy = Color(0xFF000000)
+    val ModalSurface = Color(0xFF0D0D0D)
+    val ModalBorder = Color(0x3DFFFFFF)
+    val Scrim = Color(0xCC000000)
+    val ElectricBlue = Color(0xFFFFFFFF)
+    val SkyCyan = Color(0xFFD9D9D9)
+    val Periwinkle = Color(0xFFA6A6A6)
+    val SoftLilac = Color(0xFFFFFFFF)
+    val MintGlow = Color(0xFFE5E5E5)
+    val MintBright = Color(0xFFFFFFFF)
 }
 
 /**
@@ -331,7 +331,7 @@ fun BubbleUnlockModalOverlay(
                                 text = "Cancel",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xFF9A958C)
+                                color = Color(0xFF9A9A9A)
                             )
                         }
                     } else {
@@ -638,7 +638,7 @@ private fun BubbleProgressRingCanvas(modifier: Modifier = Modifier) {
 
         // Subtle track ring
         drawCircle(
-            color = Color(0x285CC6FF),
+            color = Color.White.copy(alpha = 0.16f),
             radius = radius,
             center = Offset(cx, cy),
             style = Stroke(width = strokePx)
@@ -904,7 +904,7 @@ fun BubbleWaveTransitionOverlay(
                     phaseRad = phase,
                     frequency = 2.1f,
                     fillBrush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF171718), BubbleWavePalette.DeepNavy)
+                        colors = listOf(Color(0xFF141414), BubbleWavePalette.DeepNavy)
                     ),
                     widthPx = w,
                     heightPx = h

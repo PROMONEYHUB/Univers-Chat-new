@@ -18,8 +18,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,10 +35,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -82,15 +92,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.example.R
-import com.example.ui.components.BubbleAmbientField
 import com.example.ui.components.LocalReduceMotion
 import com.example.ui.components.Motion
 import com.example.ui.components.rememberMotionHaptics
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.PulseChatTheme
-import com.example.ui.theme.TelegramDarkBackground
-import com.example.ui.theme.TelegramDarkCardSurface
-import com.example.ui.theme.UniversPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -100,9 +107,9 @@ private enum class AuthStep {
     CODE
 }
 
-private val HeroBackground = Color(0xFF0E0E0F)
-private val HeroPrimaryText = Color(0xFFF4F1EC)
-private val HeroSecondaryText = Color(0xFF9A958C)
+private val HeroBackground = Color(0xFF000000)
+private val HeroPrimaryText = Color(0xFFFFFFFF)
+private val HeroSecondaryText = Color(0xFF9A9A9A)
 
 private fun isNetworkOnline(context: Context): Boolean {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
@@ -459,7 +466,7 @@ private fun Modifier.sharedAuthBrandMark(
 }
 
 /**
- * 1. Hero Screen — Full-bleed dark background, no card, no border, no glow.
+ * 1. Hero Screen — Architectural monochrome welcome adapting cleanly to Light, Dark, and OLED.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -476,18 +483,15 @@ fun AuthHeroScreen(
     val isPreview = LocalInspectionMode.current
     val view = LocalView.current
 
-    // Keep system bar icons light while full-bleed dark Hero is shown
+    // Keep system bar icons legible against active Light / Dark / OLED theme canvas
     if (!view.isInEditMode) {
-        val originalIsDark = tokens.isDark
-        DisposableEffect(view, originalIsDark) {
+        val isDark = tokens.isDark
+        DisposableEffect(view, isDark) {
             val window = (view.context as? Activity)?.window
             val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-            controller?.isAppearanceLightStatusBars = false
-            controller?.isAppearanceLightNavigationBars = false
-            onDispose {
-                controller?.isAppearanceLightStatusBars = !originalIsDark
-                controller?.isAppearanceLightNavigationBars = !originalIsDark
-            }
+            controller?.isAppearanceLightStatusBars = !isDark
+            controller?.isAppearanceLightNavigationBars = !isDark
+            onDispose {}
         }
     }
 
@@ -500,24 +504,37 @@ fun AuthHeroScreen(
         if (runIntro) {
             markDrawProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
             )
             nameAlphaProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
             )
             buttonSlideProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
             )
             AuthLaunchState.heroIntroCompleted = true
         }
     }
 
-    val legalText = remember(onOpenTerms, onOpenPrivacy) {
+    val primaryTextColor = tokens.textPrimary
+    val secondaryTextColor = tokens.textSecondary
+    val cardSurface = when {
+        tokens.isOled -> Color(0xFF0A0A0A)
+        tokens.isDark -> tokens.surfaceElevated
+        else -> Color(0xFFFFFFFF)
+    }
+    val iconWellColor = when {
+        tokens.isOled -> Color(0xFF141414)
+        tokens.isDark -> Color(0xFF242424)
+        else -> Color(0xFFF2F2F2)
+    }
+
+    val legalText = remember(onOpenTerms, onOpenPrivacy, primaryTextColor) {
         val linkStyle = TextLinkStyles(
             style = SpanStyle(
-                color = Color(0xFFFF5A36),
+                color = primaryTextColor,
                 fontWeight = FontWeight.Medium,
                 textDecoration = TextDecoration.Underline
             )
@@ -549,52 +566,68 @@ fun AuthHeroScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF141312),
-                        HeroBackground,
-                        Color(0xFF0B0B0C)
-                    )
-                )
-            )
+            .background(tokens.canvasBase)
     ) {
         val minHeight = maxHeight
-        BubbleAmbientField(modifier = Modifier.fillMaxSize())
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = minHeight)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Upper midnight-navy hero stage with glowing BrandMark orb
+            // Top minimal privacy badge
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .clip(CircleShape)
+                    .background(cardSurface)
+                    .border(0.8.dp, tokens.borderArchitectural, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = secondaryTextColor,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = "END-TO-END ENCRYPTED",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.1.sp
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = secondaryTextColor
+                )
+            }
+
+            // Center hero identity + structured feature highlights
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(top = 56.dp, start = 24.dp, end = 24.dp, bottom = 28.dp)
+                    .widthIn(max = 420.dp)
+                    .padding(vertical = 24.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier
-                            .size(188.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFFFF5A36).copy(alpha = 0.24f),
-                                        UniversPrimary.copy(alpha = 0.14f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(26.dp))
+                ) {
                     BrandMark(
-                        size = 132.dp,
+                        size = 48.dp,
                         animateDrawIntro = false,
                         enableIdleFloat = markDrawProgress.value >= 0.99f,
                         drawProgressOverride = markDrawProgress.value,
@@ -607,153 +640,186 @@ fun AuthHeroScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.graphicsLayer {
                         val p = nameAlphaProgress.value
                         alpha = p
-                        translationY = (1f - p) * 12.dp.toPx()
+                        translationY = (1f - p) * 10.dp.toPx()
                     }
                 ) {
                     Text(
                         text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 44.sp,
-                            lineHeight = 48.sp
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 36.sp,
+                            lineHeight = 40.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.1).sp
                         ),
-                        color = HeroPrimaryText,
+                        color = primaryTextColor,
                         textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Instant, private messaging.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = HeroSecondaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "Private messaging, built for clarity.",
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = PlusJakartaSansFontFamily
+                        ),
+                        color = secondaryTextColor,
                         textAlign = TextAlign.Center
                     )
                 }
-            }
 
-            // Curved swooping bottom action panel matching AppLockOverlay
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-            ) {
-                Canvas(
-                    modifier = Modifier
-                        .matchParentSize()
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    val sheetPath = Path().apply {
-                        moveTo(0f, 44.dp.toPx())
-                        cubicTo(
-                            w * 0.28f, -10.dp.toPx(),
-                            w * 0.68f, 76.dp.toPx(),
-                            w, 16.dp.toPx()
-                        )
-                        lineTo(w, h)
-                        lineTo(0f, h)
-                        close()
-                    }
-                    drawPath(
-                        path = sheetPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF171718),
-                                Color(0xFF141415),
-                                Color(0xFF0E0E0F)
-                            )
-                        )
-                    )
-                    val rimPath = Path().apply {
-                        moveTo(0f, 44.dp.toPx())
-                        cubicTo(
-                            w * 0.28f, -10.dp.toPx(),
-                            w * 0.68f, 76.dp.toPx(),
-                            w, 16.dp.toPx()
-                        )
-                    }
-                    drawPath(
-                        path = rimPath,
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color(0xFFFF5A36).copy(alpha = 0.42f),
-                                Color(0xFFF4F1EC).copy(alpha = 0.14f),
-                                Color(0xFFFF5A36).copy(alpha = 0.20f)
-                            )
-                        ),
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-                }
+                Spacer(modifier = Modifier.height(34.dp))
 
+                // Clean monochrome architectural capability card
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .widthIn(max = 460.dp)
-                        .navigationBarsPadding()
-                        .padding(top = 74.dp, start = 24.dp, end = 24.dp, bottom = 28.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(20.dp))
                         .graphicsLayer {
-                            val p = buttonSlideProgress.value
+                            val p = nameAlphaProgress.value
                             alpha = p
-                            translationY = (1f - p) * 20.dp.toPx()
+                            translationY = (1f - p) * 14.dp.toPx()
                         }
                 ) {
-                    Text(
-                        text = "Conversations that feel alive",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.2).sp
-                        ),
-                        color = HeroPrimaryText,
-                        textAlign = TextAlign.Center
+                    HeroFeatureRow(
+                        icon = Icons.Rounded.Bolt,
+                        title = "Fast messaging",
+                        subtitle = "Replies, threads, schedules & reminders",
+                        iconWellColor = iconWellColor,
+                        primaryColor = primaryTextColor,
+                        secondaryColor = secondaryTextColor
                     )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = "Fast chats, crisp voice & video calls, and private device lock.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = HeroSecondaryText,
-                        textAlign = TextAlign.Center
+                    HorizontalDivider(
+                        thickness = 0.6.dp,
+                        color = tokens.borderArchitectural,
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
-
-                    Spacer(modifier = Modifier.height(22.dp))
-
-                    AuthContinueButton(
-                        text = "Start messaging",
-                        onClick = onStartMessaging,
-                        enabled = true,
-                        isLoading = false,
-                        forceDarkSurfaceContrast = true,
-                        testTag = "hero_start_messaging_button"
+                    HeroFeatureRow(
+                        icon = Icons.Rounded.Call,
+                        title = "Voice & video calls",
+                        subtitle = "Crisp calls and live-waveform voice notes",
+                        iconWellColor = iconWellColor,
+                        primaryColor = primaryTextColor,
+                        secondaryColor = secondaryTextColor
                     )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = legalText,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            color = HeroSecondaryText,
-                            textAlign = TextAlign.Center
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                            .testTag("hero_legal_caption")
+                    HorizontalDivider(
+                        thickness = 0.6.dp,
+                        color = tokens.borderArchitectural,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    HeroFeatureRow(
+                        icon = Icons.Rounded.Shield,
+                        title = "Private by default",
+                        subtitle = "Encrypted chats and optional device lock",
+                        iconWellColor = iconWellColor,
+                        primaryColor = primaryTextColor,
+                        secondaryColor = secondaryTextColor
                     )
                 }
             }
+
+            // Bottom high-contrast action dock
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .padding(bottom = 8.dp)
+                    .graphicsLayer {
+                        val p = buttonSlideProgress.value
+                        alpha = p
+                        translationY = (1f - p) * 16.dp.toPx()
+                    }
+            ) {
+                AuthContinueButton(
+                    text = "Start messaging",
+                    onClick = onStartMessaging,
+                    enabled = true,
+                    isLoading = false,
+                    testTag = "hero_start_messaging_button"
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = legalText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = secondaryTextColor,
+                        textAlign = TextAlign.Center
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .testTag("hero_legal_caption")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroFeatureRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    iconWellColor: Color,
+    primaryColor: Color,
+    secondaryColor: Color
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(iconWellColor)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = primaryColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = primaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = PlusJakartaSansFontFamily,
+                    fontSize = 12.5.sp
+                ),
+                color = secondaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -813,6 +879,12 @@ fun AuthPhoneScreen(
             )
         )
 
+        val cardSurface = when {
+            tokens.isOled -> Color(0xFF0A0A0A)
+            tokens.isDark -> tokens.surfaceElevated
+            else -> Color(0xFFFFFFFF)
+        }
+
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -828,43 +900,80 @@ fun AuthPhoneScreen(
             ) {
                 Spacer(modifier = Modifier.height(16.dp))
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(cardSurface)
+                        .border(0.8.dp, tokens.borderArchitectural, CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "STEP 1 OF 2",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.0.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textSecondary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 Text(
                     text = "Your phone number",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.6).sp
+                    ),
                     color = tokens.textPrimary
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "We will send a 6-digit code to your WhatsApp",
-                    style = MaterialTheme.typography.bodyLarge,
+                    text = "We will send a 6-digit verification code to your WhatsApp.",
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = PlusJakartaSansFontFamily
+                    ),
                     color = tokens.textSecondary
                 )
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
-                AuthCountryRow(
-                    selectedCountry = selectedCountry,
-                    onClick = onCountryClick,
-                    enabled = !isLoading
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(20.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AuthCountryRow(
+                        selectedCountry = selectedCountry,
+                        onClick = onCountryClick,
+                        enabled = !isLoading
+                    )
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                AuthPhoneNumberField(
-                    phoneInput = phoneInput,
-                    onPhoneInputChange = onPhoneInputChange,
-                    selectedCountry = selectedCountry,
-                    onInternationalCountryDetected = onInternationalCountryDetected,
-                    onSubmit = {
-                        if (isPhoneValid && !isLoading) onContinue()
-                    },
-                    focusRequester = focusRequester,
-                    enabled = !isLoading,
-                    isError = errorMessage != null
-                )
+                    AuthPhoneNumberField(
+                        phoneInput = phoneInput,
+                        onPhoneInputChange = onPhoneInputChange,
+                        selectedCountry = selectedCountry,
+                        onInternationalCountryDetected = onInternationalCountryDetected,
+                        onSubmit = {
+                            if (isPhoneValid && !isLoading) onContinue()
+                        },
+                        focusRequester = focusRequester,
+                        enabled = !isLoading,
+                        isError = errorMessage != null
+                    )
+                }
 
                 Box(
                     modifier = Modifier
@@ -947,6 +1056,11 @@ fun AuthCodeScreen(
     }
 
     val isEntering = otpAnimationController.state == OtpVerificationState.Entering && !isLoading
+    val cardSurface = when {
+        tokens.isOled -> Color(0xFF0A0A0A)
+        tokens.isDark -> tokens.surfaceElevated
+        else -> Color(0xFFFFFFFF)
+    }
 
     Column(
         modifier = modifier
@@ -985,10 +1099,37 @@ fun AuthCodeScreen(
             ) {
                 Spacer(modifier = Modifier.height(16.dp))
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(cardSurface)
+                        .border(0.8.dp, tokens.borderArchitectural, CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "STEP 2 OF 2",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.0.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textSecondary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 Text(
                     text = "Enter the code",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.6).sp
+                    ),
                     color = tokens.textPrimary
                 )
 
@@ -996,7 +1137,9 @@ fun AuthCodeScreen(
 
                 Text(
                     text = "We sent it to WhatsApp $formattedPhone",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = PlusJakartaSansFontFamily
+                    ),
                     color = tokens.textSecondary
                 )
 
@@ -1010,20 +1153,31 @@ fun AuthCodeScreen(
                 ) {
                     Text(
                         text = "Wrong number?",
-                        color = tokens.accentBlue,
-                        fontWeight = FontWeight.SemiBold
+                        color = tokens.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        textDecoration = TextDecoration.Underline
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                UniversOtpBoxes(
-                    code = otpCode,
-                    onCodeChange = onOtpCodeChange,
-                    controller = otpAnimationController,
-                    isPhoneLoading = isLoading,
-                    errorMessage = errorMessage
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(cardSurface)
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 20.dp)
+                ) {
+                    UniversOtpBoxes(
+                        code = otpCode,
+                        onCodeChange = onOtpCodeChange,
+                        controller = otpAnimationController,
+                        isPhoneLoading = isLoading,
+                        errorMessage = errorMessage
+                    )
+                }
 
                 Box(
                     modifier = Modifier
@@ -1044,7 +1198,7 @@ fun AuthCodeScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1054,7 +1208,9 @@ fun AuthCodeScreen(
                     if (resendSecondsRemaining > 0) {
                         Text(
                             text = "Resend code in ${formatCountdown(resendSecondsRemaining)}",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = tokens.textSecondary,
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
@@ -1069,8 +1225,9 @@ fun AuthCodeScreen(
                         ) {
                             Text(
                                 text = "Resend code",
-                                color = tokens.accentBlue,
-                                fontWeight = FontWeight.SemiBold
+                                color = tokens.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                textDecoration = TextDecoration.Underline
                             )
                         }
                     }
@@ -1107,7 +1264,7 @@ fun AuthCodeScreen(
 // ==========================================
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Hero - Dark", showBackground = true, backgroundColor = 0xFF0E0E0F)
+@Preview(name = "Hero - Dark", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewAuthHeroDark() {
     PulseChatTheme(darkTheme = true) {
@@ -1120,7 +1277,7 @@ fun PreviewAuthHeroDark() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Hero - Light", showBackground = true, backgroundColor = 0xFFFAF8F5)
+@Preview(name = "Hero - Light", showBackground = true, backgroundColor = 0xFFFFFFFF)
 @Composable
 fun PreviewAuthHeroLight() {
     PulseChatTheme(darkTheme = false) {
@@ -1133,7 +1290,7 @@ fun PreviewAuthHeroLight() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Phone - Dark", showBackground = true, backgroundColor = 0xFF0E0E0F)
+@Preview(name = "Phone - Dark", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewAuthPhoneDark() {
     PulseChatTheme(darkTheme = true) {
@@ -1153,7 +1310,7 @@ fun PreviewAuthPhoneDark() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Phone - Light", showBackground = true, backgroundColor = 0xFFFAF8F5)
+@Preview(name = "Phone - Light", showBackground = true, backgroundColor = 0xFFFFFFFF)
 @Composable
 fun PreviewAuthPhoneLight() {
     PulseChatTheme(darkTheme = false) {
@@ -1173,7 +1330,7 @@ fun PreviewAuthPhoneLight() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Code - Dark", showBackground = true, backgroundColor = 0xFF0E0E0F)
+@Preview(name = "Code - Dark", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewAuthCodeDark() {
     PulseChatTheme(darkTheme = true) {
@@ -1194,7 +1351,7 @@ fun PreviewAuthCodeDark() {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-@Preview(name = "Code - Light", showBackground = true, backgroundColor = 0xFFFAF8F5)
+@Preview(name = "Code - Light", showBackground = true, backgroundColor = 0xFFFFFFFF)
 @Composable
 fun PreviewAuthCodeLight() {
     PulseChatTheme(darkTheme = false) {

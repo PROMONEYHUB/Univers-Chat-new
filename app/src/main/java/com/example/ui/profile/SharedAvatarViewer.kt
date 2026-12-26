@@ -267,12 +267,12 @@ fun SharedAvatarViewerOverlay(
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = null,
-                                    tint = Color(0xFFFF8A8A),
+                                    tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = " Delete",
-                                    color = Color(0xFFFF8A8A),
+                                    color = Color.White,
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -302,7 +302,7 @@ private fun AvatarFullPhotoContent(
         }
     }
     Box(
-        modifier = modifier.background(Color(0xFF171718)),
+        modifier = modifier.background(Color(0xFF000000)),
         contentAlignment = Alignment.Center
     ) {
         if (isDataUri) {

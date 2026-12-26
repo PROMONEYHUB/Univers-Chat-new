@@ -14,16 +14,16 @@ object Dimens {
     val Space4 = 32.dp
 
     val ScreenPaddingHorizontal = 16.dp
-    val CardRadius = 16.dp
-    val PillRadius = 24.dp
-    val InputRadius = 22.dp
-    val BubbleRadius = 18.dp
+    val CardRadius = 20.dp
+    val PillRadius = 28.dp
+    val InputRadius = 24.dp
+    val BubbleRadius = 20.dp
     val BubbleTailCornerRadius = 4.dp
 
     val TouchMin = 48.dp
     val ButtonHeight = 52.dp
-    val ChatRowHeight = 72.dp
-    val SettingsRowHeight = 56.dp
+    val ChatRowHeight = 76.dp
+    val SettingsRowHeight = 58.dp
 
     val AvatarListSize = 52.dp
     val AvatarChatHeaderSize = 40.dp

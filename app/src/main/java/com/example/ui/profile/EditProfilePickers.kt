@@ -190,7 +190,7 @@ fun CircularAvatarCropDialog(
                         .fillMaxWidth()
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF12151C))
+                        .background(Color(0xFF000000))
                         .pointerInput(Unit) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()

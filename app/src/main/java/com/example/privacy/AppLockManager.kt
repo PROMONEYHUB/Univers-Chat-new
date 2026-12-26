@@ -1,7 +1,7 @@
 package com.example.privacy
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,30 +27,23 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.auth.BrandMark
-import com.example.ui.components.BubbleAmbientField
 import com.example.ui.components.BubbleUnlockModalOverlay
 import com.example.ui.components.BubbleUnlockPhase
 import com.example.ui.components.BubbleWaveTransitionOverlay
 import com.example.ui.theme.LocalGlassTokens
-import com.example.ui.theme.TelegramDarkBackground
-import com.example.ui.theme.TelegramDarkCardSurface
-import com.example.ui.theme.UniversPrimary
+import com.example.ui.theme.PlusJakartaSansFontFamily
 
 enum class AppLockTimeout(
     val key: String,
@@ -107,214 +100,158 @@ fun AppLockOverlay(
             .testTag("app_lock_overlay")
     ) {
         if (showLockBackdrop) {
-            Box(
+            val cardSurface = when {
+                tokens.isOled -> Color(0xFF0A0A0A)
+                tokens.isDark -> tokens.surfaceElevated
+                else -> Color(0xFFFFFFFF)
+            }
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF0A162C),
-                                TelegramDarkBackground,
-                                Color(0xFF060C18)
-                            )
-                        )
-                    )
+                    .background(tokens.canvasBase)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                BubbleAmbientField(modifier = Modifier.fillMaxSize())
+                // Top minimal status badge matching AuthHeroScreen
+                Row(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .clip(CircleShape)
+                        .background(cardSurface)
+                        .border(0.8.dp, tokens.borderArchitectural, CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "PRIVATE & LOCKED",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.1.sp
+                        ),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textSecondary
+                    )
+                }
 
-                // Upper hero zone with Bubble Chat orb logo
+                // Centered monochrome identity lockup
                 Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .padding(top = 64.dp, start = 24.dp, end = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .widthIn(max = 420.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(136.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFF5CC6FF).copy(alpha = 0.24f),
-                                            UniversPrimary.copy(alpha = 0.14f),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                        )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(cardSurface)
+                            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(26.dp))
+                    ) {
                         BrandMark(
-                            size = 86.dp,
+                            size = 48.dp,
                             enableIdleFloat = true,
                             contentDescription = "Bubble Chat"
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
 
                     Text(
                         text = "Bubble Chat",
-                        style = MaterialTheme.typography.headlineMedium.copy(
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 34.sp,
+                            lineHeight = 38.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.5).sp
+                            letterSpacing = (-1.0).sp
                         ),
-                        color = Color.White
+                        color = tokens.textPrimary,
+                        textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0x225CC6FF),
-                        modifier = Modifier.padding(top = 2.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Text(
+                        text = "Verify your identity to unlock your messages.",
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = PlusJakartaSansFontFamily
+                        ),
+                        color = tokens.textSecondary,
+                        textAlign = TextAlign.Center
+                    )
+
+                    if (!errorMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(cardSurface)
+                                .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = Color(0xFF5CC6FF),
-                                modifier = Modifier.size(14.dp)
-                            )
                             Text(
-                                text = "Private & Locked",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFD6E9FF)
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textPrimary,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
                 }
 
-                // Swooping curved bottom panel anchored at the bottom
-                Box(
+                // Bottom high-contrast monochrome unlock dock
+                Column(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        .widthIn(max = 420.dp)
+                        .padding(bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Canvas(
+                    Button(
+                        onClick = onUnlockClick,
+                        enabled = unlockPhase == BubbleUnlockPhase.IDLE,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.accentBlue,
+                            contentColor = tokens.onAccent,
+                            disabledContainerColor = tokens.accentBlue.copy(alpha = 0.28f),
+                            disabledContentColor = tokens.textSecondary
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(
+                            defaultElevation = 0.dp,
+                            pressedElevation = 0.dp
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp)
+                            .height(56.dp)
+                            .testTag("app_lock_unlock_button")
                     ) {
-                        val w = size.width
-                        val h = size.height
-                        val sheetPath = Path().apply {
-                            moveTo(0f, 54.dp.toPx())
-                            cubicTo(
-                                w * 0.28f, -10.dp.toPx(),
-                                w * 0.68f, 92.dp.toPx(),
-                                w, 18.dp.toPx()
-                            )
-                            lineTo(w, h)
-                            lineTo(0f, h)
-                            close()
-                        }
-                        drawPath(
-                            path = sheetPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFF162744),
-                                    TelegramDarkCardSurface,
-                                    Color(0xFF0E1A30)
-                                )
-                            )
+                        Icon(
+                            imageVector = Icons.Rounded.Fingerprint,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp)
                         )
-                        val rimPath = Path().apply {
-                            moveTo(0f, 54.dp.toPx())
-                            cubicTo(
-                                w * 0.28f, -10.dp.toPx(),
-                                w * 0.68f, 92.dp.toPx(),
-                                w, 18.dp.toPx()
-                            )
-                        }
-                        drawPath(
-                            path = rimPath,
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xFF5CC6FF).copy(alpha = 0.55f),
-                                    UniversPrimary.copy(alpha = 0.45f),
-                                    Color(0xFF7B8FFF).copy(alpha = 0.40f)
-                                )
-                            ),
-                            style = Stroke(width = 1.6.dp.toPx())
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .widthIn(max = 520.dp)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 28.dp)
-                            .padding(bottom = 36.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Welcome Back",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.4).sp
-                            ),
-                            color = Color.White,
-                            textAlign = TextAlign.Center
+                            text = "Unlock with Biometrics",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp
+                            )
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Verify your identity to unlock your messages",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFA6BBD9),
-                            textAlign = TextAlign.Center
-                        )
-                        if (!errorMessage.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.errorRed,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(24.dp))
-                        Button(
-                            onClick = onUnlockClick,
-                            enabled = unlockPhase == BubbleUnlockPhase.IDLE,
-                            shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = UniversPrimary,
-                                contentColor = Color.White,
-                                disabledContainerColor = UniversPrimary.copy(alpha = 0.5f),
-                                disabledContentColor = Color.White.copy(alpha = 0.7f)
-                            ),
-                            elevation = ButtonDefaults.buttonElevation(
-                                defaultElevation = 6.dp,
-                                pressedElevation = 2.dp
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("app_lock_unlock_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Fingerprint,
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Unlock with Biometrics",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.1.sp
-                                )
-                            )
-                        }
                     }
                 }
             }

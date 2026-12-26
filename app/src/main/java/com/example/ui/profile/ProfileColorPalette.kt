@@ -17,99 +17,99 @@ object ProfileColorPalette {
     val options: List<ProfileColorSpec> = listOf(
         ProfileColorSpec(
             id = "ocean",
-            label = "Ocean",
-            headerLight = Color(0xFF1F6FEB),
-            headerDark = Color(0xFF194B9E),
-            accentOnLight = Color(0xFF1355BD),
-            accentOnDark = Color(0xFF79B8FF)
+            label = "Obsidian",
+            headerLight = Color(0xFF1A1A1A),
+            headerDark = Color(0xFF141414),
+            accentOnLight = Color(0xFF111111),
+            accentOnDark = Color(0xFFF5F5F5)
         ),
         ProfileColorSpec(
             id = "cobalt",
-            label = "Cobalt",
-            headerLight = Color(0xFF2855D6),
-            headerDark = Color(0xFF1F3E99),
-            accentOnLight = Color(0xFF1E44B3),
-            accentOnDark = Color(0xFF8AA8FF)
+            label = "Carbon",
+            headerLight = Color(0xFF242424),
+            headerDark = Color(0xFF1C1C1C),
+            accentOnLight = Color(0xFF1F1F1F),
+            accentOnDark = Color(0xFFEBEBEB)
         ),
         ProfileColorSpec(
             id = "indigo",
-            label = "Indigo",
-            headerLight = Color(0xFF4F46E5),
-            headerDark = Color(0xFF3932A8),
-            accentOnLight = Color(0xFF4338CA),
-            accentOnDark = Color(0xFFA5B4FC)
+            label = "Graphite",
+            headerLight = Color(0xFF2E2E2E),
+            headerDark = Color(0xFF242424),
+            accentOnLight = Color(0xFF292929),
+            accentOnDark = Color(0xFFE0E0E0)
         ),
         ProfileColorSpec(
             id = "violet",
-            label = "Violet",
-            headerLight = Color(0xFF7C3AED),
-            headerDark = Color(0xFF5628AA),
-            accentOnLight = Color(0xFF6D28D9),
-            accentOnDark = Color(0xFFC4B5FD)
+            label = "Charcoal",
+            headerLight = Color(0xFF383838),
+            headerDark = Color(0xFF2B2B2B),
+            accentOnLight = Color(0xFF333333),
+            accentOnDark = Color(0xFFD6D6D6)
         ),
         ProfileColorSpec(
             id = "plum",
-            label = "Plum",
-            headerLight = Color(0xFFA21CAF),
-            headerDark = Color(0xFF72147B),
-            accentOnLight = Color(0xFF86198F),
-            accentOnDark = Color(0xFFF0ABFC)
+            label = "Iron",
+            headerLight = Color(0xFF424242),
+            headerDark = Color(0xFF333333),
+            accentOnLight = Color(0xFF3D3D3D),
+            accentOnDark = Color(0xFFCCCCCC)
         ),
         ProfileColorSpec(
             id = "rose",
-            label = "Rose",
-            headerLight = Color(0xFFE11D48),
-            headerDark = Color(0xFF9F1239),
-            accentOnLight = Color(0xFFBE123C),
-            accentOnDark = Color(0xFFFDA4AF)
+            label = "Steel",
+            headerLight = Color(0xFF4D4D4D),
+            headerDark = Color(0xFF3A3A3A),
+            accentOnLight = Color(0xFF454545),
+            accentOnDark = Color(0xFFC2C2C2)
         ),
         ProfileColorSpec(
             id = "coral",
-            label = "Coral",
-            headerLight = Color(0xFFEA580C),
-            headerDark = Color(0xFF9A3412),
-            accentOnLight = Color(0xFFC2410C),
-            accentOnDark = Color(0xFFFDBA74)
+            label = "Pewter",
+            headerLight = Color(0xFF575757),
+            headerDark = Color(0xFF424242),
+            accentOnLight = Color(0xFF4F4F4F),
+            accentOnDark = Color(0xFFB8B8B8)
         ),
         ProfileColorSpec(
             id = "amber",
-            label = "Amber",
-            headerLight = Color(0xFFD97706),
-            headerDark = Color(0xFF92400E),
-            accentOnLight = Color(0xFFB45309),
-            accentOnDark = Color(0xFFFCD34D)
+            label = "Zinc",
+            headerLight = Color(0xFF616161),
+            headerDark = Color(0xFF4A4A4A),
+            accentOnLight = Color(0xFF575757),
+            accentOnDark = Color(0xFFAEAEAE)
         ),
         ProfileColorSpec(
             id = "emerald",
-            label = "Emerald",
-            headerLight = Color(0xFF059669),
-            headerDark = Color(0xFF065F46),
-            accentOnLight = Color(0xFF047857),
-            accentOnDark = Color(0xFF6EE7B7)
+            label = "Nickel",
+            headerLight = Color(0xFF6B6B6B),
+            headerDark = Color(0xFF525252),
+            accentOnLight = Color(0xFF5E5E5E),
+            accentOnDark = Color(0xFFA6A6A6)
         ),
         ProfileColorSpec(
             id = "teal",
-            label = "Teal",
-            headerLight = Color(0xFF0D9488),
-            headerDark = Color(0xFF115E59),
-            accentOnLight = Color(0xFF0F766E),
-            accentOnDark = Color(0xFF5EEAD4)
+            label = "Fog",
+            headerLight = Color(0xFF757575),
+            headerDark = Color(0xFF595959),
+            accentOnLight = Color(0xFF666666),
+            accentOnDark = Color(0xFF9E9E9E)
         ),
         ProfileColorSpec(
             id = "cyan",
-            label = "Cyan",
-            headerLight = Color(0xFF0284C7),
-            headerDark = Color(0xFF075985),
-            accentOnLight = Color(0xFF0369A1),
-            accentOnDark = Color(0xFF7DD3FC)
+            label = "Silver",
+            headerLight = Color(0xFF808080),
+            headerDark = Color(0xFF616161),
+            accentOnLight = Color(0xFF6E6E6E),
+            accentOnDark = Color(0xFFD9D9D9)
         ),
         ProfileColorSpec(
             id = "slate",
-            label = "Slate",
-            headerLight = Color(0xFF475569),
-            headerDark = Color(0xFF334155),
-            accentOnLight = Color(0xFF334155),
-            accentOnDark = Color(0xFFCBD5E1)
+            label = "Ash",
+            headerLight = Color(0xFF525252),
+            headerDark = Color(0xFF2E2E2E),
+            accentOnLight = Color(0xFF3F3F3F),
+            accentOnDark = Color(0xFFE5E5E5)
         )
     )
 

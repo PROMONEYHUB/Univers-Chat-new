@@ -101,6 +101,8 @@ import com.example.ui.components.Motion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.iosPressEffect
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.PlusJakartaSansFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,148 +114,19 @@ fun PhotoLightboxDialog(
     caption: String,
     onDismiss: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    val offsetY = remember { Animatable(0f) }
-    val enterScale = remember { Animatable(0.85f) }
-    val velocityTracker = remember { VelocityTracker() }
-    val reduceMotion = com.example.ui.components.LocalReduceMotion.current
-
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (reduceMotion) {
-            enterScale.snapTo(1f)
-        } else {
-            enterScale.animateTo(1f, animationSpec = Motion.defaultSpring())
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val bgAlpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
-                    drawRect(Color.Black.copy(alpha = bgAlpha))
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { velocityTracker.resetTracking() },
-                        onDragEnd = {
-                            val vY = velocityTracker.calculateVelocity().y
-                            val shouldDismiss = offsetY.value > 120.dp.toPx() || vY > 800f
-                            scope.launch {
-                                if (shouldDismiss) {
-                                    offsetY.animateTo(
-                                        targetValue = 1600f,
-                                        initialVelocity = vY.coerceAtLeast(0f),
-                                        animationSpec = Motion.DefaultFloat
-                                    )
-                                    onDismiss()
-                                } else {
-                                    offsetY.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = Motion.BouncyFloat
-                                    )
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch {
-                                offsetY.animateTo(0f, animationSpec = Motion.BouncyFloat)
-                            }
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            val nextY = (offsetY.value + dragAmount.y).coerceAtLeast(0f)
-                            scope.launch {
-                                offsetY.snapTo(nextY)
-                            }
-                        }
-                    )
-                }
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val y = offsetY.value
-                        val dragScale = (1f - (y / 2400f)).coerceIn(0.82f, 1f)
-                        val totalScale = dragScale * enterScale.value
-                        translationY = y
-                        scaleX = totalScale
-                        scaleY = totalScale
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = caption.ifBlank { "Shared photo preview" },
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp, vertical = 72.dp)
+    com.example.ui.components.FullScreenMediaViewerDialog(
+        items = remember(bitmap, senderName, caption) {
+            listOf(
+                com.example.ui.components.MediaViewerItem.LocalBitmap(
+                    bitmap = bitmap,
+                    senderName = senderName,
+                    caption = caption
                 )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .align(Alignment.TopCenter)
-                    .graphicsLayer {
-                        alpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
-                    },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = senderName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.16f)
-                ) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.iosPressEffect()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close photo preview",
-                            tint = Color.White
-                        )
-                    }
-                }
-            }
-
-            if (caption.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.Black.copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 24.dp, vertical = 32.dp)
-                        .graphicsLayer {
-                            alpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
-                        }
-                ) {
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
-                }
-            }
-        }
-    }
+            )
+        },
+        initialIndex = 0,
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -390,6 +263,13 @@ fun GroupInfoDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = rememberIosHaptics()
+    val tokens = LocalGlassTokens.current
+    val cardSurface = if (tokens.isOled) Color(0xFF0A0A0A)
+    else if (tokens.isDark) tokens.surfaceElevated
+    else Color(0xFFFFFFFF)
+    val badgeWell = if (tokens.isOled) Color(0xFF161616)
+    else if (tokens.isDark) Color(0xFF262626)
+    else Color(0xFFF2F2F2)
     var title by remember(conversation.id, conversation.name, conversation.title) {
         mutableStateOf(conversation.resolvedGroupName())
     }
@@ -478,8 +358,11 @@ fun GroupInfoDialog(
                             showAddMembers -> "Add Members"
                             else -> "Group Info"
                         },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = tokens.textPrimary
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close info")
@@ -976,8 +859,12 @@ fun GroupInfoDialog(
                         ) {
                             Text(
                                 text = "Members (${memberIds.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = tokens.textPrimary
                             )
                             if (isCurrentUserAdmin && memberIds.size < 256 && (nonMembers.isNotEmpty() || onLookupUsername != null)) {
                                 TextButton(
@@ -1030,22 +917,39 @@ fun GroupInfoDialog(
                                             )
                                         }
                                     }
-                                    if (targetIsAdmin) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primaryContainer,
-                                            modifier = Modifier
-                                                .padding(horizontal = 4.dp)
-                                                .testTag("group_admin_badge_$uid")
-                                        ) {
-                                            Text(
-                                                text = "Admin",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
+                                    val targetIsOwner = !conversation.createdBy.isNullOrBlank() && uid == conversation.createdBy
+                                    val roleLabel = when {
+                                        targetIsOwner -> "Owner"
+                                        targetIsAdmin -> "Admin"
+                                        else -> "Member"
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = when {
+                                            targetIsOwner -> tokens.accentBlue
+                                            targetIsAdmin -> cardSurface
+                                            else -> badgeWell
+                                        },
+                                        border = if (targetIsAdmin && !targetIsOwner) {
+                                            androidx.compose.foundation.BorderStroke(1.dp, tokens.textPrimary.copy(alpha = 0.45f))
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier
+                                            .padding(horizontal = 4.dp)
+                                            .testTag(if (targetIsAdmin || targetIsOwner) "group_admin_badge_$uid" else "group_member_badge_$uid")
+                                    ) {
+                                        Text(
+                                            text = roleLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (targetIsOwner || targetIsAdmin) FontWeight.Bold else FontWeight.Medium,
+                                            color = when {
+                                                targetIsOwner -> tokens.onAccent
+                                                targetIsAdmin -> tokens.textPrimary
+                                                else -> tokens.textSecondary
+                                            },
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
                                     }
                                     if (isCurrentUserAdmin && uid != currentUserId) {
                                         Box {

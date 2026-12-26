@@ -59,6 +59,7 @@ fun IosSearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
     inputTestTag: String? = null,
+    clearButtonTestTag: String? = null,
     matchCount: Int? = null,
     showCancelWhenActive: Boolean = true,
     onCancelClick: (() -> Unit)? = null
@@ -68,10 +69,14 @@ fun IosSearchField(
     val tokens = LocalGlassTokens.current
     var isFocused by remember { mutableStateOf(false) }
     val isActive = isFocused || query.isNotEmpty()
-    val containerShape = RoundedCornerShape(14.dp)
-    val containerBg = if (tokens.isDark) Color(0xFF171718) else Color(0xFFFFFFFF)
-    val borderColor = if (isFocused) tokens.accentBlue else tokens.borderMid
-    val borderWidth = if (isFocused) 1.25.dp else 0.75.dp
+    val containerShape = RoundedCornerShape(16.dp)
+    val containerBg = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF0D0D0D)
+        else -> Color(0xFFFFFFFF)
+    }
+    val borderColor = if (isFocused) tokens.accentBlue else tokens.borderArchitectural
+    val borderWidth = if (isFocused) 1.5.dp else 1.dp
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -80,7 +85,7 @@ fun IosSearchField(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(44.dp)
+                .height(48.dp)
                 .clip(containerShape)
                 .background(containerBg)
                 .border(borderWidth, borderColor, containerShape),
@@ -89,16 +94,16 @@ fun IosSearchField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
+                    .padding(start = 14.dp, end = if (query.isNotEmpty()) 2.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Search",
-                    tint = if (isFocused) tokens.accentCyan else tokens.textSecondary,
-                    modifier = Modifier.size(18.dp)
+                    tint = if (isFocused) tokens.accentBlue else tokens.textSecondary,
+                    modifier = Modifier.size(19.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
                 Box(
                     modifier = Modifier.weight(1f),
@@ -120,7 +125,7 @@ fun IosSearchField(
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = tokens.textPrimary
                         ),
-                        cursorBrush = SolidColor(tokens.accentCyan),
+                        cursorBrush = SolidColor(tokens.accentBlue),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                         modifier = Modifier
@@ -130,51 +135,58 @@ fun IosSearchField(
                     )
                 }
 
-                    if (matchCount != null && query.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = tokens.accentBlue.copy(alpha = 0.25f)
-                        ) {
-                            Text(
-                                text = "$matchCount",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.textPrimary,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = query.isNotEmpty(),
-                        enter = fadeIn(),
-                        exit = fadeOut()
+                if (matchCount != null && query.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = tokens.accentBlue.copy(alpha = 0.22f)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(tokens.textSecondary.copy(alpha = 0.25f))
-                                    .clickable {
-                                        haptics.lightTap()
-                                        onQueryChange("")
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear search",
-                                    tint = tokens.textPrimary,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                        Text(
+                            text = "$matchCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.textPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = query.isNotEmpty(),
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.lightTap()
+                                onQueryChange("")
                             }
+                            .then(
+                                if (clearButtonTestTag != null) Modifier.testTag(clearButtonTestTag) else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(tokens.textSecondary.copy(alpha = 0.25f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
                         }
                     }
                 }
             }
+        }
 
         AnimatedVisibility(
             visible = showCancelWhenActive && isActive,
@@ -185,14 +197,12 @@ fun IosSearchField(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Cancel",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -202,8 +212,15 @@ fun IosSearchField(
                             focusManager.clearFocus()
                             onCancelClick?.invoke()
                         }
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
-                )
+                        .padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.accentBlue
+                    )
+                }
             }
         }
     }

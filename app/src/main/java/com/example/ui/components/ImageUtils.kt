@@ -72,6 +72,31 @@ object ImageUtils {
     }
 
     /**
+     * Scales a captured [Bitmap] to fit within [MAX_DIMENSION_PX], compresses it to JPEG
+     * within [MAX_RAW_BYTES], and returns a Firestore-safe Base64 string.
+     */
+    fun encodeBitmapToCompressedBase64(bitmap: Bitmap): String? {
+        return try {
+            val maxSide = max(bitmap.width, bitmap.height)
+            val scaled = if (maxSide > MAX_DIMENSION_PX) {
+                val scale = MAX_DIMENSION_PX.toFloat() / maxSide.toFloat()
+                val w = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+                val h = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(bitmap, w, h, true)
+            } else {
+                bitmap
+            }
+            val bytes = compressJpegToBudget(scaled, MAX_RAW_BYTES)
+            if (scaled != bitmap && !scaled.isRecycled) {
+                scaled.recycle()
+            }
+            bytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
      * Center-crops the picked image into a 1:1 square avatar, scales to at most 256x256,
      * and encodes it as a compact JPEG data URI suitable for Firestore persistence.
      */

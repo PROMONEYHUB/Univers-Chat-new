@@ -110,7 +110,7 @@ private fun Modifier.universShimmerBackground(
     alphaState: State<Float>,
     isDark: Boolean
 ): Modifier {
-    val baseColor = if (isDark) Color(0xFF212123) else Color(0xFFEBE6DE)
+    val baseColor = if (isDark) Color(0xFF1F1F1F) else Color(0xFFE6E6E6)
     return this
         .graphicsLayer { alpha = alphaState.value }
         .background(baseColor)
@@ -119,7 +119,7 @@ private fun Modifier.universShimmerBackground(
 @Composable
 fun rememberUniversShimmerBrush(): Brush {
     val isDark = LocalIsTelegramDark.current
-    val baseColor = if (isDark) Color(0xFF212123) else Color(0xFFEBE6DE)
+    val baseColor = if (isDark) Color(0xFF1F1F1F) else Color(0xFFE6E6E6)
     return remember(isDark) { SolidColor(baseColor) }
 }
 

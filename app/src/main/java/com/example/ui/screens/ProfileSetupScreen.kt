@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.UsernameAvailabilityState
 import com.example.data.model.UsernameCheckUiState
 import com.example.data.model.UsernameValidationResult
@@ -143,8 +145,14 @@ fun ProfileSetupScreen(
         isUsernameError -> tokens.errorRed
         effectiveAvailability == UsernameAvailabilityState.AVAILABLE ||
             effectiveAvailability == UsernameAvailabilityState.CURRENT_OWNED ->
-            MaterialTheme.colorScheme.tertiary
+            tokens.textPrimary
         else -> tokens.textSecondary
+    }
+
+    val cardSurface = when {
+        tokens.isOled -> Color(0xFF0A0A0A)
+        tokens.isDark -> tokens.surfaceElevated
+        else -> Color(0xFFFFFFFF)
     }
 
     val canContinue = isNameValid && isUsernameReady && !isBusy
@@ -160,14 +168,22 @@ fun ProfileSetupScreen(
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = tokens.accentBlue,
-        unfocusedBorderColor = if (tokens.isDark) Color(0xFF2E2E31) else Color(0xFFE2DBD0),
+        unfocusedBorderColor = tokens.borderArchitectural,
         errorBorderColor = tokens.errorRed,
-        focusedLabelColor = tokens.accentBlue,
+        focusedLabelColor = tokens.textPrimary,
         unfocusedLabelColor = tokens.textSecondary,
         focusedTextColor = tokens.textPrimary,
         unfocusedTextColor = tokens.textPrimary,
-        focusedContainerColor = if (tokens.isDark) Color(0xFF171718) else Color.White,
-        unfocusedContainerColor = if (tokens.isDark) Color(0xFF171718) else Color.White,
+        focusedContainerColor = when {
+            tokens.isOled -> Color(0xFF000000)
+            tokens.isDark -> Color(0xFF141414)
+            else -> Color(0xFFF7F7F7)
+        },
+        unfocusedContainerColor = when {
+            tokens.isOled -> Color(0xFF000000)
+            tokens.isDark -> Color(0xFF141414)
+            else -> Color(0xFFF7F7F7)
+        },
         cursorColor = tokens.accentBlue
     )
 
@@ -200,164 +216,202 @@ fun ProfileSetupScreen(
             ) {
                 Spacer(modifier = Modifier.height(16.dp))
 
-                Text(
-                    text = "Set up your profile",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "Add your display name and choose a unique username.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = tokens.textSecondary
-                )
-
-                Spacer(modifier = Modifier.height(28.dp))
-
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { next ->
-                        nameTouched = true
-                        nameInput = next.take(60)
-                    },
-                    label = { Text("Display name") },
-                    placeholder = { Text("Your name") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = tokens.textSecondary
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .background(cardSurface, RoundedCornerShape(18.dp))
+                    ) {
+                        com.example.ui.components.UserAvatar(
+                            name = trimmedName.ifBlank { "?" },
+                            photoUrl = null,
+                            size = 56.dp,
+                            showPresence = false,
+                            showGlassRing = true
                         )
-                    },
-                    supportingText = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = if (nameTouched && !isNameValid) {
-                                    "Name must be 1 to 60 characters"
-                                } else {
-                                    "1–60 characters"
-                                },
-                                color = if (nameTouched && !isNameValid) {
-                                    tokens.errorRed
-                                } else {
-                                    tokens.textSecondary
-                                }
-                            )
-                            Text(
-                                text = "${trimmedName.length}/60",
-                                color = tokens.textSecondary
-                            )
-                        }
-                    },
-                    isError = nameTouched && !isNameValid,
-                    singleLine = true,
-                    enabled = !isBusy,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Next
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("setup_profile_name_input")
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                OutlinedTextField(
-                    value = usernameInput,
-                    onValueChange = { next ->
-                        usernameTouched = true
-                        val lowered = next.lowercase().removePrefix("@").take(24)
-                        usernameInput = lowered
-                        onUsernameChange(lowered)
-                    },
-                    label = { Text("Username") },
-                    placeholder = { Text("username") },
-                    prefix = {
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "@",
-                            color = tokens.textSecondary,
-                            fontWeight = FontWeight.Medium
+                            text = "Set up your profile",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = com.example.ui.theme.PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.6).sp
+                            ),
+                            color = tokens.textPrimary
                         )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.AlternateEmail,
-                            contentDescription = null,
-                            tint = tokens.textSecondary
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Choose how people see you on Bubble Chat.",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = com.example.ui.theme.PlusJakartaSansFontFamily
+                            ),
+                            color = tokens.textSecondary
                         )
-                    },
-                    trailingIcon = {
-                        when (effectiveAvailability) {
-                            UsernameAvailabilityState.CHECKING -> {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    color = tokens.accentBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            UsernameAvailabilityState.AVAILABLE,
-                            UsernameAvailabilityState.CURRENT_OWNED -> {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "Available",
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            UsernameAvailabilityState.TAKEN,
-                            UsernameAvailabilityState.INVALID -> {
-                                Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
-                                    contentDescription = "Unavailable or invalid",
-                                    tint = tokens.errorRed,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            UsernameAvailabilityState.IDLE -> Unit
-                        }
-                    },
-                    supportingText = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = usernameStatusText,
-                                color = usernameStatusColor,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("setup_profile_username_status")
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${cleanHandle.length}/20",
-                                color = tokens.textSecondary
-                            )
-                        }
-                    },
-                    isError = isUsernameError,
-                    singleLine = true,
-                    enabled = !isBusy,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("setup_profile_username_input")
-                )
+                        .background(cardSurface, RoundedCornerShape(20.dp))
+                        .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(20.dp))
+                        .padding(16.dp)
+                ) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { next ->
+                            nameTouched = true
+                            nameInput = next.take(60)
+                        },
+                        label = { Text("Display name") },
+                        placeholder = { Text("Your name") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = tokens.textSecondary
+                            )
+                        },
+                        supportingText = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (nameTouched && !isNameValid) {
+                                        "Name must be 1 to 60 characters"
+                                    } else {
+                                        "1–60 characters"
+                                    },
+                                    color = if (nameTouched && !isNameValid) {
+                                        tokens.errorRed
+                                    } else {
+                                        tokens.textSecondary
+                                    }
+                                )
+                                Text(
+                                    text = "${trimmedName.length}/60",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = tokens.textSecondary
+                                )
+                            }
+                        },
+                        isError = nameTouched && !isNameValid,
+                        singleLine = true,
+                        enabled = !isBusy,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("setup_profile_name_input")
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    OutlinedTextField(
+                        value = usernameInput,
+                        onValueChange = { next ->
+                            usernameTouched = true
+                            val lowered = next.lowercase().removePrefix("@").take(24)
+                            usernameInput = lowered
+                            onUsernameChange(lowered)
+                        },
+                        label = { Text("Username") },
+                        placeholder = { Text("username") },
+                        prefix = {
+                            Text(
+                                text = "@",
+                                color = tokens.textSecondary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.AlternateEmail,
+                                contentDescription = null,
+                                tint = tokens.textSecondary
+                            )
+                        },
+                        trailingIcon = {
+                            when (effectiveAvailability) {
+                                UsernameAvailabilityState.CHECKING -> {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = tokens.accentBlue,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                UsernameAvailabilityState.AVAILABLE,
+                                UsernameAvailabilityState.CURRENT_OWNED -> {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Available",
+                                        tint = tokens.textPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                UsernameAvailabilityState.TAKEN,
+                                UsernameAvailabilityState.INVALID -> {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = "Unavailable or invalid",
+                                        tint = tokens.errorRed,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                UsernameAvailabilityState.IDLE -> Unit
+                            }
+                        },
+                        supportingText = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = usernameStatusText,
+                                    color = usernameStatusColor,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("setup_profile_username_status")
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${cleanHandle.length}/20",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = tokens.textSecondary
+                                )
+                            }
+                        },
+                        isError = isUsernameError,
+                        singleLine = true,
+                        enabled = !isBusy,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("setup_profile_username_input")
+                    )
+                }
 
                 if (!errorMessage.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -394,7 +448,7 @@ fun ProfileSetupScreen(
     }
 }
 
-@Preview(name = "Profile Setup - Dark", showBackground = true, backgroundColor = 0xFF0E0E0F)
+@Preview(name = "Profile Setup - Dark", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun PreviewProfileSetupDark() {
     PulseChatTheme(darkTheme = true) {
@@ -413,7 +467,7 @@ fun PreviewProfileSetupDark() {
     }
 }
 
-@Preview(name = "Profile Setup - Light", showBackground = true, backgroundColor = 0xFFFAF8F5)
+@Preview(name = "Profile Setup - Light", showBackground = true, backgroundColor = 0xFFFFFFFF)
 @Composable
 fun PreviewProfileSetupLight() {
     PulseChatTheme(darkTheme = false) {

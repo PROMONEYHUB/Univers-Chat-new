@@ -39,12 +39,17 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -87,6 +92,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.FirebaseBootstrap
 import com.example.data.model.CallSession
@@ -98,7 +104,11 @@ import com.example.data.model.toMillisSafe
 import com.example.notifications.NotificationPreviewResolver
 import com.example.privacy.DeviceLockAuthResult
 import com.example.privacy.DeviceLockAuthenticator
-import com.example.ui.components.GlassSurface
+import com.example.privacy.ScheduledMessageRecord
+import com.example.privacy.ScheduledMessagesStore
+import com.example.privacy.StarredMessagesStore
+import com.example.privacy.filterStarredMessages
+import com.example.ui.components.IosSearchField
 import com.example.ui.components.Motion
 import com.example.ui.components.UniversChatsSkeletonLoading
 import com.example.ui.components.UserAvatar
@@ -108,7 +118,6 @@ import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.viewmodel.ChatFilter
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -168,12 +177,21 @@ fun ChatsScreen(
     var showCallHistoryDialog by remember { mutableStateOf(false) }
     var optionsTargetConversation by remember { mutableStateOf<Conversation?>(null) }
     var leaveGroupPickAdminTarget by remember { mutableStateOf<Conversation?>(null) }
-    var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var isLockedFolderOpen by remember { mutableStateOf(false) }
     var showNoLockScreenDialog by remember { mutableStateOf(false) }
+    var showScheduledSheet by remember { mutableStateOf(false) }
+    var rescheduleTarget by remember { mutableStateOf<ScheduledMessageRecord?>(null) }
+    var archivedExpanded by rememberSaveable { mutableStateOf(false) }
     var decryptedPreviews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var previewFetchTimestamps by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     val pendingDeleteIds = remember { mutableStateListOf<String>() }
+
+    LaunchedEffect(Unit) {
+        ScheduledMessagesStore.ensureLoaded(context)
+        StarredMessagesStore.ensureLoaded(context)
+    }
+    val allScheduledMessages by ScheduledMessagesStore.scheduled.collectAsStateWithLifecycle()
+    val allStarredMessages by StarredMessagesStore.items.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -194,6 +212,10 @@ fun ChatsScreen(
 
     BackHandler(enabled = isLockedFolderOpen) {
         isLockedFolderOpen = false
+    }
+
+    BackHandler(enabled = searchQuery.isNotBlank() && !isLockedFolderOpen) {
+        onSearchQueryChange("")
     }
 
     LaunchedEffect(externalNewChatTrigger) {
@@ -327,17 +349,24 @@ fun ChatsScreen(
         decryptedPreviews = updatedPreviews.toMap()
     }
 
-    val (connectedUserIds, unreadConvCount, tabCounts) = remember(normalConversations, currentUserId, blockedUserIds) {
+    val (connectedUserIds, unreadConvCount, tabCounts) = remember(
+        normalConversations,
+        currentUserId,
+        blockedUserIds,
+        allScheduledMessages
+    ) {
         val partners = HashSet<String>(normalConversations.size)
         var directCount = 0
         var groupCount = 0
         var unreadCount = 0
+        var pinnedCount = 0
         for (conv in normalConversations) {
             when (conv.type) {
                 Conversation.TYPE_DIRECT -> directCount++
                 Conversation.TYPE_GROUP -> groupCount++
             }
             if (conv.unreadCountFor(currentUserId) > 0L) unreadCount++
+            if (conv.isPinnedBy(currentUserId)) pinnedCount++
             for (uid in conv.members.orEmpty()) {
                 if (uid.isNotBlank() && uid != currentUserId && uid !in blockedUserIds) {
                     partners.add(uid)
@@ -348,7 +377,9 @@ fun ChatsScreen(
             ChatFilter.ALL to normalConversations.size,
             ChatFilter.DIRECT to directCount,
             ChatFilter.GROUPS to groupCount,
-            ChatFilter.UNREAD to unreadCount
+            ChatFilter.UNREAD to unreadCount,
+            ChatFilter.PINNED to pinnedCount,
+            ChatFilter.SCHEDULED to allScheduledMessages.size
         )
         Triple(partners.toSet(), unreadCount, counts)
     }
@@ -389,14 +420,102 @@ fun ChatsScreen(
         }
     }
 
-    val searchFocusRequester = remember { FocusRequester() }
-    var searchFocused by remember { mutableStateOf(false) }
+    val normalizedQuery = remember(searchQuery) { searchQuery.trim() }
+    val handleQuery = remember(normalizedQuery) { normalizedQuery.removePrefix("@").trim() }
+    val hasActiveSearch = normalizedQuery.isNotEmpty()
 
-    LaunchedEffect(isSearchExpanded) {
-        if (isSearchExpanded) {
-            delay(120L)
-            runCatching { searchFocusRequester.requestFocus() }
+    // Compute live search matches across all normal conversations (DMs, group channels, members, handles, topics, previews)
+    val searchMatchedConversations = remember(
+        normalConversations,
+        normalizedQuery,
+        handleQuery,
+        currentUserId,
+        peopleMap,
+        peopleNameMap,
+        decryptedPreviews
+    ) {
+        if (normalizedQuery.isEmpty()) {
+            normalConversations
+        } else {
+            val seenIds = HashSet<String>(normalConversations.size)
+            val matches = ArrayList<Conversation>(normalConversations.size)
+            for (conv in normalConversations) {
+                val cid = conv.id.orEmpty()
+                if (cid.isBlank()) continue
+                val otherId = conv.otherParticipantId(currentUserId)
+                val otherProfile = otherId?.let { peopleMap[it] }
+                val title = conv.displayTitleFor(currentUserId)
+                val previewText = decryptedPreviews[cid] ?: conv.lastMessageText.orEmpty()
+                val matchesMemberName = if (conv.type == Conversation.TYPE_GROUP) {
+                    conv.members.orEmpty().any { uid ->
+                        uid != currentUserId && peopleNameMap[uid]?.contains(normalizedQuery, ignoreCase = true) == true
+                    }
+                } else {
+                    false
+                }
+                val matchesHandle = handleQuery.isNotEmpty() &&
+                    otherProfile?.handle?.contains(handleQuery, ignoreCase = true) == true
+                val isMatch = title.contains(normalizedQuery, ignoreCase = true) ||
+                    otherProfile?.displayName?.contains(normalizedQuery, ignoreCase = true) == true ||
+                    matchesHandle ||
+                    matchesMemberName ||
+                    conv.topic.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                    previewText.contains(normalizedQuery, ignoreCase = true)
+                if (isMatch && seenIds.add(cid)) {
+                    matches.add(conv)
+                }
+            }
+            matches.toList()
         }
+    }
+
+    val matchingStarred = remember(allStarredMessages, normalizedQuery, hasActiveSearch) {
+        if (!hasActiveSearch) emptyList()
+        else filterStarredMessages(allStarredMessages, normalizedQuery).take(12)
+    }
+    val matchingScheduled = remember(allScheduledMessages, normalizedQuery, hasActiveSearch) {
+        if (!hasActiveSearch) allScheduledMessages
+        else allScheduledMessages.filter {
+            it.text.contains(normalizedQuery, ignoreCase = true) ||
+                it.conversationTitle.contains(normalizedQuery, ignoreCase = true)
+        }
+    }
+
+    val liveTabCounts = remember(
+        searchMatchedConversations,
+        currentUserId,
+        hasActiveSearch,
+        tabCounts,
+        matchingScheduled
+    ) {
+        if (!hasActiveSearch) {
+            tabCounts
+        } else {
+            var directCount = 0
+            var groupCount = 0
+            var unreadCount = 0
+            var pinnedCount = 0
+            for (conv in searchMatchedConversations) {
+                when (conv.type) {
+                    Conversation.TYPE_DIRECT -> directCount++
+                    Conversation.TYPE_GROUP -> groupCount++
+                }
+                if (conv.unreadCountFor(currentUserId) > 0L) unreadCount++
+                if (conv.isPinnedBy(currentUserId)) pinnedCount++
+            }
+            mapOf(
+                ChatFilter.ALL to searchMatchedConversations.size,
+                ChatFilter.DIRECT to directCount,
+                ChatFilter.GROUPS to groupCount,
+                ChatFilter.UNREAD to unreadCount,
+                ChatFilter.PINNED to pinnedCount,
+                ChatFilter.SCHEDULED to matchingScheduled.size
+            )
+        }
+    }
+
+    val activeTabMatchCount = remember(liveTabCounts, selectedFilter, hasActiveSearch) {
+        if (hasActiveSearch) liveTabCounts[selectedFilter] ?: 0 else null
     }
 
     Scaffold(
@@ -459,7 +578,7 @@ fun ChatsScreen(
                                 isLockedFolderOpen = false
                             }
                         )
-                    } else if (!isSearchExpanded) {
+                    } else {
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically
@@ -496,7 +615,7 @@ fun ChatsScreen(
                                 ) {
                                     if (conversationsState is UiState.Loading) {
                                         CircularProgressIndicator(
-                                            color = tokens.accentCyan,
+                                            color = tokens.accentBlue,
                                             strokeWidth = 2.dp,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -507,10 +626,10 @@ fun ChatsScreen(
                                         } else {
                                             "Chats"
                                         },
-                                        style = MaterialTheme.typography.displayMedium.copy(
-                                            fontSize = 38.sp,
-                                            lineHeight = 40.sp,
-                                            letterSpacing = (-0.5).sp
+                                        style = MaterialTheme.typography.displayLarge.copy(
+                                            fontSize = 44.sp,
+                                            lineHeight = 46.sp,
+                                            letterSpacing = (-0.8).sp
                                         ),
                                         color = tokens.textPrimary,
                                         maxLines = 1,
@@ -540,7 +659,7 @@ fun ChatsScreen(
                                     Text(
                                         text = liveText,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                        color = if (onlineCount > 0) tokens.successGreen else tokens.textSecondary,
+                                        color = if (onlineCount > 0) tokens.textPrimary else tokens.textSecondary,
                                         fontWeight = if (onlineCount > 0) FontWeight.Medium else FontWeight.Normal,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -553,17 +672,6 @@ fun ChatsScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            HeaderCircleIconButton(
-                                icon = Icons.Rounded.Search,
-                                contentDescription = "Search chats",
-                                iconTint = tokens.textPrimary,
-                                testTag = "chats_search_toggle_button",
-                                onClick = {
-                                    haptics.lightTap()
-                                    isSearchExpanded = true
-                                }
-                            )
-
                             if (onOpenNotifications != null) {
                                 HeaderCircleIconButton(
                                     icon = Icons.Rounded.NotificationsNone,
@@ -591,99 +699,27 @@ fun ChatsScreen(
                                 }
                             )
                         }
-                    } else {
-                        val searchBg = tokens.fallbackGlassTop
-                        val searchShape = RoundedCornerShape(14.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .clip(searchShape)
-                                .background(searchBg)
-                                .border(
-                                    width = if (searchFocused) 1.4.dp else 0.75.dp,
-                                    color = if (searchFocused) tokens.accentBlue else tokens.borderMid,
-                                    shape = searchShape
-                                )
-                                .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    haptics.lightTap()
-                                    searchFocused = false
-                                    isSearchExpanded = false
-                                    onSearchQueryChange("")
-                                },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("chats_search_close_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Close search",
-                                    tint = tokens.textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 4.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        text = "Search chats, people, messages…",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = tokens.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = onSearchQueryChange,
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = tokens.textPrimary
-                                    ),
-                                    cursorBrush = SolidColor(tokens.accentCyan),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(searchFocusRequester)
-                                        .onFocusChanged { searchFocused = it.isFocused }
-                                        .testTag("chats_search_input")
-                                )
-                            }
-
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(
-                                    onClick = {
-                                        haptics.lightTap()
-                                        onSearchQueryChange("")
-                                    },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear search",
-                                        tint = tokens.textSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
 
                 if (!isLockedFolderOpen) {
+                    IosSearchField(
+                        query = searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        placeholder = "Search chats, messages, starred…",
+                        inputTestTag = "chats_search_input",
+                        clearButtonTestTag = "chats_search_clear_button",
+                        matchCount = activeTabMatchCount,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 4.dp, bottom = 4.dp)
+                    )
                     TelegramFolderTabsBar(
                         selectedFilter = selectedFilter,
                         unreadConvCount = unreadConvCount,
                         onSelectFilter = onSelectFilter,
-                        tabCounts = tabCounts
+                        tabCounts = liveTabCounts,
+                        showAllCounts = hasActiveSearch
                     )
                 }
 
@@ -755,44 +791,68 @@ fun ChatsScreen(
                 }
                 is UiState.Success -> {
                     val filtered = remember(
-                        normalConversations,
-                        searchQuery,
+                        searchMatchedConversations,
                         selectedFilter,
-                        currentUserId,
-                        decryptedPreviews
+                        currentUserId
                     ) {
-                        val seenIds = HashSet<String>(normalConversations.size)
-                        val result = ArrayList<Conversation>(normalConversations.size)
-                        val hasSearch = searchQuery.isNotBlank()
-                        for (conv in normalConversations) {
-                            val cid = conv.id.orEmpty()
-                            if (cid.isBlank()) continue
-                            val matchesFilter = when (selectedFilter) {
+                        val result = searchMatchedConversations.filter { conv ->
+                            when (selectedFilter) {
                                 ChatFilter.ALL -> true
                                 ChatFilter.DIRECT -> conv.type == Conversation.TYPE_DIRECT
                                 ChatFilter.GROUPS -> conv.type == Conversation.TYPE_GROUP
                                 ChatFilter.UNREAD -> conv.unreadCountFor(currentUserId) > 0L
-                            }
-                            if (!matchesFilter) continue
-                            if (hasSearch) {
-                                val title = conv.displayTitleFor(currentUserId)
-                                val previewText = decryptedPreviews[cid] ?: conv.lastMessageText.orEmpty()
-                                val matchesSearch = title.contains(searchQuery, ignoreCase = true) ||
-                                    previewText.contains(searchQuery, ignoreCase = true) ||
-                                    conv.topic.orEmpty().contains(searchQuery, ignoreCase = true)
-                                if (!matchesSearch) continue
-                            }
-                            if (seenIds.add(cid)) {
-                                result.add(conv)
+                                ChatFilter.PINNED -> conv.isPinnedBy(currentUserId)
+                                ChatFilter.SCHEDULED -> false
                             }
                         }
-                        result.sortWith(
+                        result.sortedWith(
                             compareByDescending<Conversation> { it.isPinnedBy(currentUserId) }
                                 .thenByDescending {
                                     (it.lastMessageAt ?: it.updatedAt ?: it.createdAt)?.toMillisSafe() ?: 0L
                                 }
                         )
-                        result.toList()
+                    }
+                    val (activeFiltered, mutedArchivedFiltered) = remember(filtered, selectedFilter, hasActiveSearch, currentUserId) {
+                        if (selectedFilter == ChatFilter.ALL && !hasActiveSearch) {
+                            val active = ArrayList<Conversation>(filtered.size)
+                            val muted = ArrayList<Conversation>()
+                            for (conv in filtered) {
+                                if (conv.isMutedBy(currentUserId) && !conv.isPinnedBy(currentUserId)) {
+                                    muted.add(conv)
+                                } else {
+                                    active.add(conv)
+                                }
+                            }
+                            active.toList() to muted.toList()
+                        } else {
+                            filtered to emptyList()
+                        }
+                    }
+
+                    val matchingContacts = remember(
+                        hasActiveSearch,
+                        selectedFilter,
+                        normalizedQuery,
+                        handleQuery,
+                        activeContacts,
+                        filtered,
+                        currentUserId
+                    ) {
+                        if (!hasActiveSearch || (selectedFilter != ChatFilter.ALL && selectedFilter != ChatFilter.DIRECT)) {
+                            emptyList()
+                        } else {
+                            val existingDmPeerIds = filtered.mapNotNull { conv ->
+                                if (conv.type == Conversation.TYPE_DIRECT) conv.otherParticipantId(currentUserId) else null
+                            }.toSet()
+                            activeContacts.filter { person ->
+                                val uid = person.userId.orEmpty()
+                                if (uid.isBlank() || uid in existingDmPeerIds) return@filter false
+                                val matchesHandle = handleQuery.isNotEmpty() &&
+                                    person.handle?.contains(handleQuery, ignoreCase = true) == true
+                                person.displayName?.contains(normalizedQuery, ignoreCase = true) == true ||
+                                    matchesHandle
+                            }
+                        }
                     }
 
                     val pinnedConversations = remember(normalConversations, currentUserId) {
@@ -867,6 +927,7 @@ fun ChatsScreen(
                                         onLongPress = { optionsTargetConversation = conversation },
                                         onTogglePin = { onTogglePinConversation(conversation) },
                                         onToggleMute = { onToggleMuteConversation(conversation) },
+                                        onToggleMarkUnread = { onToggleMarkUnread(conversation) },
                                         onDeleteOrLeave = {
                                             val isLastAdmin = conversation.isGroupAdmin(currentUserId) &&
                                                 (conversation.admins.orEmpty().toSet() - currentUserId).isEmpty() &&
@@ -916,7 +977,7 @@ fun ChatsScreen(
                                     ) {
                                         if (isFlushingOutbox) {
                                             CircularProgressIndicator(
-                                                color = tokens.accentCyan,
+                                                color = tokens.accentBlue,
                                                 strokeWidth = 2.dp,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -924,7 +985,7 @@ fun ChatsScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.History,
                                                 contentDescription = null,
-                                                tint = tokens.accentCyan,
+                                                tint = tokens.accentBlue,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -954,7 +1015,7 @@ fun ChatsScreen(
                                                     text = "Send",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = tokens.accentCyan
+                                                    color = tokens.accentBlue
                                                 )
                                             }
                                         }
@@ -1006,6 +1067,21 @@ fun ChatsScreen(
                                 }
                             }
 
+                            // Scheduled messages overview bar when scheduled messages exist
+                            if (searchQuery.isBlank() && selectedFilter == ChatFilter.ALL && allScheduledMessages.isNotEmpty()) {
+                                item(key = "scheduled_messages_overview", contentType = "scheduled_overview") {
+                                    ScheduledMessagesCompactBar(
+                                        count = allScheduledMessages.size,
+                                        nextTimeMs = allScheduledMessages.minOf { it.scheduledForMs },
+                                        onClick = {
+                                            haptics.lightTap()
+                                            showScheduledSheet = true
+                                        },
+                                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                                    )
+                                }
+                            }
+
                             // "Active Now" contacts horizontal carousel when on ALL filter and not searching
                             if (searchQuery.isBlank() && selectedFilter == ChatFilter.ALL && activeContacts.isNotEmpty()) {
                                 item(key = "active_contacts_rail", contentType = "active_contacts") {
@@ -1020,10 +1096,65 @@ fun ChatsScreen(
                                 }
                             }
 
-                            if (filtered.isEmpty()) {
+                            if (selectedFilter == ChatFilter.SCHEDULED) {
+                                if (matchingScheduled.isEmpty()) {
+                                    item(key = "empty_scheduled_tab", contentType = "empty_state") {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 32.dp, vertical = 48.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Schedule,
+                                                contentDescription = null,
+                                                tint = tokens.textSecondary.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(34.dp)
+                                            )
+                                            Text(
+                                                text = "No scheduled messages",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = tokens.textPrimary
+                                            )
+                                            Text(
+                                                text = "Long-press Send inside any chat to schedule a message for later.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = tokens.textSecondary,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    itemsIndexed(
+                                        items = matchingScheduled,
+                                        key = { _, rec -> "sched_tab_${rec.id}" },
+                                        contentType = { _, _ -> "scheduled_item_row" }
+                                    ) { _, item ->
+                                        ScheduledOverviewRow(
+                                            record = item,
+                                            onOpenChat = {
+                                                haptics.lightTap()
+                                                onOpenConversation(item.conversationId)
+                                            },
+                                            onManage = {
+                                                haptics.lightTap()
+                                                showScheduledSheet = true
+                                            }
+                                        )
+                                    }
+                                }
+                            } else if (
+                                activeFiltered.isEmpty() &&
+                                mutedArchivedFiltered.isEmpty() &&
+                                matchingContacts.isEmpty() &&
+                                matchingStarred.isEmpty() &&
+                                !(hasActiveSearch && matchingScheduled.isNotEmpty())
+                            ) {
                                 item(key = "empty_chats_card", contentType = "empty_state") {
                                     EmptyChatsView(
-                                        isFiltered = searchQuery.isNotBlank() || selectedFilter != ChatFilter.ALL,
+                                        isFiltered = hasActiveSearch || selectedFilter != ChatFilter.ALL,
                                         onStartDirect = {
                                             openDialogInGroupMode = false
                                             showNewChatDialog = true
@@ -1036,7 +1167,7 @@ fun ChatsScreen(
                                 }
                             } else {
                                 itemsIndexed(
-                                    items = filtered,
+                                    items = activeFiltered,
                                     key = { idx, conv -> conv.id?.takeIf(String::isNotBlank) ?: "conv_$idx" },
                                     contentType = { _, _ -> "conversation_row" }
                                 ) { idx, conversation ->
@@ -1064,7 +1195,7 @@ fun ChatsScreen(
                                             otherProfile = otherProfile,
                                             isSelected = convId == selectedConversationId,
                                             isPendingDelete = isPendingDelete,
-                                            showBottomDivider = idx < filtered.lastIndex,
+                                            showBottomDivider = idx < activeFiltered.lastIndex,
                                             draftText = chatDrafts[convId].orEmpty(),
                                             blockedUserIds = blockedUserIds,
                                             peopleNames = peopleNameMap,
@@ -1073,6 +1204,7 @@ fun ChatsScreen(
                                             onLongPress = { optionsTargetConversation = conversation },
                                             onTogglePin = { onTogglePinConversation(conversation) },
                                             onToggleMute = { onToggleMuteConversation(conversation) },
+                                            onToggleMarkUnread = { onToggleMarkUnread(conversation) },
                                             onDeleteOrLeave = {
                                                 val isLastAdmin = conversation.isGroupAdmin(currentUserId) &&
                                                     (conversation.admins.orEmpty().toSet() - currentUserId).isEmpty() &&
@@ -1091,6 +1223,303 @@ fun ChatsScreen(
                                                 }
                                             }
                                         )
+                                    }
+                                }
+
+                                // Expandable Archived / Muted chats section
+                                if (mutedArchivedFiltered.isNotEmpty()) {
+                                    val showMutedList = archivedExpanded || activeFiltered.isEmpty()
+                                    item(key = "muted_archived_header", contentType = "archived_header") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    haptics.lightTap()
+                                                    archivedExpanded = !showMutedList
+                                                }
+                                                .padding(horizontal = 20.dp, vertical = 14.dp)
+                                                .testTag("archived_chats_toggle"),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(tokens.surfaceElevated)
+                                                    .border(1.dp, tokens.borderArchitectural, CircleShape)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.NotificationsOff,
+                                                    contentDescription = null,
+                                                    tint = tokens.textSecondary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Text(
+                                                text = "Muted & archived",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = tokens.textPrimary,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(tokens.surfaceElevated)
+                                                    .border(0.8.dp, tokens.borderArchitectural, CircleShape)
+                                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = mutedArchivedFiltered.size.toString(),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = tokens.textSecondary
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Icon(
+                                                imageVector = if (showMutedList) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                contentDescription = if (showMutedList) "Collapse muted chats" else "Expand muted chats",
+                                                tint = tokens.textSecondary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    if (showMutedList) {
+                                        itemsIndexed(
+                                            items = mutedArchivedFiltered,
+                                            key = { idx, conv -> "muted_${conv.id?.takeIf(String::isNotBlank) ?: idx}" },
+                                            contentType = { _, _ -> "conversation_row" }
+                                        ) { idx, conversation ->
+                                            val convId = conversation.id.orEmpty()
+                                            val otherId = conversation.otherParticipantId(currentUserId)
+                                            val otherProfile = otherId?.let { peopleMap[it] }
+                                            SwipeToDeleteConversationItem(
+                                                conversation = conversation,
+                                                currentUserId = currentUserId,
+                                                otherProfile = otherProfile,
+                                                isSelected = convId == selectedConversationId,
+                                                isPendingDelete = convId in pendingDeleteIds,
+                                                showBottomDivider = idx < mutedArchivedFiltered.lastIndex,
+                                                draftText = chatDrafts[convId].orEmpty(),
+                                                blockedUserIds = blockedUserIds,
+                                                peopleNames = peopleNameMap,
+                                                previewOverride = decryptedPreviews[convId],
+                                                onOpen = { if (convId.isNotBlank()) onOpenConversation(convId) },
+                                                onLongPress = { optionsTargetConversation = conversation },
+                                                onTogglePin = { onTogglePinConversation(conversation) },
+                                                onToggleMute = { onToggleMuteConversation(conversation) },
+                                                onToggleMarkUnread = { onToggleMarkUnread(conversation) },
+                                                onDeleteOrLeave = {
+                                                    val isLastAdmin = conversation.isGroupAdmin(currentUserId) &&
+                                                        (conversation.admins.orEmpty().toSet() - currentUserId).isEmpty() &&
+                                                        conversation.members.orEmpty().any { it.isNotBlank() && it != currentUserId }
+                                                    if (isLastAdmin) {
+                                                        leaveGroupPickAdminTarget = conversation
+                                                    } else {
+                                                        if (convId.isNotBlank() && convId !in pendingDeleteIds) {
+                                                            pendingDeleteIds.add(convId)
+                                                        }
+                                                        onDeleteConversation(conversation, null) { success ->
+                                                            if (!success && convId.isNotBlank()) {
+                                                                pendingDeleteIds.remove(convId)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Global search: matching starred messages
+                                if (hasActiveSearch && matchingStarred.isNotEmpty()) {
+                                    item(key = "search_starred_header", contentType = "section_header") {
+                                        Text(
+                                            text = "STARRED MESSAGES",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                letterSpacing = 1.1.sp
+                                            ),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.padding(
+                                                start = 20.dp,
+                                                end = 20.dp,
+                                                top = 18.dp,
+                                                bottom = 6.dp
+                                            )
+                                        )
+                                    }
+                                    itemsIndexed(
+                                        items = matchingStarred,
+                                        key = { _, star -> "search_star_${star.uniqueKey}" },
+                                        contentType = { _, _ -> "starred_search_row" }
+                                    ) { _, star ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    haptics.lightTap()
+                                                    onOpenConversation(star.conversationId)
+                                                }
+                                                .padding(horizontal = 20.dp, vertical = 10.dp)
+                                                .testTag("search_starred_${star.messageId}")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(tokens.surfaceElevated)
+                                                    .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(10.dp))
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Star,
+                                                    contentDescription = null,
+                                                    tint = tokens.textPrimary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${star.conversationTitle} · ${star.senderName}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = tokens.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = star.text,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = tokens.textSecondary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Global search: matching scheduled messages
+                                if (hasActiveSearch && matchingScheduled.isNotEmpty()) {
+                                    item(key = "search_scheduled_header", contentType = "section_header") {
+                                        Text(
+                                            text = "SCHEDULED MESSAGES",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                letterSpacing = 1.1.sp
+                                            ),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.padding(
+                                                start = 20.dp,
+                                                end = 20.dp,
+                                                top = 18.dp,
+                                                bottom = 6.dp
+                                            )
+                                        )
+                                    }
+                                    itemsIndexed(
+                                        items = matchingScheduled,
+                                        key = { _, rec -> "search_sched_${rec.id}" },
+                                        contentType = { _, _ -> "scheduled_item_row" }
+                                    ) { _, item ->
+                                        ScheduledOverviewRow(
+                                            record = item,
+                                            onOpenChat = {
+                                                haptics.lightTap()
+                                                onOpenConversation(item.conversationId)
+                                            },
+                                            onManage = {
+                                                haptics.lightTap()
+                                                showScheduledSheet = true
+                                            }
+                                        )
+                                    }
+                                }
+
+                                if (matchingContacts.isNotEmpty()) {
+                                    item(key = "search_contacts_header", contentType = "section_header") {
+                                        Text(
+                                            text = "CONTACTS",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                letterSpacing = 1.1.sp
+                                            ),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.padding(
+                                                start = 20.dp,
+                                                end = 20.dp,
+                                                top = if (filtered.isNotEmpty()) 18.dp else 8.dp,
+                                                bottom = 6.dp
+                                            )
+                                        )
+                                    }
+                                    itemsIndexed(
+                                        items = matchingContacts,
+                                        key = { idx, person -> "contact_match_${person.userId ?: idx}" },
+                                        contentType = { _, _ -> "contact_search_row" }
+                                    ) { idx, person ->
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    haptics.lightTap()
+                                                    onStartDirectChat(person)
+                                                }
+                                                .testTag("search_contact_row_${person.userId.orEmpty()}")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                                            ) {
+                                                UserAvatar(
+                                                    name = person.displayName.orEmpty().ifBlank { "Contact" },
+                                                    photoUrl = person.photoUrl,
+                                                    size = 46.dp,
+                                                    showPresence = true,
+                                                    isOnline = person.isCurrentlyOnline()
+                                                )
+                                                Spacer(modifier = Modifier.width(14.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = person.displayName.orEmpty().ifBlank { "Contact" },
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = tokens.textPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    val secondaryLine = listOfNotNull(
+                                                        person.handle?.takeIf { it.isNotBlank() }?.let { "@$it" },
+                                                        if (person.isCurrentlyOnline()) "Online" else "Start direct message"
+                                                    ).joinToString(" · ")
+                                                    Text(
+                                                        text = secondaryLine,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = tokens.textSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (idx < matchingContacts.lastIndex) {
+                                                HorizontalDivider(
+                                                    thickness = 0.5.dp,
+                                                    color = tokens.borderMid,
+                                                    modifier = Modifier.padding(start = 80.dp, end = 20.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1131,6 +1560,41 @@ fun ChatsScreen(
             blockedUserIds = blockedUserIds,
             onDismiss = { showCallHistoryDialog = false },
             onCallBack = onStartCall
+        )
+    }
+
+    if (showScheduledSheet) {
+        ScheduledMessagesSheet(
+            items = allScheduledMessages,
+            onSendNow = { record ->
+                ScheduledMessagesStore.rescheduleMessage(
+                    context = context,
+                    id = record.id,
+                    newTimeMs = System.currentTimeMillis() - 1_000L
+                )
+                showScheduledSheet = false
+                onOpenConversation(record.conversationId)
+            },
+            onReschedule = { record ->
+                rescheduleTarget = record
+            },
+            onCancel = { record ->
+                ScheduledMessagesStore.removeScheduled(context, record.id)
+            },
+            onDismiss = { showScheduledSheet = false }
+        )
+    }
+
+    rescheduleTarget?.let { target ->
+        ScheduleTimePickerDialog(
+            title = "Reschedule message",
+            confirmHint = "Choose when to send to ${target.conversationTitle}.",
+            previewText = target.text,
+            onSelectTime = { newMs ->
+                ScheduledMessagesStore.rescheduleMessage(context, target.id, newMs)
+                rescheduleTarget = null
+            },
+            onDismiss = { rescheduleTarget = null }
         )
     }
 
@@ -1374,11 +1838,90 @@ private fun LockedChatsEntryRow(
             ) {
                 Text(
                     text = if (unreadCount > 99) "99+" else unreadCount.toString(),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = tokens.onAccent
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ScheduledOverviewRow(
+    record: ScheduledMessageRecord,
+    onOpenChat: () -> Unit,
+    onManage: () -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenChat)
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .testTag("scheduled_overview_row_${record.id}")
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tokens.surfaceElevated)
+                .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(12.dp))
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = null,
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = record.conversationTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text(
+                    text = "· ${formatScheduleTimestamp(record.scheduledForMs)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = tokens.textSecondary,
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = record.text,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        TextButton(
+            onClick = onManage,
+            modifier = Modifier.testTag("scheduled_manage_${record.id}")
+        ) {
+            Text(
+                text = "Manage",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary
+            )
         }
     }
 }

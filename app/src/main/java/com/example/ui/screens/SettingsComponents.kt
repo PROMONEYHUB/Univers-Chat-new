@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -61,10 +62,37 @@ internal fun SettingsSectionLabel(title: String) {
     val tokens = com.example.ui.theme.LocalGlassTokens.current
     Text(
         text = title.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = com.example.ui.theme.PlusJakartaSansFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp)
+        ),
         color = tokens.textSecondary,
-        modifier = Modifier.padding(start = 22.dp, end = 16.dp, top = 18.dp, bottom = 6.dp)
+        modifier = Modifier.padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
+    )
+}
+
+@Composable
+internal fun SettingsCardGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    val tokens = com.example.ui.theme.LocalGlassTokens.current
+    val cardSurface = if (tokens.isOled) {
+        Color(0xFF0A0A0A)
+    } else if (tokens.isDark) {
+        tokens.surfaceElevated
+    } else {
+        Color(0xFFFFFFFF)
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(cardSurface)
+            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(18.dp)),
+        content = content
     )
 }
 
@@ -72,10 +100,36 @@ internal fun SettingsSectionLabel(title: String) {
 internal fun SettingsRowDivider() {
     val tokens = com.example.ui.theme.LocalGlassTokens.current
     HorizontalDivider(
-        thickness = 0.55.dp,
-        color = tokens.borderMid,
-        modifier = Modifier.padding(start = 54.dp, end = 16.dp)
+        thickness = 1.dp,
+        color = tokens.borderArchitectural,
+        modifier = Modifier.padding(start = 62.dp, end = 14.dp)
     )
+}
+
+@Composable
+private fun SettingsIconWell(icon: ImageVector, tint: Color? = null) {
+    val tokens = com.example.ui.theme.LocalGlassTokens.current
+    val wellColor = if (tokens.isOled) {
+        Color(0xFF161616)
+    } else if (tokens.isDark) {
+        Color(0xFF262626)
+    } else {
+        Color(0xFFF2F2F2)
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(wellColor)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint ?: tokens.textPrimary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
 }
 
 @Composable
@@ -93,23 +147,20 @@ internal fun SettingsNavigationRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 58.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tokens.textSecondary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+        SettingsIconWell(icon = icon)
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = com.example.ui.theme.PlusJakartaSansFontFamily,
+                    fontWeight = FontWeight.Medium
+                ),
                 color = tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -118,29 +169,35 @@ internal fun SettingsNavigationRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.textSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
         if (!trailingValue.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = trailingValue,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
                 fontWeight = FontWeight.Medium,
                 color = tokens.textSecondary,
-                modifier = Modifier.padding(end = if (showChevron || !trailingBadge.isNullOrBlank()) 8.dp else 0.dp)
+                modifier = Modifier.padding(end = if (showChevron || !trailingBadge.isNullOrBlank()) 6.dp else 0.dp)
             )
         }
         if (!trailingBadge.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(6.dp))
             Surface(
                 shape = CircleShape,
-                color = tokens.accentBlue.copy(alpha = 0.24f)
+                color = tokens.accentBlue
             ) {
                 Text(
                     text = trailingBadge,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.onAccent,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
@@ -150,8 +207,8 @@ internal fun SettingsNavigationRow(
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = tokens.textSecondary,
-                modifier = Modifier.size(20.dp)
+                tint = tokens.textSecondary.copy(alpha = 0.72f),
+                modifier = Modifier.size(19.dp)
             )
         }
     }
@@ -171,21 +228,16 @@ internal fun SettingsSwitchRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 58.dp)
             .clickable {
                 haptics.selectionTick()
                 onCheckedChange(!checked)
             }
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tokens.textSecondary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+        SettingsIconWell(icon = icon)
+        Spacer(modifier = Modifier.width(14.dp))
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -193,8 +245,10 @@ internal fun SettingsSwitchRow(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = com.example.ui.theme.PlusJakartaSansFontFamily,
+                    fontWeight = FontWeight.Medium
+                ),
                 color = tokens.textPrimary
             )
             Text(
@@ -210,12 +264,16 @@ internal fun SettingsSwitchRow(
                 onCheckedChange(it)
             },
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = tokens.onAccent,
                 checkedTrackColor = tokens.accentBlue,
                 checkedBorderColor = Color.Transparent,
                 uncheckedThumbColor = tokens.textSecondary,
-                uncheckedTrackColor = if (tokens.isDark) Color(0xFF28282A) else Color(0xFFE6E0D7),
-                uncheckedBorderColor = tokens.borderMid
+                uncheckedTrackColor = when {
+                    tokens.isOled -> Color(0xFF000000)
+                    tokens.isDark -> Color(0xFF282828)
+                    else -> Color(0xFFE6E6E6)
+                },
+                uncheckedBorderColor = tokens.borderArchitectural
             )
         )
     }
@@ -243,8 +301,16 @@ internal fun <T> IosSegmentedControl(
     val reduceMotion = com.example.ui.components.LocalReduceMotion.current
 
     val selectedIndex = options.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
-    val trackColor = if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
-    val thumbColor = if (tokens.isDark) Color(0xFF2E2E31) else Color.White
+    val trackColor = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF1A1A1A)
+        else -> Color(0xFFEEEEEE)
+    }
+    val thumbColor = when {
+        tokens.isOled -> Color(0xFF141414)
+        tokens.isDark -> Color(0xFF2B2B2B)
+        else -> Color.White
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -252,6 +318,13 @@ internal fun <T> IosSegmentedControl(
             .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(trackColor)
+            .then(
+                if (tokens.isOled) {
+                    Modifier.border(1.dp, tokens.borderArchitectural, RoundedCornerShape(14.dp))
+                } else {
+                    Modifier
+                }
+            )
             .padding(3.dp)
     ) {
         val segmentWidth = maxWidth / options.size.coerceAtLeast(1)
@@ -326,24 +399,32 @@ internal fun TextSizePreviewBubbles(
     modifier: Modifier = Modifier
 ) {
     val tokens = com.example.ui.theme.LocalGlassTokens.current
-    val incomingBg = if (tokens.isDark) Color(0xFF212123) else Color.White
-    val outgoingBg = tokens.accentBlue
+    val incomingBg = tokens.incomingBubble
+    val outgoingBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        colors = listOf(tokens.outgoingBubbleTop, tokens.outgoingBubbleBottom)
+    )
     Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (tokens.isDark) Color(0xFF0E0E0F) else Color(0xFFF1EDE7))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(tokens.canvasBase)
+            .border(1.dp, tokens.borderArchitectural, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 14.dp, bottomStart = 4.dp))
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 4.dp))
                 .background(incomingBg)
+                .border(
+                    width = 1.dp,
+                    color = tokens.borderArchitectural,
+                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 4.dp)
+                )
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Text(
-                text = "Hey! How does this text size feel?",
+                text = "Hey! How does this look?",
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.textPrimary
             )
@@ -351,14 +432,19 @@ internal fun TextSizePreviewBubbles(
         Box(
             modifier = Modifier
                 .align(Alignment.End)
-                .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 4.dp))
-                .background(outgoingBg)
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp))
+                .background(outgoingBrush)
+                .border(
+                    width = 1.dp,
+                    color = if (tokens.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
+                )
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Text(
-                text = "Crisp and super smooth.",
+                text = "Clean, balanced contrast.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = com.example.ui.theme.LocalGlassTokens.current.onAccent
+                color = tokens.onOutgoingBubble
             )
         }
     }
@@ -374,11 +460,11 @@ internal fun AccentColorPickerRow(
     val tokens = com.example.ui.theme.LocalGlassTokens.current
     val options = remember {
         listOf(
-            com.example.ui.theme.UniversAccentTheme.CORAL to "Coral",
-            com.example.ui.theme.UniversAccentTheme.AMBER to "Amber",
-            com.example.ui.theme.UniversAccentTheme.SAGE to "Sage",
-            com.example.ui.theme.UniversAccentTheme.ROSE to "Rose",
-            com.example.ui.theme.UniversAccentTheme.INK to "Ink"
+            com.example.ui.theme.UniversAccentTheme.NOIR to "Noir",
+            com.example.ui.theme.UniversAccentTheme.GRAPHITE to "Graphite",
+            com.example.ui.theme.UniversAccentTheme.SLATE to "Slate",
+            com.example.ui.theme.UniversAccentTheme.SILVER to "Ash",
+            com.example.ui.theme.UniversAccentTheme.CHALK to "Chalk"
         )
     }
     Row(
@@ -388,8 +474,9 @@ internal fun AccentColorPickerRow(
     ) {
         options.forEach { (theme, label) ->
             val selected = theme.name.equals(selectedKey, ignoreCase = true)
-            val swatchColor = theme.primary(isDark)
-            val iconColor = theme.onPrimary(isDark)
+            val swatchColor = theme.outgoingTop(isDark)
+            val iconColor = theme.onOutgoingBubble(isDark)
+            val ringColor = if (selected) tokens.textPrimary else tokens.borderArchitectural
             val scale by androidx.compose.animation.core.animateFloatAsState(
                 targetValue = if (selected) 1.08f else 1f,
                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
@@ -415,6 +502,7 @@ internal fun AccentColorPickerRow(
                         }
                         .clip(CircleShape)
                         .background(swatchColor)
+                        .border(if (selected) 2.dp else 1.dp, ringColor, CircleShape)
                 ) {
                     if (selected) {
                         Icon(

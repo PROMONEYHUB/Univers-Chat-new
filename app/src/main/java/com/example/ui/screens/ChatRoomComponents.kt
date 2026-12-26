@@ -29,10 +29,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,10 +63,16 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SentimentSatisfiedAlt
@@ -78,9 +85,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,11 +110,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -115,16 +123,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.audio.VoiceNoteRecorder
+import com.example.audio.VoicePlaybackState
 import com.example.audio.formatDurationSec
-import com.example.ui.components.GlassSurface
+import com.example.audio.formatPlaybackSpeedLabel
 import com.example.ui.components.IosSearchField
 import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.MiniEqualizerBars
 import com.example.ui.components.Motion
+import com.example.ui.components.PlaybackWaveformVisualizer
+import com.example.ui.components.RecordingWaveformVisualizer
 import com.example.ui.components.UniversMotion
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.bouncyPressScale
 import com.example.ui.components.cinematicBreathing
 import com.example.ui.components.rememberIosHaptics
+import com.example.ui.components.rememberWaveformHeights
 import com.example.ui.theme.IosIndigo
 import com.example.ui.theme.IosRed
 import com.example.ui.theme.LocalGlassTokens
@@ -142,19 +155,76 @@ fun ChatRoomSearchBar(
     matchCount: Int,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeMatchPosition: Int = 0,
+    onPreviousMatch: (() -> Unit)? = null,
+    onNextMatch: (() -> Unit)? = null
 ) {
-    Box(modifier = modifier.fillMaxWidth()) {
-        IosSearchField(
-            query = query,
-            onQueryChange = onQueryChange,
-            placeholder = "Search messages…",
-            inputTestTag = "chat_room_search_input",
-            matchCount = matchCount,
-            showCancelWhenActive = true,
-            onCancelClick = onClose,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
+    val tokens = LocalGlassTokens.current
+    val haptics = rememberIosHaptics()
+    val hasMatches = query.isNotBlank() && matchCount > 0
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IosSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                placeholder = "Search messages…",
+                inputTestTag = "chat_room_search_input",
+                matchCount = if (hasMatches) 0 else if (query.isNotBlank()) 0 else null,
+                showCancelWhenActive = true,
+                onCancelClick = onClose,
+                modifier = Modifier.weight(1f)
+            )
+            if (query.isNotBlank() && onPreviousMatch != null && onNextMatch != null) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = if (hasMatches) "${activeMatchPosition + 1}/$matchCount" else "0",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (hasMatches) tokens.textPrimary else tokens.textSecondary,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .testTag("chat_search_match_position")
+                )
+                IconButton(
+                    onClick = {
+                        haptics.tick()
+                        onPreviousMatch()
+                    },
+                    enabled = hasMatches,
+                    modifier = Modifier.testTag("chat_search_prev_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = "Previous search match",
+                        tint = if (hasMatches) tokens.textPrimary else tokens.textSecondary.copy(alpha = 0.4f)
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        haptics.tick()
+                        onNextMatch()
+                    },
+                    enabled = hasMatches,
+                    modifier = Modifier.testTag("chat_search_next_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Next search match",
+                        tint = if (hasMatches) tokens.textPrimary else tokens.textSecondary.copy(alpha = 0.4f)
+                    )
+                }
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
     }
 }
 
@@ -168,7 +238,7 @@ fun PinnedMessageBanner(
 ) {
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
-    val accentPrimary = tokens.accentCyan
+    val accentPrimary = tokens.accentBlue
 
     Row(
         modifier = modifier
@@ -238,13 +308,18 @@ fun IosQuickInsertTray(
     onPickPhoto: () -> Unit,
     onCreatePoll: () -> Unit,
     onRecordVoice: () -> Unit = {},
+    onCaptureCamera: (() -> Unit)? = null,
     onInsertQuickReply: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberIosHaptics()
     val tokens = LocalGlassTokens.current
     val iconColor = tokens.textPrimary
-    val chipBg = if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
+    val chipBg = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF1A1A1A)
+        else -> Color(0xFFEEEEEE)
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -262,10 +337,45 @@ fun IosQuickInsertTray(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (onCaptureCamera != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = chipBg,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .border(0.75.dp, tokens.borderMid, CircleShape)
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.lightTap()
+                                onCaptureCamera()
+                            }
+                            .testTag("capture_camera_photo_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = "Take photo with camera",
+                                tint = iconColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Camera",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.textPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
                 Surface(
                     shape = CircleShape,
                     color = chipBg,
@@ -384,10 +494,12 @@ fun IosMessageComposerBar(
     isRecordingAudio: Boolean = false,
     recordingSeconds: Int = 0,
     recordingAmplitude: Float = 0.2f,
+    recordingWaveform: List<Float> = emptyList(),
     onStartVoiceRecord: () -> Unit = {},
     onCancelVoiceRecord: () -> Unit = {},
     onSendVoiceRecord: () -> Unit = {},
     onOpenStickers: (() -> Unit)? = null,
+    onScheduleSend: (() -> Unit)? = null,
     enterKeySends: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -409,18 +521,14 @@ fun IosMessageComposerBar(
         animationSpec = UniversMotion.SnappyFloatSpring,
         label = "univers_send_scale"
     )
-    val smoothAmpState = animateFloatAsState(
-        targetValue = recordingAmplitude.coerceIn(0.1f, 1f),
-        animationSpec = tween(durationMillis = 90, easing = UniversMotion.FluidOutEasing),
-        label = "voice_rec_amp"
-    )
-    val recFactors = remember {
-        floatArrayOf(0.42f, 0.72f, 0.56f, 0.94f, 0.65f, 1.0f, 0.78f, 0.48f, 0.86f, 0.62f, 0.90f, 0.50f)
-    }
 
     val reduceMotion = com.example.ui.components.useReduceMotion()
     val scope = rememberCoroutineScope()
-    val circleButtonColor = if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
+    val circleButtonColor = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF1A1A1A)
+        else -> Color(0xFFEEEEEE)
+    }
     val inputTextColor = tokens.textPrimary
     val placeholderColor = tokens.textSecondary
     var isInputFocused by remember { mutableStateOf(false) }
@@ -479,6 +587,7 @@ fun IosMessageComposerBar(
                             )
                         }
 
+                        val dotAlpha = if (reduceMotion) 1f else dotAlphaState.value
                         Row(
                             modifier = Modifier
                                 .weight(1f)
@@ -493,41 +602,26 @@ fun IosMessageComposerBar(
                                 tint = IosRed,
                                 modifier = Modifier
                                     .size(12.dp)
-                                    .graphicsLayer { alpha = dotAlphaState.value }
+                                    .graphicsLayer { alpha = dotAlpha }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "${formatDurationSec(recordingSeconds)} / ${formatDurationSec(VoiceNoteRecorder.MAX_DURATION_SEC)}",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 color = IosRed
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            Canvas(
+                            RecordingWaveformVisualizer(
+                                samples = recordingWaveform,
+                                currentAmplitude = recordingAmplitude,
+                                barColor = IosRed,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(20.dp)
-                            ) {
-                                val amp = smoothAmpState.value
-                                val count = recFactors.size
-                                val step = size.width / count
-                                val barWidth = (step * 0.52f).coerceIn(2.dp.toPx(), 4.dp.toPx())
-                                val centerY = size.height / 2f
-                                val barColor = IosRed.copy(alpha = 0.86f)
-                                for (idx in 0 until count) {
-                                    val wave = ((amp * recFactors[idx]) + if ((recordingSeconds + idx) % 2 == 0) 0.12f else 0.04f)
-                                        .coerceIn(0.18f, 1f)
-                                    val halfH = (size.height * wave * 0.5f).coerceAtLeast(barWidth * 0.5f)
-                                    val x = idx * step + step * 0.5f
-                                    drawLine(
-                                        color = barColor,
-                                        start = Offset(x, centerY - halfH),
-                                        end = Offset(x, centerY + halfH),
-                                        strokeWidth = barWidth,
-                                        cap = StrokeCap.Round
-                                    )
-                                }
-                            }
+                                    .height(24.dp)
+                            )
                         }
 
                         Spacer(modifier = Modifier.width(6.dp))
@@ -598,7 +692,11 @@ fun IosMessageComposerBar(
                                 .heightIn(min = 40.dp, max = 120.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    if (tokens.isDark) Color(0xFF212123) else Color(0xFFF1EDE7)
+                                    when {
+                                        tokens.isOled -> Color(0xFF000000)
+                                        tokens.isDark -> Color(0xFF1A1A1A)
+                                        else -> Color(0xFFEEEEEE)
+                                    }
                                 )
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
                             contentAlignment = Alignment.CenterStart
@@ -663,12 +761,30 @@ fun IosMessageComposerBar(
                                 Icon(
                                     imageVector = Icons.Rounded.SentimentSatisfiedAlt,
                                     contentDescription = "Stickers and GIFs",
-                                    tint = if (tokens.isDark) tokens.accentCyan else tokens.textSecondary,
+                                    tint = if (tokens.isDark) tokens.textPrimary else tokens.textSecondary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
                         } else {
                             Spacer(modifier = Modifier.width(6.dp))
+                        }
+
+                        if (canSendText && onScheduleSend != null) {
+                            IconButton(
+                                onClick = {
+                                    haptics.lightTap()
+                                    onScheduleSend()
+                                },
+                                enabled = canSendText && !isSending,
+                                modifier = Modifier.testTag("schedule_message_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = "Schedule message",
+                                    tint = tokens.textSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         // Morphing Mic / Send Action Button with 150ms rotate-and-fade swap
@@ -691,23 +807,34 @@ fun IosMessageComposerBar(
                                 label = "send_mic_rotate"
                             )
                             if (showSend) {
+                                @OptIn(ExperimentalFoundationApi::class)
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .bouncyPressScale(0.88f)
+                                        .minimumInteractiveComponentSize()
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .background(tokens.accentBlue)
-                                        .clickable(enabled = canSendText && !isSending) {
-                                            if (!reduceMotion) {
-                                                scope.launch {
-                                                    sendLaunchProgress.snapTo(0f)
-                                                    sendLaunchProgress.animateTo(1f, tween(160, easing = UniversMotion.FluidOutEasing))
-                                                    sendLaunchProgress.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 400f))
+                                        .combinedClickable(
+                                            enabled = canSendText && !isSending,
+                                            onClick = {
+                                                if (!reduceMotion) {
+                                                    scope.launch {
+                                                        sendLaunchProgress.snapTo(0f)
+                                                        sendLaunchProgress.animateTo(1f, tween(160, easing = UniversMotion.FluidOutEasing))
+                                                        sendLaunchProgress.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 400f))
+                                                    }
+                                                }
+                                                onSend()
+                                            },
+                                            onLongClick = onScheduleSend?.let { schedule ->
+                                                {
+                                                    haptics.impactMedium()
+                                                    schedule()
                                                 }
                                             }
-                                            onSend()
-                                        }
+                                        )
                                         .testTag("send_message_button")
                                 ) {
                                     if (isSending) {
@@ -739,6 +866,7 @@ fun IosMessageComposerBar(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .bouncyPressScale(0.90f)
+                                        .minimumInteractiveComponentSize()
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .background(circleButtonColor)
@@ -793,14 +921,11 @@ fun JumpToLatestButton(
         },
         modifier = modifier
     ) {
-        GlassSurface(
+        Surface(
             shape = CircleShape,
-            blurRadius = 18.dp,
-            highlighted = true,
-            highlightColor = tokens.accentCyan,
-            shadowElevation = 10.dp,
-            pressScale = 0.90f,
-            contentAlignment = Alignment.Center,
+            color = if (tokens.isOled) Color(0xFF0A0A0A) else if (tokens.isDark) tokens.surfaceElevated else Color(0xFFFFFFFF),
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderArchitectural),
+            shadowElevation = 6.dp,
             onClick = {
                 haptics.lightTap()
                 onClick()
@@ -809,11 +934,13 @@ fun JumpToLatestButton(
                 .size(48.dp)
                 .testTag("jump_to_latest_button")
         ) {
-            Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = "Jump to latest messages",
-                tint = tokens.textPrimary
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Jump to latest messages",
+                    tint = tokens.textPrimary
+                )
+            }
         }
     }
 }
@@ -889,7 +1016,13 @@ fun DayDividerPill(label: String) {
             color = tokens.textSecondary,
             modifier = Modifier
                 .clip(CircleShape)
-                .background(if (tokens.isDark) Color(0xFF171718) else Color(0xFFF1EDE7))
+                .background(
+                    when {
+                        tokens.isOled -> Color(0xFF000000)
+                        tokens.isDark -> Color(0xFF141414)
+                        else -> Color(0xFFEEEEEE)
+                    }
+                )
                 .padding(horizontal = 12.dp, vertical = 4.dp)
         )
     }
@@ -1012,9 +1145,17 @@ fun TypingIndicatorBubble(
         Spacer(modifier = Modifier.width(6.dp))
         Surface(
             shape = bubbleShape,
-            color = if (tokens.isDark) Color(0xFF171718) else Color.White,
+            color = when {
+                tokens.isOled -> Color(0xFF000000)
+                tokens.isDark -> Color(0xFF141414)
+                else -> Color.White
+            },
             shadowElevation = 0.dp,
-            modifier = if (tokens.isDark) Modifier else Modifier.border(0.5.dp, tokens.borderMid, bubbleShape)
+            modifier = if (tokens.isDark && !tokens.isOled) Modifier else Modifier.border(
+                width = if (tokens.isOled) 1.dp else 0.5.dp,
+                color = if (tokens.isOled) tokens.borderArchitectural else tokens.borderMid,
+                shape = bubbleShape
+            )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1022,7 +1163,7 @@ fun TypingIndicatorBubble(
                 modifier = Modifier.padding(start = 19.dp, end = 14.dp, top = 11.dp, bottom = 11.dp)
             ) {
                 TypingWaveDots(
-                    dotColor = tokens.accentCyan,
+                    dotColor = tokens.textPrimary,
                     dotSize = 7.5.dp
                 )
                 if (isGroup && typerNames.isNotEmpty()) {
@@ -1149,7 +1290,7 @@ fun SwipeToReplyContainer(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Reply,
                 contentDescription = "Reply",
-                tint = if (tokens.isDark) tokens.accentCyan else tokens.accentBlue,
+                tint = tokens.textPrimary,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -1173,10 +1314,11 @@ fun VoiceUploadStatusStrip(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalGlassTokens.current
     Surface(
         color = when (state) {
             is VoiceUploadState.Error -> MaterialTheme.colorScheme.errorContainer
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
         },
         modifier = modifier
             .fillMaxWidth()
@@ -1196,18 +1338,20 @@ fun VoiceUploadStatusStrip(
                         Icon(
                             imageVector = Icons.Rounded.Mic,
                             contentDescription = null,
-                            tint = TelegramBlue,
+                            tint = tokens.accentBlue,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (percent > 0) {
-                                    "Uploading voice (${formatDurationSec(state.durationSec)})… $percent%"
+                                    "Sending voice (${formatDurationSec(state.durationSec)})… $percent%"
                                 } else {
-                                    "Uploading voice (${formatDurationSec(state.durationSec)})…"
+                                    "Sending voice (${formatDurationSec(state.durationSec)})…"
                                 },
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1215,7 +1359,7 @@ fun VoiceUploadStatusStrip(
                             if (state.progress > 0f) {
                                 LinearProgressIndicator(
                                     progress = { state.progress.coerceIn(0f, 1f) },
-                                    color = TelegramBlue,
+                                    color = tokens.accentBlue,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(4.dp)
@@ -1223,7 +1367,7 @@ fun VoiceUploadStatusStrip(
                                 )
                             } else {
                                 LinearProgressIndicator(
-                                    color = TelegramBlue,
+                                    color = tokens.accentBlue,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(4.dp)
@@ -1297,4 +1441,350 @@ fun VoiceUploadStatusStrip(
         }
     }
 }
+
+/**
+ * Compact docked playback bar displayed below the chat header whenever a voice note is
+ * playing, paused, or buffering, allowing playback control even while scrolled away.
+ */
+@Composable
+fun VoicePlaybackMiniBar(
+    playbackState: VoicePlaybackState,
+    senderName: String,
+    onTogglePlayPause: () -> Unit,
+    onCycleSpeed: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalGlassTokens.current
+    val haptics = rememberIosHaptics()
+    val speedLabel = formatPlaybackSpeedLabel(playbackState.playbackSpeed)
+    val isSpeedBoosted = playbackState.playbackSpeed > 1.05f
+    val barSurface = if (tokens.isOled) {
+        Color(0xFF0A0A0A)
+    } else if (tokens.isDark) {
+        tokens.surfaceElevated
+    } else {
+        Color(0xFFFFFFFF)
+    }
+    val iconWellColor = if (tokens.isOled) {
+        Color(0xFF161616)
+    } else if (tokens.isDark) {
+        Color(0xFF262626)
+    } else {
+        Color(0xFFF2F2F2)
+    }
+    val timeText = if (playbackState.isBuffering) {
+        "Loading…"
+    } else if (playbackState.durationSec > 0) {
+        "${formatDurationSec(playbackState.positionSec)} / ${formatDurationSec(playbackState.durationSec)}"
+    } else {
+        formatDurationSec(playbackState.positionSec)
+    }
+
+    Surface(
+        color = barSurface,
+        tonalElevation = 0.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("voice_playback_mini_bar")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.lightTap()
+                            onTogglePlayPause()
+                        }
+                        .testTag("voice_mini_bar_play_pause_button")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(tokens.accentBlue)
+                    ) {
+                        if (playbackState.isBuffering) {
+                            CircularProgressIndicator(
+                                color = tokens.onAccent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (playbackState.isPlaying) "Pause voice message" else "Resume voice message",
+                                tint = tokens.onAccent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!playbackState.isBuffering) {
+                            MiniEqualizerBars(
+                                isPlaying = playbackState.isPlaying,
+                                color = tokens.textPrimary,
+                                modifier = Modifier.size(width = 14.dp, height = 12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = senderName.ifBlank { "Voice message" },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = timeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = tokens.textSecondary,
+                        maxLines = 1
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.tick()
+                            onCycleSpeed()
+                        }
+                        .testTag("voice_mini_bar_speed_button")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (isSpeedBoosted) tokens.accentBlue else iconWellColor)
+                            .border(
+                                width = 1.dp,
+                                color = if (isSpeedBoosted) tokens.accentBlue else tokens.borderArchitectural,
+                                shape = CircleShape
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = speedLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSpeedBoosted) tokens.onAccent else tokens.textPrimary
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = {
+                        haptics.lightTap()
+                        onClose()
+                    },
+                    modifier = Modifier.testTag("voice_mini_bar_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Stop voice message",
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            LinearProgressIndicator(
+                progress = { playbackState.progress.coerceIn(0f, 1f) },
+                color = tokens.textPrimary,
+                trackColor = tokens.borderArchitectural,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+            )
+            HorizontalDivider(thickness = 1.dp, color = tokens.borderArchitectural)
+        }
+    }
+}
+
+/**
+ * Pre-send voice note review strip allowing users to listen back to their recording,
+ * discard it, or confirm sending with the captured waveform preview.
+ */
+@Composable
+fun VoiceReviewBar(
+    durationSec: Int,
+    waveform: List<Float>,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    progress: Float,
+    positionSec: Int,
+    onTogglePlay: () -> Unit,
+    onDiscard: () -> Unit,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSeek: ((Float) -> Unit)? = null
+) {
+    val tokens = LocalGlassTokens.current
+    val haptics = rememberIosHaptics()
+    val pillColor = when {
+        tokens.isOled -> Color(0xFF000000)
+        tokens.isDark -> Color(0xFF1A1A1A)
+        else -> Color(0xFFEEEEEE)
+    }
+    var scrubFraction by remember(durationSec) { mutableStateOf<Float?>(null) }
+    val displayPosSec = scrubFraction?.let { (it * durationSec).toInt().coerceIn(0, durationSec) } ?: positionSec
+    val shownTime = if (scrubFraction != null || isPlaying || positionSec > 0) {
+        "${formatDurationSec(displayPosSec)} / ${formatDurationSec(durationSec)}"
+    } else {
+        formatDurationSec(durationSec)
+    }
+    val reviewBars = remember(waveform, durationSec) {
+        val count = 24
+        if (waveform.isNotEmpty()) {
+            FloatArray(count) { idx ->
+                val mappedIdx = ((idx.toFloat() / count) * waveform.size).toInt().coerceIn(0, waveform.lastIndex)
+                waveform[mappedIdx].coerceIn(0.16f, 1f)
+            }
+        } else {
+            rememberWaveformHeights("review_$durationSec", count)
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(thickness = 0.5.dp, color = tokens.borderMid)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(tokens.canvasBase)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .testTag("voice_review_bar"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = {
+                    haptics.lightTap()
+                    onDiscard()
+                },
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("discard_voice_review_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Discard voice recording",
+                    tint = IosRed,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(pillColor)
+                    .padding(end = 12.dp, top = 2.dp, bottom = 2.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        haptics.lightTap()
+                        onTogglePlay()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("play_voice_review_button")
+                ) {
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            color = tokens.accentBlue,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause preview" else "Play preview",
+                            tint = tokens.accentBlue,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                PlaybackWaveformVisualizer(
+                    barHeights = reviewBars,
+                    progress = progress,
+                    isActive = true,
+                    isPlaying = isPlaying,
+                    activeColor = tokens.accentBlue,
+                    inactiveColor = tokens.textSecondary.copy(alpha = 0.34f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(28.dp),
+                    onSeek = onSeek,
+                    onScrubFractionChange = { scrubFraction = it }
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    text = shownTime,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .bouncyPressScale(0.90f)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        haptics.success()
+                        onSend()
+                    }
+                    .testTag("send_voice_review_button")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(tokens.accentBlue)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "Send voice message",
+                        tint = tokens.onAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+
 

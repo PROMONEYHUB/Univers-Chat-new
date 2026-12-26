@@ -53,6 +53,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AddIcCall
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -111,7 +113,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.VoiceNotePlayer
 import com.example.audio.VoiceNoteRecorder
@@ -124,7 +130,6 @@ import com.example.data.model.Message
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.toMillisSafe
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.ImageUtils
 import com.example.ui.components.Motion
 import com.example.ui.components.UniversChatRoomSkeletonLoading
@@ -226,7 +231,9 @@ fun ChatRoomScreen(
     var selectedMessageForActions by remember { mutableStateOf<Message?>(null) }
     var reactionDetailsMessageId by remember { mutableStateOf<String?>(null) }
     var messageToForward by remember { mutableStateOf<Message?>(null) }
-    var lightboxState by remember { mutableStateOf<Triple<Bitmap, String, String>?>(null) }
+    var mediaViewerState by remember {
+        mutableStateOf<Pair<List<com.example.ui.components.MediaViewerItem>, Int>?>(null)
+    }
     var showPollDialog by remember { mutableStateOf(false) }
     var showStickerGifPicker by remember { mutableStateOf(false) }
     var showGroupInfoDialog by remember { mutableStateOf(false) }
@@ -241,12 +248,36 @@ fun ChatRoomScreen(
 
     LaunchedEffect(Unit) {
         com.example.privacy.StarredMessagesStore.ensureLoaded(context)
+        com.example.privacy.ScheduledMessagesStore.ensureLoaded(context)
     }
     val allStarredItems by com.example.privacy.StarredMessagesStore.items.collectAsStateWithLifecycle()
     val starredMessageIds = remember(allStarredItems, viewModel.conversationId) {
         allStarredItems.filter { it.conversationId == viewModel.conversationId }
             .map { it.messageId }
             .toSet()
+    }
+    val allScheduledItems by com.example.privacy.ScheduledMessagesStore.scheduled.collectAsStateWithLifecycle()
+    val scheduledForChat = remember(allScheduledItems, viewModel.conversationId) {
+        allScheduledItems.filter { it.conversationId == viewModel.conversationId }
+            .sortedBy { it.scheduledForMs }
+    }
+    val allReminderItems by com.example.privacy.ScheduledMessagesStore.reminders.collectAsStateWithLifecycle()
+    val remindersForChat = remember(allReminderItems, viewModel.conversationId) {
+        allReminderItems.filter { it.conversationId == viewModel.conversationId }
+            .sortedBy { it.remindAtMs }
+    }
+    var showSchedulePickerForDraft by remember { mutableStateOf(false) }
+    var reschedulingItem by remember { mutableStateOf<com.example.privacy.ScheduledMessageRecord?>(null) }
+    var showScheduledSheet by remember { mutableStateOf(false) }
+    var reminderTargetMessage by remember { mutableStateOf<Message?>(null) }
+    var threadRootMessage by remember { mutableStateOf<Message?>(null) }
+    var isSelectionMode by remember(viewModel.conversationId) { mutableStateOf(false) }
+    var selectedMessageIds by remember(viewModel.conversationId) { mutableStateOf<Set<String>>(emptySet()) }
+    var showMultiDeleteConfirm by remember { mutableStateOf(false) }
+    var temporaryHighlightMessageId by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = isSelectionMode) {
+        isSelectionMode = false
+        selectedMessageIds = emptySet()
     }
 
     LaunchedEffect(typingIndicatorEnabled) {
@@ -261,9 +292,14 @@ fun ChatRoomScreen(
 
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
     val voicePlayer = remember(context) { VoiceNotePlayer(context) }
+    val voicePlaybackState by voicePlayer.state.collectAsStateWithLifecycle()
     var isRecordingAudio by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var recordingAmplitude by remember { mutableFloatStateOf(0.18f) }
+    var recordingWaveform by remember { mutableStateOf<List<Float>>(emptyList()) }
+    var pendingVoiceReview by remember { mutableStateOf<com.example.audio.RecordedVoiceFile?>(null) }
+    var pendingVoiceWaveform by remember { mutableStateOf<List<Float>>(emptyList()) }
+    val voicePreviewId = "__voice_review_preview__"
 
     val onToggleVoicePlaybackAction = remember(voicePlayer) {
         { voiceMsg: Message ->
@@ -308,11 +344,50 @@ fun ChatRoomScreen(
             }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestIsRecording by androidx.compose.runtime.rememberUpdatedState(isRecordingAudio)
+    DisposableEffect(lifecycleOwner, voicePlayer, voiceRecorder) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                voicePlayer.pause()
+                if (latestIsRecording) {
+                    isRecordingAudio = false
+                    recordingAmplitude = 0.15f
+                    recordingWaveform = emptyList()
+                    voiceRecorder.cancel()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    BackHandler(enabled = isRecordingAudio || pendingVoiceReview != null) {
+        if (isRecordingAudio) {
+            isRecordingAudio = false
+            recordingAmplitude = 0.15f
+            recordingWaveform = emptyList()
+            voiceRecorder.cancel()
+        } else {
+            val fileToDelete = pendingVoiceReview?.file
+            if (voicePlaybackState.activeMessageId == voicePreviewId) {
+                voicePlayer.stop()
+            }
+            pendingVoiceReview = null
+            pendingVoiceWaveform = emptyList()
+            runCatching { fileToDelete?.delete() }
+        }
+    }
+
     DisposableEffect(viewModel.conversationId) {
         onDispose {
             viewModel.clearTypingStatus()
             voiceRecorder.cancel()
+            voicePlayer.onNaturalCompletion = null
             voicePlayer.release()
+            pendingVoiceReview?.file?.let { f -> runCatching { f.delete() } }
         }
     }
 
@@ -356,6 +431,40 @@ fun ChatRoomScreen(
         )
     }
 
+    LaunchedEffect(viewModel.conversationId, conversation, currentUserProfile, peerE2eeKey, linkPreviewsEnabled) {
+        val conv = conversation ?: return@LaunchedEffect
+        val profile = currentUserProfile ?: return@LaunchedEffect
+        while (true) {
+            val dueItems = com.example.privacy.ScheduledMessagesStore.popDueMessages(
+                context = context,
+                conversationId = viewModel.conversationId
+            )
+            dueItems.forEach { due ->
+                val targetReply = due.replyToMessageId?.let { rid ->
+                    messages.firstOrNull { it.id == rid }
+                }
+                if (targetReply != null) {
+                    viewModel.setReplyTarget(targetReply)
+                }
+                viewModel.sendOrEditText(
+                    conversation = conv,
+                    senderProfile = profile,
+                    text = due.text,
+                    peerE2eeKey = peerE2eeKey,
+                    linkPreviewsEnabled = linkPreviewsEnabled
+                ) {}
+            }
+            if (dueItems.isNotEmpty()) {
+                Toast.makeText(
+                    context,
+                    if (dueItems.size == 1) "Scheduled message sent" else "${dueItems.size} scheduled messages sent",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            delay(15_000L)
+        }
+    }
+
     val hasExpiringMessages = (conversation?.disappearingDurationMs ?: 0L) > 0L ||
         messages.any { it.expiresAt != null }
     LaunchedEffect(hasExpiringMessages, viewModel.conversationId) {
@@ -375,15 +484,94 @@ fun ChatRoomScreen(
     val photoMessages = remember(liveMessages) {
         liveMessages.filter { it.type == Message.TYPE_IMAGE && !it.imageBase64.isNullOrBlank() }
     }
-    val filteredMessages = remember(liveMessages, showSearchBar, inChatSearchQuery) {
-        if (!showSearchBar || inChatSearchQuery.isBlank()) liveMessages
-        else liveMessages.filter { msg ->
-            msg.text.orEmpty().contains(inChatSearchQuery, ignoreCase = true) ||
-                msg.senderName.orEmpty().contains(inChatSearchQuery, ignoreCase = true) ||
-                (msg.pollQuestion?.contains(inChatSearchQuery, ignoreCase = true) == true) ||
-                msg.pollOptions.orEmpty().any { it.contains(inChatSearchQuery, ignoreCase = true) }
+    val sharedMediaItems = remember(liveMessages) {
+        liveMessages.mapIndexedNotNull { idx, msg ->
+            val msgId = msg.id?.takeIf { it.isNotBlank() } ?: "media_$idx"
+            val sender = msg.senderName.orEmpty()
+            val b64 = msg.imageBase64
+            if (msg.type == Message.TYPE_IMAGE && !b64.isNullOrBlank()) {
+                com.example.ui.components.MediaViewerItem.Base64Image(
+                    base64 = b64,
+                    senderName = sender,
+                    caption = msg.text.orEmpty(),
+                    id = msgId
+                )
+            } else if (b64.isNullOrBlank() && msg.type != Message.TYPE_AUDIO) {
+                extractRemoteImageUrl(msg.text.orEmpty())?.let { remoteUrl ->
+                    com.example.ui.components.MediaViewerItem.RemoteUrl(
+                        url = remoteUrl,
+                        senderName = sender,
+                        caption = "",
+                        id = msgId
+                    )
+                }
+            } else {
+                null
+            }
         }
     }
+    val openBitmapInViewer: (Bitmap, String, String) -> Unit = { bmp, sender, cap ->
+        val idx = sharedMediaItems.indexOfFirst { item ->
+            item is com.example.ui.components.MediaViewerItem.Base64Image &&
+                item.senderName == sender &&
+                item.caption == cap
+        }
+        if (idx >= 0) {
+            mediaViewerState = sharedMediaItems to idx
+        } else {
+            mediaViewerState = listOf(
+                com.example.ui.components.MediaViewerItem.LocalBitmap(
+                    bitmap = bmp,
+                    senderName = sender,
+                    caption = cap
+                )
+            ) to 0
+        }
+    }
+    val openRemoteInViewer: (String, String) -> Unit = { url, sender ->
+        val idx = sharedMediaItems.indexOfFirst { item ->
+            item is com.example.ui.components.MediaViewerItem.RemoteUrl && item.url == url
+        }
+        if (idx >= 0) {
+            mediaViewerState = sharedMediaItems to idx
+        } else {
+            mediaViewerState = listOf(
+                com.example.ui.components.MediaViewerItem.RemoteUrl(
+                    url = url,
+                    senderName = sender,
+                    caption = ""
+                )
+            ) to 0
+        }
+    }
+    // Keep full conversation context visible while searching, tracking match indices for Prev/Next jumping.
+    val filteredMessages = liveMessages
+    val searchMatchIndices = remember(liveMessages, showSearchBar, inChatSearchQuery) {
+        if (!showSearchBar || inChatSearchQuery.isBlank()) {
+            emptyList()
+        } else {
+            val q = inChatSearchQuery.trim()
+            liveMessages.mapIndexedNotNull { index, msg ->
+                val isMatch = msg.text.orEmpty().contains(q, ignoreCase = true) ||
+                    msg.senderName.orEmpty().contains(q, ignoreCase = true) ||
+                    (msg.pollQuestion?.contains(q, ignoreCase = true) == true) ||
+                    msg.pollOptions.orEmpty().any { it.contains(q, ignoreCase = true) }
+                if (isMatch) index else null
+            }
+        }
+    }
+    var activeSearchMatchPos by remember(inChatSearchQuery, showSearchBar) {
+        mutableIntStateOf((searchMatchIndices.size - 1).coerceAtLeast(0))
+    }
+    val activeSearchMatchMessageId = remember(searchMatchIndices, activeSearchMatchPos, liveMessages, showSearchBar, inChatSearchQuery) {
+        if (showSearchBar && inChatSearchQuery.isNotBlank() && searchMatchIndices.isNotEmpty()) {
+            val safeIdx = searchMatchIndices[activeSearchMatchPos.coerceIn(0, searchMatchIndices.lastIndex)]
+            liveMessages.getOrNull(safeIdx)?.id
+        } else {
+            null
+        }
+    }
+    val latestLiveMessages by androidx.compose.runtime.rememberUpdatedState(liveMessages)
 
     // Stabilized sender identity snapshot: synchronous on frame 1 (no empty flash),
     // and only updates when displayName or photoUrl changes.
@@ -472,7 +660,108 @@ fun ChatRoomScreen(
         }
     }
 
+    val replyCountsByMessageId = remember(liveMessages) {
+        val counts = HashMap<String, Int>()
+        liveMessages.forEach { msg ->
+            val parentId = msg.replyToMessageId
+            if (!parentId.isNullOrBlank()) {
+                counts[parentId] = (counts[parentId] ?: 0) + 1
+            }
+        }
+        counts
+    }
+    val mentionCandidates = remember(conversation, peopleMap, viewModel.currentUserId) {
+        val memberIds = conversation?.members.orEmpty().filter { it != viewModel.currentUserId }.toSet()
+        if (memberIds.isNotEmpty()) {
+            memberIds.mapNotNull { uid -> peopleMap[uid] }
+                .sortedBy { it.displayName.orEmpty().lowercase() }
+        } else {
+            peopleMap.values.filter { it.userId != viewModel.currentUserId }
+                .sortedBy { it.displayName.orEmpty().lowercase() }
+        }
+    }
+    var initialUnreadCount by remember(viewModel.conversationId) { mutableIntStateOf(0) }
+    var unreadDividerMessageId by remember(viewModel.conversationId) { mutableStateOf<String?>(null) }
+    var hasCapturedUnreadDivider by remember(viewModel.conversationId) { mutableStateOf(false) }
+    LaunchedEffect(conversation?.id, liveMessages.size) {
+        if (!hasCapturedUnreadDivider && conversation != null && liveMessages.isNotEmpty()) {
+            val unread = conversation.unreadCountFor(viewModel.currentUserId).toInt()
+            if (unread > 0) {
+                val incoming = liveMessages.filter { it.senderId != viewModel.currentUserId && it.type != Message.TYPE_SYSTEM }
+                val target = incoming.getOrNull((incoming.size - unread).coerceAtLeast(0))
+                if (target?.id != null) {
+                    initialUnreadCount = unread
+                    unreadDividerMessageId = target.id
+                }
+            }
+            hasCapturedUnreadDivider = true
+        }
+    }
+
     val listState = rememberLazyListState()
+    val jumpToMessage: (String) -> Unit = { targetId ->
+        if (targetId.isNotBlank()) {
+            val idx = preparedRows.indexOfFirst { it.originalMessage.id == targetId || it.displayMessage.id == targetId }
+            if (idx >= 0) {
+                scope.launch {
+                    if (abs(idx - listState.firstVisibleItemIndex) > 40) {
+                        listState.scrollToItem(idx)
+                    } else {
+                        listState.animateScrollToItem(idx)
+                    }
+                    temporaryHighlightMessageId = targetId
+                    delay(1800L)
+                    if (temporaryHighlightMessageId == targetId) {
+                        temporaryHighlightMessageId = null
+                    }
+                }
+            } else {
+                Toast.makeText(context, "Message not in loaded history", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    LaunchedEffect(searchMatchIndices.size, inChatSearchQuery, showSearchBar) {
+        if (showSearchBar && inChatSearchQuery.isNotBlank() && searchMatchIndices.isNotEmpty()) {
+            val clamped = activeSearchMatchPos.coerceIn(0, searchMatchIndices.lastIndex)
+            activeSearchMatchPos = clamped
+            val targetRowIdx = searchMatchIndices[clamped]
+            if (targetRowIdx in liveMessages.indices) {
+                listState.animateScrollToItem(targetRowIdx)
+            }
+        }
+    }
+    DisposableEffect(voicePlayer, scope, listState) {
+        voicePlayer.onNaturalCompletion = { completedId ->
+            if (completedId != voicePreviewId) {
+                val list = latestLiveMessages
+                val finishedIdx = list.indexOfFirst { it.id == completedId }
+                if (finishedIdx >= 0) {
+                    val nextVoiceIdx = (finishedIdx + 1 until list.size).firstOrNull { idx ->
+                        val candidate = list[idx]
+                        val url = resolveVoiceAudioUrl(candidate)
+                        (candidate.type == Message.TYPE_AUDIO || url != null) &&
+                            (!url.isNullOrBlank() || !candidate.audioBase64.isNullOrBlank()) &&
+                            !candidate.id.isNullOrBlank()
+                    }
+                    if (nextVoiceIdx != null) {
+                        val nextVoice = list[nextVoiceIdx]
+                        val nextUrl = resolveVoiceAudioUrl(nextVoice)
+                        voicePlayer.togglePlayback(
+                            messageId = nextVoice.id.orEmpty(),
+                            audioUrl = nextUrl,
+                            audioBase64 = nextVoice.audioBase64
+                        )
+                        scope.launch {
+                            listState.animateScrollToItem(nextVoiceIdx)
+                        }
+                    }
+                }
+            }
+        }
+        onDispose {
+            voicePlayer.onNaturalCompletion = null
+        }
+    }
     val isNearBottom by remember {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
@@ -530,10 +819,12 @@ fun ChatRoomScreen(
             .onSuccess {
                 isTrayOpen = false
                 recordingSeconds = 0
+                recordingWaveform = emptyList()
                 isRecordingAudio = true
             }
             .onFailure { err ->
                 isRecordingAudio = false
+                recordingWaveform = emptyList()
                 Toast.makeText(
                     context,
                     err.localizedMessage ?: "Microphone unavailable",
@@ -542,24 +833,49 @@ fun ChatRoomScreen(
             }
     }
 
-    val finishAndSendVoiceRecording: () -> Unit = {
-        val conv = conversation
-        val profile = currentUserProfile
+    val finishRecordingForReview: () -> Unit = {
+        val capturedWave = recordingWaveform
         isRecordingAudio = false
         recordingAmplitude = 0.15f
-        val recordedResult = voiceRecorder.stopRecording()
-        if (conv != null && profile != null) {
-            recordedResult.onSuccess { recorded ->
-                viewModel.uploadAndSendVoiceNote(conv, profile, recorded)
-            }.onFailure { err ->
+        recordingWaveform = emptyList()
+        voiceRecorder.stopRecording()
+            .onSuccess { recorded ->
+                pendingVoiceReview?.file?.let { oldFile -> runCatching { oldFile.delete() } }
+                pendingVoiceReview = recorded
+                pendingVoiceWaveform = capturedWave
+            }
+            .onFailure { err ->
                 Toast.makeText(
                     context,
                     err.localizedMessage ?: "Voice recording too short",
                     Toast.LENGTH_SHORT
                 ).show()
             }
+    }
+
+    val discardVoiceReview: () -> Unit = {
+        val fileToDelete = pendingVoiceReview?.file
+        if (voicePlaybackState.activeMessageId == voicePreviewId) {
+            voicePlayer.stop()
+        }
+        pendingVoiceReview = null
+        pendingVoiceWaveform = emptyList()
+        runCatching { fileToDelete?.delete() }
+    }
+
+    val sendVoiceReview: () -> Unit = {
+        val conv = conversation
+        val profile = currentUserProfile
+        val recorded = pendingVoiceReview
+        if (voicePlaybackState.activeMessageId == voicePreviewId) {
+            voicePlayer.stop()
+        }
+        pendingVoiceReview = null
+        pendingVoiceWaveform = emptyList()
+        if (recorded != null && conv != null && profile != null) {
+            viewModel.uploadAndSendVoiceNote(conv, profile, recorded)
         } else {
-            recordedResult.getOrNull()?.file?.delete()
+            recorded?.file?.let { runCatching { it.delete() } }
         }
     }
 
@@ -569,11 +885,14 @@ fun ChatRoomScreen(
             while (isRecordingAudio && recordingSeconds < VoiceNoteRecorder.MAX_DURATION_SEC) {
                 delay(100L)
                 elapsedMs += 100L
-                recordingAmplitude = voiceRecorder.currentNormalizedAmplitude()
+                val nextAmp = voiceRecorder.currentNormalizedAmplitude()
+                recordingAmplitude = nextAmp
+                val nextList = (recordingWaveform + nextAmp)
+                recordingWaveform = if (nextList.size > 18) nextList.takeLast(18) else nextList
                 recordingSeconds = (elapsedMs / 1000L).toInt()
             }
             if (isRecordingAudio && recordingSeconds >= VoiceNoteRecorder.MAX_DURATION_SEC) {
-                finishAndSendVoiceRecording()
+                finishRecordingForReview()
             }
         }
     }
@@ -619,6 +938,50 @@ fun ChatRoomScreen(
                     }
                 }
             }
+        }
+    }
+
+    val cameraPreviewLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { capturedBitmap ->
+        if (capturedBitmap != null && conversation != null && currentUserProfile != null) {
+            scope.launch {
+                val base64 = withContext(Dispatchers.IO) {
+                    ImageUtils.encodeBitmapToCompressedBase64(capturedBitmap)
+                }
+                if (base64 == null) {
+                    Toast.makeText(context, "Could not process captured photo.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val caption = draftText
+                    haptics.success()
+                    viewModel.sendImage(conversation, currentUserProfile, caption, base64) {
+                        draftText = ""
+                        isTrayOpen = false
+                    }
+                }
+            }
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            cameraPreviewLauncher.launch(null)
+        } else {
+            Toast.makeText(context, "Camera permission is needed to take photos.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val requestCaptureCameraPhoto: () -> Unit = {
+        val hasCamera = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCamera) {
+            cameraPreviewLauncher.launch(null)
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -720,6 +1083,55 @@ fun ChatRoomScreen(
                         .background(topBarBg)
                         .statusBarsPadding()
                 ) {
+                    if (isSelectionMode) {
+                        val selectedMessages = liveMessages.filter { it.id.orEmpty() in selectedMessageIds }
+                        val canDeleteAll = selectedMessages.isNotEmpty() && selectedMessages.all { it.senderId == viewModel.currentUserId }
+                        MultiSelectTopBar(
+                            selectedCount = selectedMessages.size,
+                            canDeleteAll = canDeleteAll,
+                            onCopy = {
+                                val combined = selectedMessages
+                                    .mapNotNull { it.text?.takeIf(String::isNotBlank) }
+                                    .joinToString("\n")
+                                if (combined.isNotBlank()) {
+                                    clipboardManager.setText(AnnotatedString(combined))
+                                    Toast.makeText(context, "Copied ${selectedMessages.size} message(s)", Toast.LENGTH_SHORT).show()
+                                }
+                                isSelectionMode = false
+                                selectedMessageIds = emptySet()
+                            },
+                            onStar = {
+                                selectedMessages.forEach { selected ->
+                                    val msgId = selected.id.orEmpty()
+                                    if (msgId.isNotBlank() && msgId !in starredMessageIds) {
+                                        com.example.privacy.StarredMessagesStore.toggleStar(
+                                            context = context,
+                                            record = com.example.privacy.StarredMessageRecord(
+                                                conversationId = viewModel.conversationId,
+                                                conversationTitle = title,
+                                                messageId = msgId,
+                                                senderName = selected.senderName.orEmpty().ifBlank { "Member" },
+                                                text = selected.text.orEmpty(),
+                                                messageType = selected.type ?: Message.TYPE_TEXT,
+                                                starredAtMs = System.currentTimeMillis()
+                                            )
+                                        )
+                                    }
+                                }
+                                Toast.makeText(context, "Starred ${selectedMessages.size} message(s)", Toast.LENGTH_SHORT).show()
+                                isSelectionMode = false
+                                selectedMessageIds = emptySet()
+                            },
+                            onDelete = {
+                                if (canDeleteAll) showMultiDeleteConfirm = true
+                            },
+                            onCancel = {
+                                isSelectionMode = false
+                                selectedMessageIds = emptySet()
+                            },
+                            modifier = Modifier.height(58.dp)
+                        )
+                    } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -932,13 +1344,36 @@ fun ChatRoomScreen(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Media, links & voice") },
+                                        text = { Text("Media, links, docs & voice") },
                                         leadingIcon = {
                                             Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
                                         },
                                         onClick = {
                                             showOverflowMenu = false
                                             showGalleryDialog = true
+                                        }
+                                    )
+                                    if (scheduledForChat.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Scheduled messages (${scheduledForChat.size})") },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.Schedule, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showScheduledSheet = true
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Select messages") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Checklist, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            isSelectionMode = true
+                                            selectedMessageIds = emptySet()
                                         }
                                     )
                                     DropdownMenuItem(
@@ -998,6 +1433,7 @@ fun ChatRoomScreen(
                             }
                         }
                     }
+                    }
                     HorizontalDivider(
                         thickness = 0.6.dp,
                         color = tokens.borderMid
@@ -1006,8 +1442,37 @@ fun ChatRoomScreen(
                 AnimatedVisibility(visible = showSearchBar) {
                     ChatRoomSearchBar(
                         query = inChatSearchQuery,
-                        matchCount = filteredMessages.size,
-                        onQueryChange = { inChatSearchQuery = it },
+                        matchCount = searchMatchIndices.size,
+                        activeMatchPosition = if (searchMatchIndices.isEmpty()) 0 else activeSearchMatchPos.coerceIn(0, searchMatchIndices.lastIndex),
+                        onQueryChange = { next ->
+                            inChatSearchQuery = next
+                        },
+                        onPreviousMatch = {
+                            if (searchMatchIndices.isNotEmpty()) {
+                                val nextPos = if (activeSearchMatchPos <= 0) {
+                                    searchMatchIndices.lastIndex
+                                } else {
+                                    activeSearchMatchPos - 1
+                                }
+                                activeSearchMatchPos = nextPos
+                                scope.launch {
+                                    listState.animateScrollToItem(searchMatchIndices[nextPos])
+                                }
+                            }
+                        },
+                        onNextMatch = {
+                            if (searchMatchIndices.isNotEmpty()) {
+                                val nextPos = if (activeSearchMatchPos >= searchMatchIndices.lastIndex) {
+                                    0
+                                } else {
+                                    activeSearchMatchPos + 1
+                                }
+                                activeSearchMatchPos = nextPos
+                                scope.launch {
+                                    listState.animateScrollToItem(searchMatchIndices[nextPos])
+                                }
+                            }
+                        },
                         onClose = {
                             showSearchBar = false
                             inChatSearchQuery = ""
@@ -1039,6 +1504,32 @@ fun ChatRoomScreen(
                             }
                         )
                     }
+                }
+
+                val activeVoiceId = voicePlaybackState.activeMessageId?.takeIf { it != voicePreviewId }
+                val activeVoiceMessage = remember(activeVoiceId, liveMessages) {
+                    activeVoiceId?.let { id -> liveMessages.firstOrNull { it.id == id } }
+                }
+                AnimatedVisibility(
+                    visible = activeVoiceId != null,
+                    enter = fadeIn(tween(160, easing = UniversMotion.FluidOutEasing)) +
+                        expandVertically(tween(200, easing = UniversMotion.FluidOutEasing)),
+                    exit = fadeOut(tween(120)) +
+                        shrinkVertically(tween(160, easing = UniversMotion.FluidOutEasing))
+                ) {
+                    VoicePlaybackMiniBar(
+                        playbackState = voicePlaybackState,
+                        senderName = activeVoiceMessage?.senderName.orEmpty().ifBlank { title },
+                        onTogglePlayPause = {
+                            if (activeVoiceMessage != null) {
+                                onToggleVoicePlaybackAction(activeVoiceMessage)
+                            } else {
+                                voicePlayer.stop()
+                            }
+                        },
+                        onCycleSpeed = onCycleVoiceSpeedAction,
+                        onClose = { voicePlayer.stop() }
+                    )
                 }
 
                 AnimatedVisibility(visible = errorBanner != null) {
@@ -1156,7 +1647,45 @@ fun ChatRoomScreen(
                                 val onToggleMessageReaction = remember(viewModel) { { msg: Message, emoji: String -> viewModel.toggleReaction(msg, emoji) } }
                                 val onInspectMessageReactions = remember { { msgId: String -> reactionDetailsMessageId = msgId } }
                                 val onVoteMessagePoll = remember(viewModel) { { msg: Message, idx: Int -> viewModel.votePoll(msg, idx) } }
-                                val onOpenLightboxImage = remember { { bmp: Bitmap, name: String, text: String -> lightboxState = Triple(bmp, name, text) } }
+                                val onOpenLightboxImage = remember(sharedMediaItems) {
+                                    { msg: Message, bmp: Bitmap, name: String, text: String ->
+                                        val msgId = msg.id
+                                        val idx = if (!msgId.isNullOrBlank()) {
+                                            sharedMediaItems.indexOfFirst { it.id == msgId }
+                                        } else {
+                                            -1
+                                        }
+                                        if (idx >= 0) {
+                                            mediaViewerState = sharedMediaItems to idx
+                                        } else {
+                                            mediaViewerState = listOf(
+                                                com.example.ui.components.MediaViewerItem.LocalBitmap(
+                                                    bitmap = bmp,
+                                                    senderName = name,
+                                                    caption = text
+                                                )
+                                            ) to 0
+                                        }
+                                    }
+                                }
+                                val onOpenLightboxImageUrl = remember(sharedMediaItems) {
+                                    { url: String, name: String ->
+                                        val idx = sharedMediaItems.indexOfFirst { item ->
+                                            item is com.example.ui.components.MediaViewerItem.RemoteUrl && item.url == url
+                                        }
+                                        if (idx >= 0) {
+                                            mediaViewerState = sharedMediaItems to idx
+                                        } else {
+                                            mediaViewerState = listOf(
+                                                com.example.ui.components.MediaViewerItem.RemoteUrl(
+                                                    url = url,
+                                                    senderName = name,
+                                                    caption = ""
+                                                )
+                                            ) to 0
+                                        }
+                                    }
+                                }
                                 val onSwipeReplyAction = remember(viewModel) {
                                     { msg: Message -> viewModel.setReplyTarget(msg) }
                                 }
@@ -1198,13 +1727,31 @@ fun ChatRoomScreen(
                                     onInspectReactions = onInspectMessageReactions,
                                     onVotePoll = onVoteMessagePoll,
                                     onOpenImage = onOpenLightboxImage,
+                                    onOpenImageUrl = onOpenLightboxImageUrl,
                                     onToggleVoicePlayback = onToggleVoicePlaybackAction,
                                     onCycleVoiceSpeed = onCycleVoiceSpeedAction,
                                     onSeekVoice = onSeekVoiceAction,
                                     onSwipeReply = onSwipeReplyAction,
                                     onRetryFailedMessage = onRetryFailedAction,
                                     onDismissFailedMessage = onDismissFailedAction,
-                                    starredMessageIds = starredMessageIds
+                                    starredMessageIds = starredMessageIds,
+                                    highlightedMessageId = temporaryHighlightMessageId ?: activeSearchMatchMessageId,
+                                    onClickReplyPreview = jumpToMessage,
+                                    replyCountsByMessageId = replyCountsByMessageId,
+                                    onOpenThread = { msg -> threadRootMessage = msg },
+                                    isSelectionMode = isSelectionMode,
+                                    selectedMessageIds = selectedMessageIds,
+                                    onToggleSelect = { msgId ->
+                                        if (msgId.isNotBlank()) {
+                                            selectedMessageIds = if (msgId in selectedMessageIds) {
+                                                selectedMessageIds - msgId
+                                            } else {
+                                                selectedMessageIds + msgId
+                                            }
+                                        }
+                                    },
+                                    unreadDividerMessageId = unreadDividerMessageId,
+                                    unreadDividerCount = initialUnreadCount
                                 )
                             }
                         }
@@ -1254,6 +1801,39 @@ fun ChatRoomScreen(
                     isOtherBlocked = isOtherBlocked
                 )
 
+                if (remindersForChat.isNotEmpty()) {
+                    ActiveRemindersBanner(
+                        reminders = remindersForChat,
+                        onJumpToMessage = { targetId -> jumpToMessage(targetId) },
+                        onDismissReminder = { reminderId ->
+                            com.example.privacy.ScheduledMessagesStore.removeReminderById(context, reminderId)
+                        }
+                    )
+                }
+
+                if (scheduledForChat.isNotEmpty()) {
+                    ScheduledMessagesCompactBar(
+                        count = scheduledForChat.size,
+                        nextTimeMs = scheduledForChat.first().scheduledForMs,
+                        onClick = { showScheduledSheet = true }
+                    )
+                }
+
+                val activeMentionQuery = remember(draftText) { extractActiveMentionQuery(draftText) }
+                if (activeMentionQuery != null && editingMessage == null && !isRecordingAudio && pendingVoiceReview == null && mentionCandidates.isNotEmpty()) {
+                    MentionAutocompleteStrip(
+                        query = activeMentionQuery,
+                        candidates = mentionCandidates,
+                        onSelect = { person ->
+                            val chosenHandle = person.handle.orEmpty().removePrefix("@")
+                                .ifBlank { person.displayName.orEmpty().substringBefore(" ").ifBlank { "member" } }
+                            val updated = applyMentionSelection(draftText, chosenHandle)
+                            draftText = updated
+                            onDraftTextChanged(updated)
+                        }
+                    )
+                }
+
                 val bannerTarget = editingMessage ?: replyingTo
                 AnimatedVisibility(
                     visible = bannerTarget != null,
@@ -1262,16 +1842,18 @@ fun ChatRoomScreen(
                     exit = fadeOut(tween(120)) +
                         shrinkVertically(tween(160, easing = UniversMotion.FluidOutEasing))
                 ) {
-                    GlassSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        blurRadius = 18.dp,
-                        contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (tokens.isOled) Color(0xFF0A0A0A) else if (tokens.isDark) tokens.surfaceElevated else Color(0xFFFFFFFF),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderArchitectural),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Row(
-                            modifier = Modifier.height(IntrinsicSize.Min),
+                            modifier = Modifier
+                                .height(IntrinsicSize.Min)
+                                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -1279,7 +1861,7 @@ fun ChatRoomScreen(
                                     .width(3.dp)
                                     .fillMaxHeight()
                                     .clip(CircleShape)
-                                    .background(tokens.accentCyan)
+                                    .background(tokens.accentBlue)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -1290,8 +1872,8 @@ fun ChatRoomScreen(
                                         "Reply to ${replyingTo?.senderName ?: ""}"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.accentCyan
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.textPrimary
                                 )
                                 val formattedBannerPreview = remember(bannerTarget?.text) {
                                     RichMessageMedia.formatCompactPreviewText(bannerTarget?.text)
@@ -1366,12 +1948,16 @@ fun ChatRoomScreen(
                     }
                 } else {
                     IosQuickInsertTray(
-                        visible = isTrayOpen && !isRecordingAudio,
+                        visible = isTrayOpen && !isRecordingAudio && pendingVoiceReview == null,
                         onPickPhoto = {
                             isTrayOpen = false
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
+                        },
+                        onCaptureCamera = {
+                            isTrayOpen = false
+                            requestCaptureCameraPhoto()
                         },
                         onCreatePoll = {
                             isTrayOpen = false
@@ -1409,60 +1995,88 @@ fun ChatRoomScreen(
                         )
                     }
 
-                    IosMessageComposerBar(
-                        draftText = draftText,
-                        onDraftChange = { next ->
-                            draftText = next
-                            if (editingMessage == null) {
-                                onDraftTextChanged(next)
+                    val reviewDraft = pendingVoiceReview
+                    if (reviewDraft != null && !isRecordingAudio) {
+                        val isPreviewActive = voicePlaybackState.activeMessageId == voicePreviewId
+                        VoiceReviewBar(
+                            durationSec = reviewDraft.durationSec,
+                            waveform = pendingVoiceWaveform,
+                            isPlaying = isPreviewActive && voicePlaybackState.isPlaying,
+                            isBuffering = isPreviewActive && voicePlaybackState.isBuffering,
+                            progress = if (isPreviewActive) voicePlaybackState.progress else 0f,
+                            positionSec = if (isPreviewActive) voicePlaybackState.positionSec else 0,
+                            onTogglePlay = {
+                                voicePlayer.toggleLocalFilePlayback(voicePreviewId, reviewDraft.file)
+                            },
+                            onDiscard = discardVoiceReview,
+                            onSend = sendVoiceReview,
+                            onSeek = if (isPreviewActive) {
+                                { fraction -> voicePlayer.seekTo(voicePreviewId, fraction) }
+                            } else {
+                                null
                             }
-                            if (typingIndicatorEnabled) {
-                                viewModel.onComposerTextChanged(next, conversation, isOtherBlocked)
-                            }
-                        },
-                        canInteract = conversation != null && currentUserProfile != null,
-                        isSending = isSending,
-                        isTrayOpen = isTrayOpen,
-                        onToggleTray = { isTrayOpen = !isTrayOpen },
-                        onPickPhoto = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        onOpenPoll = { showPollDialog = true },
-                        onSend = {
-                            val conv = conversation ?: return@IosMessageComposerBar
-                            val profile = currentUserProfile ?: return@IosMessageComposerBar
-                            val trimmed = draftText.trim()
-                            if (trimmed.isEmpty()) return@IosMessageComposerBar
-                            haptics.success()
-                            draftText = ""
-                            onDraftTextChanged("")
-                            isTrayOpen = false
-                            if (preparedRows.isEmpty() && !showSearchBar) {
-                                firstMessageFlying = true
-                            }
-                            viewModel.sendOrEditText(
-                                conversation = conv,
-                                senderProfile = profile,
-                                text = trimmed,
-                                peerE2eeKey = peerE2eeKey,
-                                linkPreviewsEnabled = linkPreviewsEnabled
-                            ) {}
-                        },
-                        isRecordingAudio = isRecordingAudio,
-                        recordingSeconds = recordingSeconds,
-                        recordingAmplitude = recordingAmplitude,
-                        onStartVoiceRecord = requestStartVoiceRecording,
-                        onCancelVoiceRecord = {
-                            isRecordingAudio = false
-                            recordingAmplitude = 0.15f
-                            voiceRecorder.cancel()
-                        },
-                        onSendVoiceRecord = finishAndSendVoiceRecording,
-                        onOpenStickers = { showStickerGifPicker = true },
-                        enterKeySends = enterKeySends
-                    )
+                        )
+                    } else {
+                        IosMessageComposerBar(
+                            draftText = draftText,
+                            onDraftChange = { next ->
+                                draftText = next
+                                if (editingMessage == null) {
+                                    onDraftTextChanged(next)
+                                }
+                                if (typingIndicatorEnabled) {
+                                    viewModel.onComposerTextChanged(next, conversation, isOtherBlocked)
+                                }
+                            },
+                            canInteract = conversation != null && currentUserProfile != null,
+                            isSending = isSending,
+                            isTrayOpen = isTrayOpen,
+                            onToggleTray = { isTrayOpen = !isTrayOpen },
+                            onPickPhoto = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onOpenPoll = { showPollDialog = true },
+                            onSend = {
+                                val conv = conversation ?: return@IosMessageComposerBar
+                                val profile = currentUserProfile ?: return@IosMessageComposerBar
+                                val trimmed = draftText.trim()
+                                if (trimmed.isEmpty()) return@IosMessageComposerBar
+                                haptics.success()
+                                draftText = ""
+                                onDraftTextChanged("")
+                                isTrayOpen = false
+                                if (preparedRows.isEmpty() && !showSearchBar) {
+                                    firstMessageFlying = true
+                                }
+                                viewModel.sendOrEditText(
+                                    conversation = conv,
+                                    senderProfile = profile,
+                                    text = trimmed,
+                                    peerE2eeKey = peerE2eeKey,
+                                    linkPreviewsEnabled = linkPreviewsEnabled
+                                ) {}
+                            },
+                            isRecordingAudio = isRecordingAudio,
+                            recordingSeconds = recordingSeconds,
+                            recordingAmplitude = recordingAmplitude,
+                            recordingWaveform = recordingWaveform,
+                            onStartVoiceRecord = requestStartVoiceRecording,
+                            onCancelVoiceRecord = {
+                                isRecordingAudio = false
+                                recordingAmplitude = 0.15f
+                                recordingWaveform = emptyList()
+                                voiceRecorder.cancel()
+                            },
+                            onSendVoiceRecord = finishRecordingForReview,
+                            onOpenStickers = { showStickerGifPicker = true },
+                            onScheduleSend = if (editingMessage == null) {
+                                { showSchedulePickerForDraft = true }
+                            } else null,
+                            enterKeySends = enterKeySends
+                        )
+                    }
                 }
             }
         }
@@ -1528,6 +2142,17 @@ fun ChatRoomScreen(
                         Toast.LENGTH_SHORT
                     ).show()
                 }
+            },
+            onViewThread = if ((replyCountsByMessageId[liveMsg.id.orEmpty()] ?: 0) > 0) {
+                { threadRootMessage = liveMsg }
+            } else null,
+            onSetReminder = {
+                reminderTargetMessage = liveMsg
+            },
+            onSelectMultiple = {
+                val msgId = liveMsg.id.orEmpty()
+                isSelectionMode = true
+                selectedMessageIds = if (msgId.isNotBlank()) setOf(msgId) else emptySet()
             }
         )
     }
@@ -1575,12 +2200,11 @@ fun ChatRoomScreen(
         )
     }
 
-    lightboxState?.let { (bitmap, senderName, caption) ->
-        PhotoLightboxDialog(
-            bitmap = bitmap,
-            senderName = senderName,
-            caption = caption,
-            onDismiss = { lightboxState = null }
+    mediaViewerState?.let { (items, initialIndex) ->
+        com.example.ui.components.FullScreenMediaViewerDialog(
+            items = items,
+            initialIndex = initialIndex,
+            onDismiss = { mediaViewerState = null }
         )
     }
 
@@ -1651,7 +2275,7 @@ fun ChatRoomScreen(
             photoMessages = photoMessages,
             onOpenPhoto = { bmp, sender, cap ->
                 showGroupInfoDialog = false
-                lightboxState = Triple(bmp, sender, cap)
+                openBitmapInViewer(bmp, sender, cap)
             },
             onTogglePin = { onTogglePinConversation(conversation) },
             onToggleMute = { onToggleMuteConversation(conversation) },
@@ -1723,7 +2347,7 @@ fun ChatRoomScreen(
             photoMessages = photoMessages,
             onOpenPhoto = { bmp, sender, cap ->
                 showDirectInfoDialog = false
-                lightboxState = Triple(bmp, sender, cap)
+                openBitmapInViewer(bmp, sender, cap)
             },
             onTogglePin = { onTogglePinConversation(conversation) },
             onToggleMute = { onToggleMuteConversation(conversation) },
@@ -1792,9 +2416,178 @@ fun ChatRoomScreen(
             onCycleVoiceSpeed = onCycleVoiceSpeedAction,
             onOpenPhoto = { bmp, sender, cap ->
                 showGalleryDialog = false
-                lightboxState = Triple(bmp, sender, cap)
+                openBitmapInViewer(bmp, sender, cap)
+            },
+            onOpenRemotePhoto = { url, sender ->
+                showGalleryDialog = false
+                openRemoteInViewer(url, sender)
+            },
+            onJumpToMessage = { msgId ->
+                showGalleryDialog = false
+                jumpToMessage(msgId)
             },
             onDismiss = { showGalleryDialog = false }
+        )
+    }
+
+    if (showSchedulePickerForDraft) {
+        val draftSnapshot = draftText.trim()
+        ScheduleTimePickerDialog(
+            title = "Schedule message",
+            confirmHint = "Send automatically while this chat is open or next time you visit.",
+            previewText = draftSnapshot.ifBlank { null },
+            onSelectTime = { scheduledTimeMs ->
+                showSchedulePickerForDraft = false
+                if (draftSnapshot.isNotBlank()) {
+                    com.example.privacy.ScheduledMessagesStore.scheduleMessage(
+                        context = context,
+                        record = com.example.privacy.ScheduledMessageRecord(
+                            conversationId = viewModel.conversationId,
+                            conversationTitle = title,
+                            text = draftSnapshot,
+                            scheduledForMs = scheduledTimeMs,
+                            replyToMessageId = replyingTo?.id,
+                            replyToPreview = replyingTo?.text?.take(120)
+                        )
+                    )
+                    draftText = ""
+                    onDraftTextChanged("")
+                    viewModel.setReplyTarget(null)
+                    Toast.makeText(
+                        context,
+                        "Scheduled for ${formatScheduleTimestamp(scheduledTimeMs)}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onDismiss = { showSchedulePickerForDraft = false }
+        )
+    }
+
+    reschedulingItem?.let { item ->
+        ScheduleTimePickerDialog(
+            title = "Reschedule message",
+            confirmHint = "Pick a new send time for this message.",
+            previewText = item.text,
+            onSelectTime = { newTimeMs ->
+                com.example.privacy.ScheduledMessagesStore.rescheduleMessage(context, item.id, newTimeMs)
+                reschedulingItem = null
+                Toast.makeText(context, "Rescheduled for ${formatScheduleTimestamp(newTimeMs)}", Toast.LENGTH_SHORT).show()
+            },
+            onClear = {
+                com.example.privacy.ScheduledMessagesStore.removeScheduled(context, item.id)
+                reschedulingItem = null
+                Toast.makeText(context, "Scheduled message cancelled", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { reschedulingItem = null }
+        )
+    }
+
+    if (showScheduledSheet) {
+        ScheduledMessagesSheet(
+            items = scheduledForChat,
+            onSendNow = { item ->
+                val conv = conversation
+                val profile = currentUserProfile
+                com.example.privacy.ScheduledMessagesStore.removeScheduled(context, item.id)
+                if (conv != null && profile != null) {
+                    viewModel.sendOrEditText(
+                        conversation = conv,
+                        senderProfile = profile,
+                        text = item.text,
+                        peerE2eeKey = peerE2eeKey,
+                        linkPreviewsEnabled = linkPreviewsEnabled
+                    ) {}
+                    Toast.makeText(context, "Message sent", Toast.LENGTH_SHORT).show()
+                }
+                if (scheduledForChat.size <= 1) showScheduledSheet = false
+            },
+            onReschedule = { item ->
+                showScheduledSheet = false
+                reschedulingItem = item
+            },
+            onCancel = { item ->
+                com.example.privacy.ScheduledMessagesStore.removeScheduled(context, item.id)
+                Toast.makeText(context, "Scheduled message removed", Toast.LENGTH_SHORT).show()
+                if (scheduledForChat.size <= 1) showScheduledSheet = false
+            },
+            onDismiss = { showScheduledSheet = false }
+        )
+    }
+
+    reminderTargetMessage?.let { msg ->
+        val msgId = msg.id.orEmpty()
+        val hasExisting = remindersForChat.any { it.messageId == msgId }
+        ScheduleTimePickerDialog(
+            title = "Remind me about this",
+            confirmHint = "Pinned at the top of this chat until you jump to it or dismiss.",
+            previewText = RichMessageMedia.formatCompactPreviewText(msg.text).ifBlank { "Media message" },
+            onSelectTime = { remindAtMs ->
+                if (msgId.isNotBlank()) {
+                    com.example.privacy.ScheduledMessagesStore.setReminder(
+                        context = context,
+                        record = com.example.privacy.MessageReminderRecord(
+                            conversationId = viewModel.conversationId,
+                            messageId = msgId,
+                            senderName = msg.senderName.orEmpty().ifBlank { "Member" },
+                            previewText = RichMessageMedia.formatCompactPreviewText(msg.text).ifBlank { "Media message" },
+                            remindAtMs = remindAtMs
+                        )
+                    )
+                    Toast.makeText(context, "Reminder set for ${formatScheduleTimestamp(remindAtMs)}", Toast.LENGTH_SHORT).show()
+                }
+                reminderTargetMessage = null
+            },
+            onClear = if (hasExisting) {
+                {
+                    com.example.privacy.ScheduledMessagesStore.removeReminder(context, viewModel.conversationId, msgId)
+                    reminderTargetMessage = null
+                    Toast.makeText(context, "Reminder cleared", Toast.LENGTH_SHORT).show()
+                }
+            } else null,
+            onDismiss = { reminderTargetMessage = null }
+        )
+    }
+
+    threadRootMessage?.let { root ->
+        val rootId = root.id.orEmpty()
+        val threadReplies = remember(liveMessages, rootId) {
+            liveMessages.filter { it.replyToMessageId == rootId }
+        }
+        ReplyThreadPreviewSheet(
+            rootMessage = root,
+            replies = threadReplies,
+            onJumpToMessage = jumpToMessage,
+            onReplyToRoot = { target ->
+                viewModel.setReplyTarget(target)
+            },
+            onDismiss = { threadRootMessage = null }
+        )
+    }
+
+    if (showMultiDeleteConfirm) {
+        val toDelete = liveMessages.filter { it.id.orEmpty() in selectedMessageIds && it.senderId == viewModel.currentUserId }
+        AlertDialog(
+            onDismissRequest = { showMultiDeleteConfirm = false },
+            title = { Text("Delete ${toDelete.size} message(s)?", fontWeight = FontWeight.Bold) },
+            text = { Text("These messages will be removed from the conversation.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        toDelete.forEach { viewModel.deleteMessage(it) }
+                        showMultiDeleteConfirm = false
+                        isSelectionMode = false
+                        selectedMessageIds = emptySet()
+                    }
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMultiDeleteConfirm = false }) {
+                    Text("Cancel", color = tokens.textSecondary)
+                }
+            }
         )
     }
 
@@ -2057,10 +2850,10 @@ private fun ChatRoomHeaderIdentityRow(
                 else -> subtitle
             }
             val headerSubtitleColor = when {
-                isConnectingColdStart -> Color(0xFFF59E0B)
-                typingHeaderSubtitle != null -> tokens.accentCyan
+                isConnectingColdStart -> tokens.textSecondary
+                typingHeaderSubtitle != null -> tokens.textPrimary
                 activeDirectStatus != null -> tokens.textPrimary.copy(alpha = 0.86f)
-                isOtherOnline -> tokens.successGreen
+                isOtherOnline -> tokens.textPrimary
                 else -> tokens.textSecondary
             }
             val headerSubtitleWeight = if (isConnectingColdStart || typingHeaderSubtitle != null || isOtherOnline || activeDirectStatus != null) {
@@ -2169,7 +2962,8 @@ private fun ChatRoomMessageList(
     onToggleReaction: (Message, String) -> Unit,
     onInspectReactions: (String) -> Unit,
     onVotePoll: (Message, Int) -> Unit,
-    onOpenImage: (Bitmap, String, String) -> Unit,
+    onOpenImage: (Message, Bitmap, String, String) -> Unit,
+    onOpenImageUrl: (String, String) -> Unit,
     onToggleVoicePlayback: (Message) -> Unit,
     onCycleVoiceSpeed: () -> Unit,
     onSeekVoice: (Message, Float) -> Unit,
@@ -2177,8 +2971,18 @@ private fun ChatRoomMessageList(
     onRetryFailedMessage: (String) -> Unit = {},
     onDismissFailedMessage: (String) -> Unit = {},
     starredMessageIds: Set<String> = emptySet(),
+    highlightedMessageId: String? = null,
+    onClickReplyPreview: ((String) -> Unit)? = null,
+    replyCountsByMessageId: Map<String, Int> = emptyMap(),
+    onOpenThread: ((Message) -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    selectedMessageIds: Set<String> = emptySet(),
+    onToggleSelect: ((String) -> Unit)? = null,
+    unreadDividerMessageId: String? = null,
+    unreadDividerCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalGlassTokens.current
     val listRenderTimeMs = remember(preparedRows) { System.currentTimeMillis() }
     LazyColumn(
         state = listState,
@@ -2191,6 +2995,7 @@ private fun ChatRoomMessageList(
             contentType = { row -> row.contentType }
         ) { row ->
             val msg = row.originalMessage
+            val isHighlightedMatch = highlightedMessageId != null && msg.id == highlightedMessageId
             val msgTimeMs = msg.createdAt?.toMillisSafe() ?: 0L
             val isFreshArrival = msg.syncStatus == Message.SYNC_SENDING ||
                 (msgTimeMs > 0L && (listRenderTimeMs - msgTimeMs) in 0L..1_500L)
@@ -2204,16 +3009,25 @@ private fun ChatRoomMessageList(
                 null
             }
             Column(
-                modifier = Modifier.animateItem(
-                    fadeInSpec = Motion.fadeTween(),
-                    fadeOutSpec = Motion.fadeTween(),
-                    placementSpec = tween(durationMillis = 160, easing = UniversMotion.FluidOutEasing)
-                )
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (isHighlightedMatch) tokens.accentBlue.copy(alpha = 0.14f) else Color.Transparent
+                    )
+                    .animateItem(
+                        fadeInSpec = Motion.fadeTween(),
+                        fadeOutSpec = Motion.fadeTween(),
+                        placementSpec = tween(durationMillis = 160, easing = UniversMotion.FluidOutEasing)
+                    )
             ) {
                 if (row.showDayHeader) {
                     DayDividerPill(label = row.dayHeaderLabel)
                 }
+                if (unreadDividerMessageId != null && msg.id == unreadDividerMessageId && unreadDividerCount > 0) {
+                    UnreadDividerBanner(unreadCount = unreadDividerCount)
+                }
 
+                val msgId = msg.id.orEmpty()
                 SwipeToReplyContainer(
                     onReply = { onSwipeReply(msg) }
                 ) {
@@ -2228,9 +3042,10 @@ private fun ChatRoomMessageList(
                         isLastInCluster = row.isLastInCluster,
                         onLongPressOrTapActions = { onSelectMessageForActions(msg) },
                         onToggleReaction = { emoji -> onToggleReaction(msg, emoji) },
-                        onInspectReactions = { onInspectReactions(msg.id.orEmpty()) },
+                        onInspectReactions = { onInspectReactions(msgId) },
                         onVotePoll = { optionIdx -> onVotePoll(msg, optionIdx) },
-                        onOpenImage = { bmp -> onOpenImage(bmp, msg.senderName.orEmpty(), msg.text.orEmpty()) },
+                        onOpenImage = { bmp -> onOpenImage(msg, bmp, msg.senderName.orEmpty(), msg.text.orEmpty()) },
+                        onOpenImageUrl = { url -> onOpenImageUrl(url, msg.senderName.orEmpty()) },
                         voicePlaybackStateFlow = voicePlaybackStateFlow,
                         onToggleVoicePlayback = onToggleVoicePlayback,
                         onCycleVoiceSpeed = onCycleVoiceSpeed,
@@ -2238,7 +3053,13 @@ private fun ChatRoomMessageList(
                         showLinkPreviews = showLinkPreviews,
                         animateEntrance = shouldAnimateEntrance,
                         senderProfileColorId = senderProfileColorId,
-                        isStarred = msg.id.orEmpty() in starredMessageIds
+                        isStarred = msgId in starredMessageIds,
+                        onClickReplyPreview = onClickReplyPreview,
+                        replyCount = replyCountsByMessageId[msgId] ?: 0,
+                        onOpenThread = onOpenThread?.let { open -> { open(msg) } },
+                        isSelectionMode = isSelectionMode,
+                        isSelected = msgId in selectedMessageIds,
+                        onToggleSelect = onToggleSelect?.let { toggle -> { toggle(msgId) } }
                     )
                 }
                 if (row.isOwnMessage && msg.syncStatus == Message.SYNC_FAILED) {

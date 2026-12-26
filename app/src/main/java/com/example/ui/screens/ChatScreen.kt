@@ -978,138 +978,19 @@ private fun RemotePhotoLightboxDialog(
     senderName: String,
     onDismiss: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    val offsetY = remember { Animatable(0f) }
-    val enterScale = remember { Animatable(0.85f) }
-    val velocityTracker = remember { VelocityTracker() }
-    val reduceMotion = com.example.ui.components.LocalReduceMotion.current
-
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (reduceMotion) {
-            enterScale.snapTo(1f)
-        } else {
-            enterScale.animateTo(1f, animationSpec = Motion.defaultSpring())
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val bgAlpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
-                    drawRect(Color.Black.copy(alpha = bgAlpha))
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { velocityTracker.resetTracking() },
-                        onDragEnd = {
-                            val vY = velocityTracker.calculateVelocity().y
-                            val shouldDismiss = offsetY.value > 120.dp.toPx() || vY > 800f
-                            scope.launch {
-                                if (shouldDismiss) {
-                                    offsetY.animateTo(
-                                        targetValue = 1600f,
-                                        initialVelocity = vY.coerceAtLeast(0f),
-                                        animationSpec = Motion.DefaultFloat
-                                    )
-                                    onDismiss()
-                                } else {
-                                    offsetY.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = Motion.BouncyFloat
-                                    )
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch {
-                                offsetY.animateTo(0f, animationSpec = Motion.BouncyFloat)
-                            }
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            val nextY = (offsetY.value + dragAmount.y).coerceAtLeast(0f)
-                            scope.launch {
-                                offsetY.snapTo(nextY)
-                            }
-                        }
-                    )
-                }
-                .navigationBarsPadding()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val y = offsetY.value
-                        val dragScale = (1f - (y / 2400f)).coerceIn(0.82f, 1f)
-                        val totalScale = dragScale * enterScale.value
-                        translationY = y
-                        scaleX = totalScale
-                        scaleY = totalScale
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                val lightboxContext = LocalContext.current
-                val density = LocalDensity.current
-                val maxPx = remember(density) { with(density) { 420.dp.roundToPx().coerceIn(720, 1440) } }
-                val lightboxRequest = remember(imageUrl, lightboxContext, maxPx) {
-                    ImageRequest.Builder(lightboxContext)
-                        .data(imageUrl)
-                        .size(maxPx)
-                        .scale(Scale.FIT)
-                        .memoryCachePolicy(CachePolicy.ENABLED)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .crossfade(160)
-                        .build()
-                }
-                AsyncImage(
-                    model = lightboxRequest,
-                    contentDescription = stringResource(R.string.chat_shared_photo_desc),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp)
+    com.example.ui.components.FullScreenMediaViewerDialog(
+        items = remember(imageUrl, senderName) {
+            listOf(
+                com.example.ui.components.MediaViewerItem.RemoteUrl(
+                    url = imageUrl,
+                    senderName = senderName,
+                    caption = ""
                 )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = 12.dp, vertical = 16.dp)
-                    .graphicsLayer {
-                        alpha = (1f - (offsetY.value / 600f)).coerceIn(0.12f, 0.95f)
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = senderName.ifBlank { stringResource(R.string.chat_shared_photo_desc) },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier.padding(start = 8.dp)
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .iosPressEffect()
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close photo",
-                        tint = Color.White
-                    )
-                }
-            }
-        }
-    }
+            )
+        },
+        initialIndex = 0,
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -1117,6 +998,7 @@ private fun ChatDayDividerPill(
     label: String,
     isDark: Boolean
 ) {
+    val isOled = com.example.ui.theme.LocalIsOledDark.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1125,11 +1007,14 @@ private fun ChatDayDividerPill(
     ) {
         Surface(
             shape = CircleShape,
-            color = if (isDark) {
-                Color(0xB3121214)
-            } else {
-                Color(0xCCFFFFFF)
-            }
+            color = when {
+                isOled -> Color(0xFF000000)
+                isDark -> Color(0xB3121212)
+                else -> Color(0xCCFFFFFF)
+            },
+            border = if (isOled) {
+                androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.OledHairline)
+            } else null
         ) {
             Text(
                 text = label,
